@@ -29,7 +29,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             // title bar, the way System Settings looks.
             w.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
             w.titlebarAppearsTransparent = true
-            w.titleVisibility = .hidden
+            DockPresence.decorate(w)
             w.setContentSize(NSSize(width: 720, height: 540))
             w.isReleasedWhenClosed = false
             w.delegate = self
