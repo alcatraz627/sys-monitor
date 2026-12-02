@@ -5,6 +5,8 @@ Newest first. The version is `CFBundleShortVersionString` in
 
 ## Unreleased
 
+## 1.1.0 (2026-12-03)
+
 ### Added
 - An app icon, in the Dock, the app switcher and Finder. The source is
   `assets/icon.svg`, built by `assets/make-icon.sh`.
