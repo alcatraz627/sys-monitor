@@ -134,7 +134,8 @@ struct SettingsView: View {
             TextField("Search  ⌘F", text: $query)
                 .textFieldStyle(.plain).font(.system(size: 12))
                 .focused($searchFocused)
-                .onSubmit { step(1) }
+                // Return steps forward, Shift-Return back.
+                .onSubmit { step(NSApp.currentEvent?.modifierFlags.contains(.shift) == true ? -1 : 1) }
                 .onChange(of: query) { _ in
                     matchIndex = 0
                     if let first = matches.first { page = first.page }
@@ -286,7 +287,7 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
                 thresholdSlider("CPU busy gate", value: $settings.severityThresholds.cpuWarn).found("cpu-gate", currentID)
                 thresholdSlider("Per-core critical", value: $settings.severityThresholds.cpuCritical).found("core-critical", currentID)
-                Text("Memory has no threshold to set. Its colour comes from reclaim — pages faulted back out of the compressor or in from swap — because a machine can sit at 90% and be perfectly calm, or at 71% and be thrashing. Alert thresholds are separate, below.")
+                Text("Memory has no threshold to set. Its colour comes from reclaim — pages faulted back out of the compressor or in from swap — because a machine can sit at 90% and be perfectly calm, or at 71% and be thrashing. Alert thresholds are on the Alerts page.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -300,20 +301,22 @@ struct SettingsView: View {
                     thresholdSlider("Memory alert at", value: $settings.alertConfig.memThreshold).found("mem-alert", currentID)
                     Stepper(value: $settings.alertConfig.sustainTicks, in: 2...30) {
                         HStack {
-                            Text("Sustained for").found("sustain", currentID)
+                            Text("Sustained for")
                             Spacer()
                             Text("\(settings.alertConfig.sustainTicks) samples")
                                 .foregroundStyle(.secondary).monospacedDigit()
                         }
                     }
+                    .found("sustain", currentID)
                     Stepper(value: cooldownMinutes, in: 1...60) {
                         HStack {
-                            Text("Quiet period after").found("quiet", currentID)
+                            Text("Quiet period after")
                             Spacer()
                             Text("\(Int(settings.alertConfig.cooldownSeconds / 60)) min")
                                 .foregroundStyle(.secondary).monospacedDigit()
                         }
                     }
+                    .found("quiet", currentID)
                 }
             }
         case .panel:
@@ -344,19 +347,20 @@ struct SettingsView: View {
             Section {
                 Stepper(value: $settings.processCount, in: 5...25, step: 1) {
                     HStack {
-                        Text("Default count").found("proc-count", currentID)
+                        Text("Default count")
                         Spacer()
                         Text("\(settings.processCount)")
                             .foregroundStyle(.secondary)
                             .monospacedDigit()
                     }
                 }
+                .found("proc-count", currentID)
                 Picker("Default sort", selection: $settings.defaultSort) {
                     ForEach(SettingsStore.ProcSort.allCases, id: \.self) { s in
                         Text(s.displayName).tag(s)
                     }
                 }
-                .pickerStyle(.segmented)
+                .pickerStyle(.menu)
                 .found("proc-sort", currentID)
             }
         case .general:
