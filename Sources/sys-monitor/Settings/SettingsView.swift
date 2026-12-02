@@ -1,14 +1,74 @@
 import SwiftUI
 
-/// The settings form. Every control is read by exactly one place in the
-/// app (cadences → coordinator, bar style → glyph, count + sort → panel,
-/// launch-at-login → SMAppService) — no placeholders or unwired knobs.
+/// The settings window: a sidebar of pages, like macOS System Settings, with
+/// the selected page's controls beside it. Every control is read by exactly
+/// one place in the app (cadences by the coordinator, bar style by the glyph,
+/// count and sort by the panel, launch-at-login by SMAppService).
 struct SettingsView: View {
     @EnvironmentObject var settings: SettingsStore
 
+    @State private var page: SettingsPage = .sampling
+
     var body: some View {
-        Form {
-            Section("Sampling") {
+        HStack(spacing: 0) {
+            sidebar
+            Divider()
+            VStack(alignment: .leading, spacing: 0) {
+                Text(page.title)
+                    .font(.title2.weight(.semibold))
+                    .padding(.horizontal, 20)
+                    .padding(.top, 14)
+                    .padding(.bottom, 2)
+                Form {
+                    pageContent
+                }
+                .formStyle(.grouped)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(Color(nsColor: .windowBackgroundColor))
+        }
+        .frame(minWidth: 680, minHeight: 500)
+        .ignoresSafeArea(.container, edges: .top)
+    }
+
+    /// The list of pages, on the system's translucent sidebar material.
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(SettingsPage.allCases) { p in
+                Button { page = p } label: {
+                    HStack(spacing: 9) {
+                        Image(systemName: p.symbol)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 22, height: 22)
+                            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(p.tint.gradient))
+                        Text(p.title)
+                            .font(.system(size: 13))
+                            .foregroundStyle(page == p ? Color.white : Color.primary)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(page == p ? Color.accentColor : Color.clear))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(p.title)
+            }
+            Spacer()
+        }
+        .padding(.horizontal, 10)
+        .padding(.top, 52)   // clears the window buttons in the see-through title bar
+        .frame(width: 200)
+        .frame(maxHeight: .infinity)
+        .background(VisualEffect(material: .sidebar).ignoresSafeArea())
+    }
+
+    @ViewBuilder private var pageContent: some View {
+        switch page {
+        case .sampling:
+            Section {
                 Picker("Idle cadence", selection: $settings.idleCadenceSeconds) {
                     ForEach(SettingsStore.idleCadenceChoices, id: \.self) { v in
                         Text("\(formatSeconds(v))").tag(v)
@@ -16,7 +76,7 @@ struct SettingsView: View {
                 }
                 .pickerStyle(.menu)
                 .help("How often the bar glyph updates while the dropdown is closed. Smaller values cost more idle CPU.")
-
+                
                 Picker("Open cadence", selection: $settings.openCadenceSeconds) {
                     ForEach(SettingsStore.openCadenceChoices, id: \.self) { v in
                         Text("\(formatSeconds(v))").tag(v)
@@ -24,7 +84,7 @@ struct SettingsView: View {
                 }
                 .pickerStyle(.menu)
                 .help("How often everything in the open dropdown updates. Constraint: idle cadence must be ≥ open cadence.")
-
+                
                 if settings.idleCadenceSeconds < settings.openCadenceSeconds {
                     Label("Idle cadence is being held to match open cadence",
                           systemImage: "exclamationmark.triangle")
@@ -32,8 +92,8 @@ struct SettingsView: View {
                         .font(.caption)
                 }
             }
-
-            Section("Menu bar") {
+        case .menubar:
+            Section {
                 Text("Enable one or more metrics, then order them. They render left-to-right in the menu bar in the order listed below.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -48,7 +108,7 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                         .font(.caption)
                 }
-
+                
                 // Order of the enabled cells. Up/down nudges one slot; the
                 // chevrons disable at the ends.
                 ForEach(Array(settings.barCells.enumerated()), id: \.element) { idx, cell in
@@ -70,7 +130,7 @@ struct SettingsView: View {
                         .disabled(idx == settings.barCells.count - 1)
                     }
                 }
-
+                
                 Toggle("Activity-brightness arrows (NET / DISK)",
                        isOn: $settings.arrowActivityIndicator)
                     .help("Arrow brightness scales logarithmically with throughput — dim at idle, bright at high transfer. No animation, no extra CPU.")
@@ -80,7 +140,7 @@ struct SettingsView: View {
                     .help("On a notched laptop the menu bar gives status items about 664 pt in total. Four cells at standard density take 423 pt of that, so macOS silently drops somebody. When this is on, the glyph switches to a narrow profile there and keeps the full one on a roomier display.")
                 Toggle("Group processes by app", isOn: $settings.groupProcesses)
                     .help("Show one row per process tree instead of one per process, so a browser's helpers count toward the browser. Chrome reads about 3.8 GB across 42 processes whose largest single row is under 500 MB. Turn it off to hunt one runaway pid.")
-
+                
                 Picker("Throughput units", selection: $settings.throughputUnit) {
                     ForEach(ThroughputUnit.allCases, id: \.self) { u in
                         Text(u.displayName).tag(u)
@@ -89,8 +149,8 @@ struct SettingsView: View {
                 .pickerStyle(.segmented)
                 .help("How NET / DISK rates read, in the glyph and the panel. Bytes/s matches Activity Monitor and disk benchmarks; bits/s matches NIC and ISP quoting.")
             }
-
-            Section("Severity thresholds") {
+        case .colours:
+            Section {
                 Text("CPU busy gate: below this, CPU never turns orange or red whatever the run queue does. Above it, the queue decides.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -100,8 +160,8 @@ struct SettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-
-            Section("Alerts") {
+        case .alerts:
+            Section {
                 Toggle("Notify on sustained high load", isOn: $settings.alertConfig.enabled)
                     .help("Posts a notification when CPU or memory stays above its threshold for a while — the one feature that's useful while the panel is closed.")
                 if settings.alertConfig.enabled {
@@ -125,8 +185,8 @@ struct SettingsView: View {
                     }
                 }
             }
-
-            Section("Panel display") {
+        case .panel:
+            Section {
                 Toggle("Sparklines", isOn: $settings.showSparklines)
                     .help("The small history traces under CPU / MEM / NET / DISK.")
                 Toggle("Per-core strip", isOn: $settings.showPerCoreStrip)
@@ -144,10 +204,9 @@ struct SettingsView: View {
                     Slider(value: $settings.historyWindowSeconds, in: 60...300, step: 30)
                 }
                 .help("How much history the sparklines keep. Widening fills in over time; narrowing trims immediately.")
-
             }
-
-            Section("Process list") {
+        case .processes:
+            Section {
                 Stepper(value: $settings.processCount, in: 5...25, step: 1) {
                     HStack {
                         Text("Default count")
@@ -164,7 +223,7 @@ struct SettingsView: View {
                 }
                 .pickerStyle(.segmented)
             }
-
+        case .general:
             Section("Startup") {
                 Toggle("Launch at login", isOn: $settings.launchAtLogin)
                 HStack {
@@ -176,7 +235,6 @@ struct SettingsView: View {
                 }
                 .font(.caption)
             }
-
             Section {
                 Button("Reset to defaults", role: .destructive) {
                     settings.resetToDefaults()
@@ -187,8 +245,6 @@ struct SettingsView: View {
                     .font(.caption)
             }
         }
-        .formStyle(.grouped)
-        .frame(minWidth: 380, minHeight: 460)
     }
 
     /// Alert cooldown surfaced in whole minutes; stored as seconds.
@@ -227,5 +283,54 @@ struct SettingsView: View {
             get: { settings.barCells.contains(cell) },
             set: { settings.setBarCell(cell, enabled: $0) }
         )
+    }
+}
+
+/// The pages of the settings window, in sidebar order.
+enum SettingsPage: String, CaseIterable, Identifiable {
+        case sampling
+        case menubar
+        case colours
+        case alerts
+        case panel
+        case processes
+        case general
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .sampling: return "Sampling"
+        case .menubar: return "Menu bar"
+        case .colours: return "Colours"
+        case .alerts: return "Alerts"
+        case .panel: return "Panel"
+        case .processes: return "Processes"
+        case .general: return "General"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .sampling: return "timer"
+        case .menubar: return "menubar.rectangle"
+        case .colours: return "paintpalette"
+        case .alerts: return "bell.badge"
+        case .panel: return "rectangle.split.3x1"
+        case .processes: return "list.bullet.rectangle"
+        case .general: return "gearshape"
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .sampling: return .blue
+        case .menubar: return .indigo
+        case .colours: return .orange
+        case .alerts: return .red
+        case .panel: return .teal
+        case .processes: return .green
+        case .general: return .gray
+        }
     }
 }

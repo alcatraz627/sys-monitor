@@ -25,7 +25,12 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             )
             let w = NSWindow(contentViewController: host)
             w.title = "sys-monitor Settings"
-            w.styleMask = [.titled, .closable, .miniaturizable]
+            // The sidebar's translucent material runs up under a see-through
+            // title bar, the way System Settings looks.
+            w.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+            w.titlebarAppearsTransparent = true
+            w.titleVisibility = .hidden
+            w.setContentSize(NSSize(width: 720, height: 540))
             w.isReleasedWhenClosed = false
             w.delegate = self
             w.center()
