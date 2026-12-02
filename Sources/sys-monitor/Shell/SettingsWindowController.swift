@@ -29,9 +29,6 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             // title bar, the way System Settings looks.
             w.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
             w.titlebarAppearsTransparent = true
-            // The page heading takes the title's place, as in System Settings;
-            // the title still names the window in Mission Control and menus.
-            w.titleVisibility = .hidden
             DockPresence.decorate(w)
             w.setContentSize(NSSize(width: 720, height: 540))
             w.isReleasedWhenClosed = false

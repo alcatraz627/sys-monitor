@@ -29,7 +29,7 @@ struct SettingsView: View {
                 Text(page.title)
                     .font(.title2.weight(.semibold))
                     .padding(.horizontal, 20)
-                    .padding(.top, 14)
+                    .padding(.top, 40)   // below the title bar, which keeps the app icon and title
                     .padding(.bottom, 2)
                 ScrollViewReader { proxy in
                     Form {
