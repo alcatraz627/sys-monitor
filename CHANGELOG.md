@@ -13,6 +13,12 @@ Newest first. The version is `CFBundleShortVersionString` in
 - The app joins the Dock and app switchers while Settings is open and leaves
   when it closes. Clicking the app again opens Settings.
 - `AGENTS.md`, the setup guide for working on the repo.
+- Settings search: Cmd-F finds any page or setting, Cmd-G and Shift-Cmd-G
+  step through the matches, and the last search stays until it is cleared.
+- A card at the top of the Settings sidebar with the app icon, name and
+  version.
+- General > Window > "Show in Dock and app switcher", which takes effect at
+  once.
 
 ## Since 1.0.0
 
