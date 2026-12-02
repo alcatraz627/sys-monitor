@@ -106,6 +106,8 @@ mkdir -p "${APP_DIR}/Contents/MacOS"
 mkdir -p "${APP_DIR}/Contents/Resources"
 cp -f "${BIN_PATH}" "${APP_DIR}/Contents/MacOS/${EXEC_NAME}"
 cp -f Resources/Info.plist "${APP_DIR}/Contents/Info.plist"
+# The app icon, made from assets/icon.svg by assets/make-icon.sh.
+cp -f Resources/AppIcon.icns "${APP_DIR}/Contents/Resources/AppIcon.icns"
 
 # Ad-hoc sign so macOS does not refuse to launch unsigned + quarantined.
 codesign --force --sign - "${APP_DIR}" >/dev/null 2>&1 || true

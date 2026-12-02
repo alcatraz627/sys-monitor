@@ -1,14 +1,12 @@
 import AppKit
 import SwiftUI
 
-/// Owns the settings window. Opening one is an "activation dance" for an
-/// accessory-policy app: the panel must be closed first (the dropdown
-/// would otherwise float above the new window and steal clicks), then the
-/// app activates itself ignoring others, then the window orders forward.
-/// On close, we drop back to accessory behavior — there's no explicit
-/// deactivation; AppKit handles it once no key window remains.
+/// Owns the settings window. The panel closes first, because the dropdown
+/// would otherwise float above the new window and steal clicks. While the
+/// window is open the app joins the Dock and the app switchers, and it leaves
+/// them when the window closes.
 @MainActor
-final class SettingsWindowController {
+final class SettingsWindowController: NSObject, NSWindowDelegate {
     private let settings: SettingsStore
     private let onWillOpen: () -> Void
     private var window: NSWindow?
@@ -26,13 +24,18 @@ final class SettingsWindowController {
                 rootView: SettingsView().environmentObject(settings)
             )
             let w = NSWindow(contentViewController: host)
-            w.title = "sys-monitor — Settings"
-            w.styleMask = [.titled, .closable]
+            w.title = "sys-monitor Settings"
+            w.styleMask = [.titled, .closable, .miniaturizable]
             w.isReleasedWhenClosed = false
+            w.delegate = self
             w.center()
             window = w
         }
-        NSApp.activate(ignoringOtherApps: true)
+        DockPresence.windowOpened()
         window?.makeKeyAndOrderFront(nil)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        DockPresence.windowClosed()
     }
 }

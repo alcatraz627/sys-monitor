@@ -210,11 +210,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         distCenter.addObserver(self, selector: #selector(displayCameBack),
                                name: NSNotification.Name("com.apple.screenIsUnlocked"), object: nil)
 
-        // Accessory apps have no visible menu bar, but key equivalents
-        // still route through NSApp.mainMenu — without this hidden Edit
-        // menu, Cmd+A / C / V / X / Z are dead in every text field the
-        // app shows (the panel's filter, settings fields).
-        installHiddenEditMenu()
+        // Key equivalents route through NSApp.mainMenu even for a menu bar
+        // app: without it, Cmd-Q, Cmd-W and the editing keys are dead in the
+        // panel's filter and in Settings. The menu shows while Settings is open.
+        AppMenu.install(appName: "sys-monitor", settings: (self, #selector(openSettings)))
 
         coordinator.startIdleTier()
 
@@ -242,23 +241,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         coordinator?.reBaseline()
     }
 
-    private func installHiddenEditMenu() {
-        let mainMenu = NSMenu()
-        let editHolder = NSMenuItem()
-        mainMenu.addItem(editHolder)
-        let edit = NSMenu(title: "Edit")
-        edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
-        edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
-        edit.addItem(.separator())
-        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
-        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
-        editHolder.submenu = edit
+    @objc private func openSettings() { settingsWindowController?.show() }
 
-        // No View menu: zoom is off pending metric scaling. A shortcut that
-        // changes a setting nothing applies is worse than no shortcut.
-        NSApp.mainMenu = mainMenu
+    /// Clicking the Dock icon while Settings is closed opens it again.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        if !hasVisibleWindows { settingsWindowController?.show() }
+        return true
     }
 
     @objc private func displayWentDark() {
