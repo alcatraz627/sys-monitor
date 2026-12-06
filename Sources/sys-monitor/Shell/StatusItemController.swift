@@ -239,6 +239,8 @@ final class StatusItemController {
         button.image = renderer.render(snapshot: snapshot)
         var a11y = renderer.accessibilityValue(snapshot: snapshot)
         if let top = topConsumerText() { a11y = "Top process \(top). " + a11y }
+        // Without a label VoiceOver names the icon "status menu", not the app.
+        button.setAccessibilityLabel("sys-monitor")
         button.setAccessibilityValue(a11y)
     }
 
