@@ -21,12 +21,29 @@ final class DiskUsageScanner: ObservableObject {
         var id: String { path }
     }
 
+    /// The list on screen. On a first scan it grows as folders finish; on a
+    /// re-scan the previous list stays until the new one is complete.
     @Published private(set) var entries: [Entry] = []
-    /// Name of the folder being measured, or nil when no scan is running.
-    @Published private(set) var scanning: String?
+    /// True while a scan is running.
+    @Published private(set) var scanning = false
+    /// Name of the folder being measured, or nil before the first is known.
+    @Published private(set) var currentFolder: String?
+    /// Folders measured so far and folders to measure, for the progress line.
+    @Published private(set) var done = 0
+    @Published private(set) var total = 0
+    /// A scan that has run past ten seconds, which is when the user is told
+    /// how long this can take.
+    @Published private(set) var slow = false
+    /// True when `entries` holds every folder, not a first scan stopped early.
+    @Published private(set) var complete = false
     @Published private(set) var finishedAt: Date?
 
+    /// True while a re-scan runs and the old list is still what is shown.
+    var refreshingOldList: Bool { scanning && !streaming }
+
     private var generation = 0
+    private var streaming = true
+    private var staging: [Entry] = []
     private let running = RunningProcess()
     private let queue = DispatchQueue(label: "sys-monitor.disk-usage", qos: .utility)
 
@@ -34,27 +51,71 @@ final class DiskUsageScanner: ObservableObject {
     /// and never starts a real scan of the home directory.
     static var fixture: [Entry]?
 
+    /// A scan frozen part-way, for the render probe: what the section looks
+    /// like while it reads, with no real scan started.
+    struct Preview {
+        var entries: [Entry]
+        var folder: String
+        var done: Int
+        var total: Int
+        var keepsOldList: Bool
+        var slow: Bool
+        /// A scan that ended with nothing read, rather than one in progress.
+        var finishedEmpty = false
+    }
+    static var preview: Preview?
+
     /// Start a scan unless one is running or a recent one can be reused.
     func scanIfStale(maxAge: TimeInterval = 15 * 60) {
+        if let p = Self.preview {
+            entries = p.entries
+            streaming = !p.keepsOldList
+            complete = p.keepsOldList || p.finishedEmpty
+            scanning = !p.finishedEmpty
+            currentFolder = p.folder
+            done = p.done
+            total = p.total
+            slow = p.slow
+            return
+        }
         if let fixture = Self.fixture {
             entries = fixture
+            complete = true
             finishedAt = Date()
             return
         }
-        if scanning != nil { return }
+        if scanning { return }
         if let done = finishedAt, Date().timeIntervalSince(done) < maxAge { return }
         generation += 1
         let gen = generation
-        entries = []
+        // A list that is already on screen stays until the new one replaces it
+        // whole; the first scan fills in as folders finish.
+        streaming = entries.isEmpty
+        if streaming { complete = false }
+        staging = []
         finishedAt = nil
-        scanning = "home"
+        scanning = true
+        currentFolder = nil
+        done = 0
+        total = 0
+        slow = false
         let home = FileManager.default.homeDirectoryForCurrentUser
         let running = self.running
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in
+            guard let self, self.generation == gen, self.scanning else { return }
+            self.slow = true
+        }
         queue.async { [weak self] in
-            for folder in Self.topLevelFolders(of: home) {
+            let folders = Self.topLevelFolders(of: home)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.generation == gen else { return }
+                self.total = folders.count
+            }
+            for (i, folder) in folders.enumerated() {
                 let stillWanted = DispatchQueue.main.sync { [weak self] () -> Bool in
                     guard let self, self.generation == gen else { return false }
-                    self.scanning = folder.lastPathComponent
+                    self.currentFolder = folder.lastPathComponent
+                    self.done = i
                     return true
                 }
                 guard stillWanted else { return }
@@ -62,23 +123,58 @@ final class DiskUsageScanner: ObservableObject {
                 let entry = Entry(path: folder.path, name: folder.lastPathComponent, bytes: bytes)
                 DispatchQueue.main.async { [weak self] in
                     guard let self, self.generation == gen else { return }
-                    self.entries = (self.entries + [entry]).sorted { $0.bytes > $1.bytes }
+                    self.staging = (self.staging + [entry]).sorted { $0.bytes > $1.bytes }
+                    if self.streaming { self.entries = self.staging }
                 }
             }
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.generation == gen else { return }
-                self.scanning = nil
+                self.entries = self.staging
+                self.complete = true
+                self.scanning = false
+                self.currentFolder = nil
                 self.finishedAt = Date()
             }
         }
     }
 
-    /// Stop a scan in progress. What it found so far is kept on screen, and
-    /// the next request starts again from the beginning.
+    /// The line under the folder list. Says what is happening while a scan
+    /// runs, what the list is when it is done, and what to do when it found
+    /// nothing, so the line never sits on a finished label over a part-way list.
+    nonisolated static func statusText(scanning: Bool, folder: String?, done: Int, total: Int,
+                                       hasEntries: Bool, complete: Bool) -> String {
+        if scanning {
+            guard let folder else { return "Reading your home folder" }
+            return total > 0 ? "Reading ~/\(folder), \(min(done + 1, total)) of \(total)"
+                             : "Reading ~/\(folder)"
+        }
+        if !complete {
+            return hasEntries ? "Stopped early. Reopen Storage to read the rest" : "Reading your home folder"
+        }
+        if !hasEntries { return "No folders could be read. Reopen Storage to retry" }
+        return "Largest folders in your home"
+    }
+
+    /// A second line under the status, for what to do or how long to wait.
+    /// Each line stays on one row: wrapped text in the panel makes its measured
+    /// minimum height tall and the window then grows to match.
+    nonisolated static func statusDetail(scanning: Bool, slow: Bool,
+                                         hasEntries: Bool, complete: Bool) -> String? {
+        if scanning { return slow ? "Can take a few minutes" : nil }
+        if complete && !hasEntries { return "Allow sys-monitor in Settings > Files and Folders" }
+        return nil
+    }
+
+    /// Stop a scan in progress. What it found so far is kept on screen, marked
+    /// as partial, and the next request starts again from the beginning.
     func cancel() {
-        guard scanning != nil else { return }
+        guard scanning else { return }
         generation += 1
-        scanning = nil
+        scanning = false
+        currentFolder = nil
+        slow = false
+        // A first scan stopped part-way keeps what it found, marked partial.
+        // A re-scan stopped part-way keeps the complete list it was replacing.
         running.terminate()
     }
 

@@ -242,6 +242,9 @@ final class StatusItemController {
         // Without a label VoiceOver names the icon "status menu", not the app.
         button.setAccessibilityLabel("sys-monitor")
         button.setAccessibilityValue(a11y)
+        // One line of state for the pointer. The status item is an ordinary
+        // button, so this is the one place a real tooltip can show.
+        button.toolTip = renderer.accessibilityValue(snapshot: snapshot)
     }
 
     /// "Chrome — 84%" for the busiest process, or nil when no process data

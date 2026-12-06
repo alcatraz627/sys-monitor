@@ -143,6 +143,7 @@ struct SettingsView: View {
             if !query.isEmpty {
                 Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
                     .buttonStyle(.plain).help("Clear the search")
+                    .accessibilityLabel("Clear the search")
             }
         }
         .padding(.horizontal, 8).padding(.vertical, 5)
@@ -158,9 +159,13 @@ struct SettingsView: View {
                     .font(.system(size: 10.5)).foregroundStyle(.secondary)
                 Spacer()
                 Button { step(-1) } label: { Image(systemName: "chevron.up") }
-                    .buttonStyle(.borderless).help("Previous match (⇧⌘G)").disabled(matches.isEmpty)
+                    .buttonStyle(.borderless).disabled(matches.isEmpty)
+                    .help(matches.isEmpty ? "No matches to step through" : "Previous match (Shift-Cmd-G)")
+                    .accessibilityLabel("Previous match")
                 Button { step(1) } label: { Image(systemName: "chevron.down") }
-                    .buttonStyle(.borderless).help("Next match (⌘G)").disabled(matches.isEmpty)
+                    .buttonStyle(.borderless).disabled(matches.isEmpty)
+                    .help(matches.isEmpty ? "No matches to step through" : "Next match (Cmd-G)")
+                    .accessibilityLabel("Next match")
             }
             .padding(.horizontal, 6).padding(.bottom, 2)
             ScrollView {
@@ -199,7 +204,7 @@ struct SettingsView: View {
                     }
                 }
                 .pickerStyle(.menu)
-                .help("How often the bar glyph updates while the dropdown is closed. Smaller values cost more idle CPU.")
+                .help("Glyph refresh rate with the panel closed")
                 .found("idle-cadence", currentID)
                 
                 Picker("Open cadence", selection: $settings.openCadenceSeconds) {
@@ -208,7 +213,7 @@ struct SettingsView: View {
                     }
                 }
                 .pickerStyle(.menu)
-                .help("How often everything in the open dropdown updates. Constraint: idle cadence must be ≥ open cadence.")
+                .help("Refresh rate with the panel open")
                 .found("open-cadence", currentID)
                 
                 if settings.idleCadenceSeconds < settings.openCadenceSeconds {
@@ -249,26 +254,30 @@ struct SettingsView: View {
                         }
                         .buttonStyle(.borderless)
                         .disabled(idx == 0)
+                        .help(idx == 0 ? "Already first" : "Move \(cell.displayName) up")
+                        .accessibilityLabel("Move \(cell.displayName) up")
                         Button { settings.moveBarCell(cell, up: false) } label: {
                             Image(systemName: "chevron.down")
                         }
                         .buttonStyle(.borderless)
                         .disabled(idx == settings.barCells.count - 1)
+                        .help(idx == settings.barCells.count - 1 ? "Already last" : "Move \(cell.displayName) down")
+                        .accessibilityLabel("Move \(cell.displayName) down")
                     }
                 }
                 
                 Toggle("Activity-brightness arrows (NET / DISK)",
                        isOn: $settings.arrowActivityIndicator)
-                    .help("Arrow brightness scales logarithmically with throughput — dim at idle, bright at high transfer. No animation, no extra CPU.")
+                    .help("Brighter arrows for faster NET and DISK traffic")
                     .found("arrows", currentID)
                 Toggle("Compact glyph", isOn: $settings.compactGlyph)
-                    .help("Shrink the menu-bar glyph — smaller icons, bars, and text for a tighter footprint.")
+                    .help("Smaller menu bar glyph")
                     .found("compact", currentID)
                 Toggle("Adapt to a cramped menu bar", isOn: $settings.adaptGlyphToDisplay)
-                    .help("On a notched laptop the menu bar gives status items about 664 pt in total. Four cells at standard density take 423 pt of that, so macOS silently drops somebody. When this is on, the glyph switches to a narrow profile there and keeps the full one on a roomier display.")
+                    .help("Use fewer cells when the menu bar is cramped")
                     .found("adapt", currentID)
                 Toggle("Group processes by app", isOn: $settings.groupProcesses)
-                    .help("Show one row per process tree instead of one per process, so a browser's helpers count toward the browser. Chrome reads about 3.8 GB across 42 processes whose largest single row is under 500 MB. Turn it off to hunt one runaway pid.")
+                    .help("One row per app, helper processes included")
                     .found("group", currentID)
                 
                 Picker("Throughput units", selection: $settings.throughputUnit) {
@@ -277,7 +286,7 @@ struct SettingsView: View {
                     }
                 }
                 .pickerStyle(.segmented)
-                .help("How NET / DISK rates read, in the glyph and the panel. Bytes/s matches Activity Monitor and disk benchmarks; bits/s matches NIC and ISP quoting.")
+                .help("Show NET and DISK in bytes or bits per second")
                 .found("units", currentID)
             }
         case .colours:
@@ -294,11 +303,15 @@ struct SettingsView: View {
         case .alerts:
             Section {
                 Toggle("Notify on sustained high load", isOn: $settings.alertConfig.enabled)
-                    .help("Posts a notification when CPU or memory stays above its threshold for a while — the one feature that's useful while the panel is closed.")
+                    .help("Notify when CPU or memory stays high")
                     .found("alerts-on", currentID)
                 if settings.alertConfig.enabled {
-                    thresholdSlider("CPU alert at",    value: $settings.alertConfig.cpuThreshold).found("cpu-alert", currentID)
-                    thresholdSlider("Memory alert at", value: $settings.alertConfig.memThreshold).found("mem-alert", currentID)
+                    thresholdSlider("CPU alert at",    value: $settings.alertConfig.cpuThreshold)
+                        .help("Alert when CPU stays above this")
+                        .found("cpu-alert", currentID)
+                    thresholdSlider("Memory alert at", value: $settings.alertConfig.memThreshold)
+                        .help("Alert when memory stays above this")
+                        .found("mem-alert", currentID)
                     Stepper(value: $settings.alertConfig.sustainTicks, in: 2...30) {
                         HStack {
                             Text("Sustained for")
@@ -307,6 +320,7 @@ struct SettingsView: View {
                                 .foregroundStyle(.secondary).monospacedDigit()
                         }
                     }
+                    .help("Readings in a row above the threshold before alerting")
                     .found("sustain", currentID)
                     Stepper(value: cooldownMinutes, in: 1...60) {
                         HStack {
@@ -316,19 +330,20 @@ struct SettingsView: View {
                                 .foregroundStyle(.secondary).monospacedDigit()
                         }
                     }
+                    .help("Minutes of silence after an alert")
                     .found("quiet", currentID)
                 }
             }
         case .panel:
             Section {
                 Toggle("Sparklines", isOn: $settings.showSparklines)
-                    .help("The small history traces under CPU / MEM / NET / DISK.")
+                    .help("Small history traces under each metric")
                     .found("sparklines", currentID)
                 Toggle("Per-core strip", isOn: $settings.showPerCoreStrip)
-                    .help("The row of one bar per CPU core under the CPU graph.")
+                    .help("One bar per core under the CPU graph")
                     .found("percore", currentID)
                 Toggle("Coverage row", isOn: $settings.showCoverageRow)
-                    .help("The dim \"top N of M processes\" line below the list.")
+                    .help("The dim \"top N of M\" line below the list")
                     .found("coverage", currentID)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack {
@@ -340,7 +355,7 @@ struct SettingsView: View {
                     }
                     Slider(value: $settings.historyWindowSeconds, in: 60...300, step: 30)
                 }
-                .help("How much history the sparklines keep. Widening fills in over time; narrowing trims immediately.")
+                .help("How much history the sparklines keep")
                 .found("history", currentID)
             }
         case .processes:
@@ -354,6 +369,7 @@ struct SettingsView: View {
                             .monospacedDigit()
                     }
                 }
+                .help("Rows shown in the process list")
                 .found("proc-count", currentID)
                 Picker("Default sort", selection: $settings.defaultSort) {
                     ForEach(SettingsStore.ProcSort.allCases, id: \.self) { s in
@@ -361,6 +377,7 @@ struct SettingsView: View {
                     }
                 }
                 .pickerStyle(.menu)
+                .help("The metric the process list starts sorted by")
                 .found("proc-sort", currentID)
             }
         case .general:
@@ -378,13 +395,13 @@ struct SettingsView: View {
             Section("Window") {
                 Toggle("Show in Dock and app switcher", isOn: $showsInSwitcher).found("switcher", currentID)
                     .onChange(of: showsInSwitcher) { _ in DockPresence.apply() }
-                    .help("While Settings is open. macOS shows the Dock icon and the app switcher entry together.")
+                    .help("Dock icon and app switcher entry while Settings is open")
             }
             Section {
                 Button("Reset to defaults", role: .destructive) {
                     settings.resetToDefaults()
                 }
-                .help("Restore all preferences above to their shipped defaults. Leaves launch-at-login, panel size, and pin state alone.")
+                .help("Restore every setting above to its default")
                 .found("reset", currentID)
                 Text("Settings apply live. Cadence changes re-baseline rate metrics for one tick (the glyph briefly shows “—”).")
                     .foregroundStyle(.secondary)

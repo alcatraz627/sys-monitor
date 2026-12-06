@@ -123,7 +123,15 @@ MainActor.assumeIsolated {
 
         print("per-process network across a close/reopen")
         mon.start()
-        Thread.sleep(forTimeInterval: 4.0)
+        // When does a rate start to mean something? The panel shows a dash for
+        // every process until this turns true, instead of a false 0.
+        let t0 = monoSeconds()
+        var became: Double?
+        while monoSeconds() - t0 < 4.0 {
+            if became == nil, mon.isBaselined { became = monoSeconds() - t0 }
+            Thread.sleep(forTimeInterval: 0.02)
+        }
+        print(String(format: "  baselined after %@", became.map { String(format: "%.2f s", $0) } ?? "never (4 s)"))
         let before = sample("open, 4 s of traffic")
 
         mon.stop()                       // panel closed
@@ -143,6 +151,91 @@ MainActor.assumeIsolated {
         print(ok ? "PASS pre-existing flows still counted after reopen"
                  : "FAIL flows that predated the close stopped being counted")
         exit(ok ? 0 : 1)
+    }
+
+    // How long does the panel wait for its first process list, and for the
+    // per-process network column to mean something? Opens the real sampling
+    // tier with no window at all and times the store, so a loading state can
+    // be chosen from a measurement. Repeats for a reopen.
+    if CommandLine.arguments.contains("--probe-open-timing") {
+        _ = NSApplication.shared
+        let store = MetricsStore()
+        let coordinator = SamplingCoordinator(store: store)
+        coordinator.startIdleTier()
+        func wait(_ s: Double) { RunLoop.main.run(until: Date().addingTimeInterval(s)) }
+        wait(2.5)
+        for round in ["first open", "reopen"] {
+            coordinator.enterIdleTier()
+            wait(1.5)
+            let t0 = monoSeconds()
+            coordinator.enterOpenTier()
+            var listAt: Double?
+            var netAt: Double?
+            while monoSeconds() - t0 < 6.0 {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+                if case .ok(let procs) = store.snapshot.processes {
+                    if listAt == nil { listAt = monoSeconds() - t0 }
+                    if netAt == nil, procs.first?.netMeasured == true { netAt = monoSeconds() - t0 }
+                }
+            }
+            print(String(format: "%-10@ first process list %@   net column real %@",
+                         round as NSString,
+                         listAt.map { String(format: "%.2f s", $0) } ?? "never",
+                         netAt.map { String(format: "%.2f s", $0) } ?? "never"))
+        }
+        coordinator.shutdown()
+        exit(0)
+    }
+
+    // What does an open panel cost? Opens the real panel in the real sampling
+    // tier, parked far off screen so nobody's display is touched, and reports
+    // this process's CPU over a window after a warm-up. `sample <pid>` can be
+    // pointed at the printed pid meanwhile. Sitting still only: there is no
+    // pointer, so hover cost is not in this number.
+    //   --probe-cpu [seconds]
+    if let i = CommandLine.arguments.firstIndex(of: "--probe-cpu") {
+        let seconds = (i + 1 < CommandLine.arguments.count ? Double(CommandLine.arguments[i + 1]) : nil) ?? 20
+        let app = NSApplication.shared
+        app.setActivationPolicy(.prohibited)
+        let suite = "probe.cpu"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
+        let settings = SettingsStore(defaults: defaults)
+        let store = MetricsStore()
+        let coordinator = SamplingCoordinator(store: store)
+        coordinator.startIdleTier()
+        let panel = DropPanel(contentRect: NSRect(x: -20000, y: -20000, width: 360, height: 720),
+                              styleMask: [.borderless, .nonactivatingPanel],
+                              backing: .buffered, defer: false)
+        panel.level = .statusBar
+        panel.backgroundColor = .clear
+        panel.isReleasedWhenClosed = false
+        let root = PanelRootView(onShowSettings: {})
+            .environmentObject(store)
+            .environmentObject(settings)
+            .environmentObject(PanelState())
+        panel.contentViewController = NSHostingController(rootView: root)
+        panel.fitsContentHeight = true
+        panel.setFrame(NSRect(x: -20000, y: -20000, width: 360, height: 720), display: true)
+        panel.orderFront(nil)
+        coordinator.enterOpenTier()
+        func cpuSeconds() -> Double {
+            var u = rusage()
+            getrusage(RUSAGE_SELF, &u)
+            return Double(u.ru_utime.tv_sec) + Double(u.ru_utime.tv_usec) / 1e6
+                 + Double(u.ru_stime.tv_sec) + Double(u.ru_stime.tv_usec) / 1e6
+        }
+        print("pid \(getpid()), panel visible to the window server: \(panel.occlusionState.contains(.visible))")
+        fflush(stdout)
+        RunLoop.main.run(until: Date().addingTimeInterval(5))      // warm-up
+        let c0 = cpuSeconds(), t0 = monoSeconds()
+        RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+        let c1 = cpuSeconds(), t1 = monoSeconds()
+        print(String(format: "open panel, still: %.1f%% CPU over %.0f s (rows: %d)",
+                     (c1 - c0) / (t1 - t0) * 100, t1 - t0,
+                     { if case .ok(let p) = store.snapshot.processes { return p.count }; return 0 }()))
+        coordinator.shutdown()
+        exit(0)
     }
 
     // Render each glyph profile to a PNG so the pixels can be looked at
@@ -209,6 +302,14 @@ MainActor.assumeIsolated {
             exit(1)
         }
         var probeFailures = 0
+
+        // `--appearance dark|light` pins every render to one appearance, so a
+        // state can be read in both. Without it the render follows the system.
+        var appearanceName: NSAppearance.Name?
+        if let ai = CommandLine.arguments.firstIndex(of: "--appearance"),
+           ai + 1 < CommandLine.arguments.count {
+            appearanceName = CommandLine.arguments[ai + 1] == "dark" ? .darkAqua : .aqua
+        }
 
         let app = NSApplication.shared
         app.setActivationPolicy(.prohibited)
@@ -291,6 +392,13 @@ MainActor.assumeIsolated {
             /// Panel magnification. The zoom scales a finished layout, so the
             /// thing to look at in these renders is whether text stays crisp.
             var zoom: Double = 1.0
+            /// Said in the hint line, standing in for a pointer.
+            var hint: String? = nil
+            /// After the first render, switch to this snapshot and render again.
+            var then: MetricsSnapshot? = nil
+            var showCoverageRow = true
+            /// A scan frozen part-way, for the Storage section.
+            var scan: DiskUsageScanner.Preview? = nil
         }
         let calm = ReclaimRate(stallPagesPerSec: 0, evictPagesPerSec: 0)
         let busy = ReclaimRate(stallPagesPerSec: 640, evictPagesPerSec: 900)
@@ -345,6 +453,63 @@ MainActor.assumeIsolated {
         cases.append(PanelCase(name: "storage-expanded",
                                snap: snapshot(reclaim: calm, severity: .normal, pressure: .normal),
                                expanded: [.storage], sort: .cpu))
+        // The loading and hint states from the 2026-12-06 tooltip audit.
+        var firstOpen = snapshot(reclaim: calm, severity: .normal, pressure: .normal)
+        firstOpen.processes = .measuring
+        cases.append(PanelCase(name: "first-open-processes", snap: firstOpen,
+                               expanded: [], sort: .cpu))
+        // The panel reopened: the last list stays, and a marker shows once the
+        // wait passes half a second.
+        var reopened = snapshot(reclaim: calm, severity: .normal, pressure: .normal)
+        reopened.processes = .measuring
+        cases.append(PanelCase(name: "reopen-processes",
+                               snap: snapshot(reclaim: calm, severity: .normal, pressure: .normal),
+                               expanded: [], sort: .cpu, then: reopened))
+        // Sorted by NET with no baseline yet: a dash, not a row of zeros.
+        var netWaiting = snapshot(reclaim: calm, severity: .normal, pressure: .normal)
+        netWaiting.processes = .ok(procs(10).map {
+            ProcSample(pid: $0.pid, ppid: $0.ppid, name: $0.name, cpu: $0.cpu,
+                       memBytes: $0.memBytes, diskBps: $0.diskBps, netBps: 0,
+                       watts: $0.watts, netMeasured: false)
+        })
+        cases.append(PanelCase(name: "net-sort-unmeasured", snap: netWaiting,
+                               expanded: [.net], sort: .net))
+        cases.append(PanelCase(name: "net-sort-measured",
+                               snap: snapshot(reclaim: calm, severity: .normal, pressure: .normal),
+                               expanded: [.net], sort: .net))
+        let storageEntries: [DiskUsageScanner.Entry] = [
+            .init(path: "/Users/x/Code", name: "Code", bytes: 96 << 30),
+            .init(path: "/Users/x/Library", name: "Library", bytes: 182 << 30),
+        ]
+        cases.append(PanelCase(name: "storage-scanning-first",
+                               snap: snapshot(reclaim: calm, severity: .normal, pressure: .normal),
+                               expanded: [.storage], sort: .cpu,
+                               scan: .init(entries: storageEntries.sorted { $0.bytes > $1.bytes },
+                                           folder: "Movies", done: 5, total: 62,
+                                           keepsOldList: false, slow: true)))
+        cases.append(PanelCase(name: "storage-scanning-again",
+                               snap: snapshot(reclaim: calm, severity: .normal, pressure: .normal),
+                               expanded: [.storage], sort: .cpu,
+                               scan: .init(entries: storageEntries.sorted { $0.bytes > $1.bytes },
+                                           folder: "Library", done: 17, total: 62,
+                                           keepsOldList: true, slow: false)))
+        cases.append(PanelCase(name: "storage-nothing-read",
+                               snap: snapshot(reclaim: calm, severity: .normal, pressure: .normal),
+                               expanded: [.storage], sort: .cpu,
+                               scan: .init(entries: [], folder: "", done: 0, total: 62,
+                                           keepsOldList: false, slow: false, finishedEmpty: true)))
+        cases.append(PanelCase(name: "hint-longest",
+                               snap: snapshot(reclaim: calm, severity: .normal, pressure: .normal),
+                               expanded: [], sort: .cpu,
+                               hint: PanelHints.all().max { $0.count < $1.count }))
+        // The coverage row switched off must not take the hint line with it.
+        cases.append(PanelCase(name: "hint-coverage-off",
+                               snap: snapshot(reclaim: calm, severity: .normal, pressure: .normal),
+                               expanded: [], sort: .cpu,
+                               hint: PanelHints.cpuHeader(open: false), showCoverageRow: false))
+        cases.append(PanelCase(name: "hint-resting-calm",
+                               snap: snapshot(reclaim: calm, severity: .normal, pressure: .normal),
+                               expanded: [], sort: .cpu))
         cases.append(PanelCase(name: "zoom-50",
                                snap: snapshot(reclaim: calm, severity: .normal, pressure: .normal),
                                expanded: [], sort: .cpu, zoom: 0.5))
@@ -365,9 +530,12 @@ MainActor.assumeIsolated {
                 settings.defaultSort = sort
             }
             settings.panelZoom = c.zoom
+            settings.showCoverageRow = c.showCoverageRow
             let panelState = PanelState()
+            DiskUsageScanner.preview = c.scan
+            PanelRootView.skeletonDelayNanos = 0
 
-            let root = PanelRootView(onShowSettings: {})
+            let root = PanelRootView(onShowSettings: {}, previewHint: c.hint)
                 .environmentObject(store)
                 .environmentObject(settings)
                 .environmentObject(panelState)
@@ -381,6 +549,7 @@ MainActor.assumeIsolated {
                                   styleMask: [.borderless], backing: .buffered, defer: false)
             window.contentViewController = host
             window.backgroundColor = .clear
+            if let a = appearanceName { window.appearance = NSAppearance(named: a) }
             window.orderFront(nil)
             // Re-state the size. The panel now fills its container, so the
             // hosting controller sizes the window to the view's MINIMUM unless
@@ -391,6 +560,10 @@ MainActor.assumeIsolated {
                             display: true)
             window.displayIfNeeded()
             RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+            if let later = c.then {
+                store.snapshot = later
+                RunLoop.main.run(until: Date().addingTimeInterval(1.0))
+            }
 
             guard let view = window.contentView else {
                 FileHandle.standardError.write(Data("probe-panel: \(name): no content view\n".utf8))

@@ -97,6 +97,10 @@ public struct ProcSample: Sendable, Equatable {
     /// True for a system process read through `ps`: CPU and resident memory
     /// are real, while disk, network and power are unknown rather than zero.
     public var isRestricted: Bool = false
+    /// False while the per-process network monitor has no baseline yet, so
+    /// `netBps` is a placeholder zero rather than a measured idle. The panel
+    /// shows a dash for it.
+    public var netMeasured: Bool = true
 
     /// Build from a raw reading. This is the only path the coordinator
     /// uses, so which memory quantity reaches the UI is decided here rather
@@ -104,7 +108,7 @@ public struct ProcSample: Sendable, Equatable {
     /// that one expression then re-shipped RSS with the whole suite green,
     /// because no guard covered the wiring.
     public init(raw: ProcRaw, cpu: Double, diskBps: Double, netBps: Double,
-                watts: Double = 0) {
+                watts: Double = 0, netMeasured: Bool = true) {
         self.pid = raw.pid
         self.ppid = raw.ppid
         self.name = raw.name
@@ -114,15 +118,17 @@ public struct ProcSample: Sendable, Equatable {
         self.diskBps = diskBps
         self.netBps = netBps
         self.isRestricted = raw.isRestricted
+        self.netMeasured = netMeasured
     }
 
     /// Direct construction, for fixtures and tests.
     public init(pid: Int32, ppid: Int32 = 0, name: String, cpu: Double,
                 memBytes: UInt64, diskBps: Double, netBps: Double,
-                watts: Double = 0) {
+                watts: Double = 0, netMeasured: Bool = true) {
         self.pid = pid; self.ppid = ppid; self.name = name; self.cpu = cpu
         self.memBytes = memBytes; self.diskBps = diskBps; self.netBps = netBps
         self.watts = watts
+        self.netMeasured = netMeasured
     }
 }
 
@@ -145,6 +151,7 @@ public struct ProcGroup: Sendable, Equatable, Identifiable {
     public var diskBps: Double { members.reduce(0) { $0 + $1.diskBps } }
     public var netBps: Double { members.reduce(0) { $0 + $1.netBps } }
     public var watts: Double { members.reduce(0) { $0 + $1.watts } }
+    public var netMeasured: Bool { members.allSatisfy { $0.netMeasured } }
 
     /// Roll samples up to their outermost visible ancestor.
     ///

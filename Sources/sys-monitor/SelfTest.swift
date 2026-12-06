@@ -1333,6 +1333,68 @@ func runSelfTest() -> Int32 {
         }
     }
 
+    print("Panel hints and loading states")
+    do {
+        // The hint line holds one short phrase. A longer one is cut in the
+        // middle, which is how every hint here once went unread.
+        let bad = PanelHints.all().filter { h in
+            h.count > PanelHints.maxLength || h.hasSuffix(".") || h.contains("—")
+                || h.contains("…") || h.contains("...") || h.hasPrefix("Click")
+                || h.contains(". ")
+        }
+        check("every fixed hint fits the line and follows the shape", bad.isEmpty, "\(bad)")
+
+        // Hovers nest: leaving the inner element hands the line back.
+        let help = HoverHelp()
+        let outer = UUID(), inner = UUID()
+        help.enter(outer, "Show per-core history")
+        help.enter(inner, "Pin the panel open")
+        check("innermost hover wins", help.text == "Pin the panel open")
+        help.leave(inner)
+        check("leaving the inner one restores the outer", help.text == "Show per-core history")
+        help.leave(outer)
+        check("leaving the last one clears the line", help.text == nil)
+
+        // A rate with no baseline must stay marked through the tree rollup,
+        // or the grouped list would show 0 for "not measured yet".
+        let waiting = [ProcSample(pid: 10, ppid: 1, name: "App", cpu: 0, memBytes: 1,
+                                  diskBps: 0, netBps: 0, netMeasured: false),
+                       ProcSample(pid: 11, ppid: 10, name: "Helper", cpu: 0, memBytes: 1,
+                                  diskBps: 0, netBps: 0, netMeasured: true)]
+        let rows = PanelRootView.collapseTrees(waiting, enabled: true)
+        check("a tree with an unmeasured member reads as unmeasured",
+              rows.count == 1 && rows[0].netMeasured == false)
+        check("a measured tree stays measured",
+              PanelRootView.collapseTrees(waiting.map {
+                  ProcSample(pid: $0.pid, ppid: $0.ppid, name: $0.name, cpu: 0, memBytes: 1,
+                             diskBps: 0, netBps: 0, netMeasured: true)
+              }, enabled: true)[0].netMeasured)
+
+        // The Storage line never wears a finished label over an unfinished list.
+        func status(_ scanning: Bool, _ folder: String?, _ entries: Bool, _ complete: Bool) -> String {
+            DiskUsageScanner.statusText(scanning: scanning, folder: folder, done: 2, total: 14,
+                                        hasEntries: entries, complete: complete)
+        }
+        check("scan before the first folder is known names no path",
+              status(true, nil, false, false) == "Reading your home folder")
+        check("scan names a real folder and its place",
+              status(true, "Library", false, false) == "Reading ~/Library, 3 of 14")
+        check("a finished scan with nothing says so, and what to do next",
+              status(false, nil, false, true).hasPrefix("No folders could be read")
+              && DiskUsageScanner.statusDetail(scanning: false, slow: false,
+                                               hasEntries: false, complete: true)?
+                  .contains("Files and Folders") == true)
+        check("a long scan names the wait after ten seconds, not before",
+              DiskUsageScanner.statusDetail(scanning: true, slow: true,
+                                            hasEntries: false, complete: false) != nil
+              && DiskUsageScanner.statusDetail(scanning: true, slow: false,
+                                               hasEntries: false, complete: false) == nil)
+        check("a scan stopped early does not claim to be the largest folders",
+              status(false, nil, true, false).hasPrefix("Stopped early"))
+        check("a finished scan keeps the plain label",
+              status(false, nil, true, true) == "Largest folders in your home")
+    }
+
     print(failures == 0 ? "\nALL PASS" : "\n\(failures) FAILURE(S)")
     return failures == 0 ? 0 : 1
 }

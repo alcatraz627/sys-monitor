@@ -1,41 +1,182 @@
 import SwiftUI
 import AppKit
 
-/// Shared sink for the panel's hover-help status line. macOS suppresses
-/// real tooltips for inactive apps, and this app is a nonactivating
-/// accessory by design — `.explain()` never fires here. Instead, hoverable
-/// elements publish a one-line explanation that the footer status line
-/// renders (the htop function-bar idiom).
+/// The panel's tooltip surface. macOS never shows a real tooltip in this
+/// non-activating panel, so each hoverable element publishes a one-line hint
+/// here and the line at the foot of the panel says it.
+///
+/// Hovers nest (a whole header, then the value inside it), so the surface keeps
+/// a stack: the innermost element wins, and leaving it hands the line back to
+/// the one around it instead of going blank.
 @MainActor
 final class HoverHelp: ObservableObject {
-    @Published var text: String?
+    @Published private(set) var text: String?
+    private var active: [(id: UUID, text: String)] = []
+
+    func enter(_ id: UUID, _ text: String) {
+        active.removeAll { $0.id == id }
+        active.append((id, text))
+        publish()
+    }
+
+    func leave(_ id: UUID) {
+        active.removeAll { $0.id == id }
+        publish()
+    }
+
+    private func publish() {
+        let next = active.last?.text
+        if next != text { text = next }
+    }
+}
+
+private struct HoverHelpKey: EnvironmentKey {
+    static let defaultValue: HoverHelp? = nil
+}
+
+extension EnvironmentValues {
+    /// A plain environment value, not an observed object: only the hint line
+    /// redraws when the text changes, not every element that can say something.
+    fileprivate var hoverHelp: HoverHelp? {
+        get { self[HoverHelpKey.self] }
+        set { self[HoverHelpKey.self] = newValue }
+    }
 }
 
 private struct HoverHelpModifier: ViewModifier {
-    @EnvironmentObject var help: HoverHelp
+    @Environment(\.hoverHelp) private var help
+    @State private var id = UUID()
+    @State private var hovering = false
     let text: String
+
     func body(content: Content) -> some View {
-        content.onHover { hovering in
-            if hovering {
-                help.text = text
-            } else if help.text == text {
-                help.text = nil
+        content
+            .onHover { inside in
+                hovering = inside
+                if inside { help?.enter(id, text) } else { help?.leave(id) }
             }
-        }
+            .onChange(of: text) { next in
+                if hovering { help?.enter(id, next) }
+            }
+            // A row that goes away under the pointer never sends the exit.
+            .onDisappear {
+                if hovering { hovering = false; help?.leave(id) }
+            }
     }
 }
 
 extension View {
-    /// Publish `text` to the panel's footer status line while hovered.
-    func hoverHelp(_ text: String) -> some View {
+    /// Say `text` in the panel's hint line while the pointer is over this view.
+    /// The panel form of a tooltip: never `.help()`, which never appears here.
+    func explain(_ text: String) -> some View {
         modifier(HoverHelpModifier(text: text))
     }
+}
 
-    /// Both help channels at once: the status line (works always) and
-    /// the system tooltip (works if the app is ever active — and feeds
-    /// accessibility).
-    func explain(_ text: String) -> some View {
-        self.help(text).hoverHelp(text)
+/// The one-line hint at the foot of the panel. Observes the hint surface
+/// itself, so a hover change redraws this line and not the whole panel.
+private struct HintLine: View {
+    @ObservedObject var help: HoverHelp
+    let resting: String
+
+    var body: some View {
+        Text(help.text ?? resting)
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .font(DesignTokens.numericFont(size: 10))
+            .foregroundStyle(help.text == nil ? Color.secondary.opacity(0.6) : Color.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: 13)
+            .accessibilityHidden(true)
+    }
+}
+
+/// Every phrase the hint line says that is fixed text. One short phrase each,
+/// sentence case, no final stop, short enough for the line (`maxLength`);
+/// `--self-test` holds them to that.
+enum PanelHints {
+    /// What fits the line at 10 pt monospaced in the 344 pt of panel content,
+    /// read off the render: 54 characters end 20 px short of the right edge.
+    static let maxLength = 54
+
+    static func cpuHeader(open: Bool) -> String { open ? "Hide per-core history" : "Show per-core history" }
+    static let cpuValue = "Overall CPU load across all cores"
+    static let cpuQueueing = "Orange or red: processes are queueing for a core"
+    static func cpuGraph(window: Int) -> String { "CPU, last \(window) s, scale 0 to 100%" }
+    static let coreStrip = "Load on each core"
+    static let heatmap = "Load per core over time, grouped by core type"
+    static let pin = "Pin the panel open"
+    static let unpin = "Unpin (outside clicks close the panel again)"
+
+    static func memHeader(open: Bool) -> String { open ? "Hide memory breakdown" : "Show memory breakdown" }
+    static let memValue = "Memory in use, as Activity Monitor counts it"
+    static let memReclaiming = "Orange or red: the Mac is reclaiming memory"
+    static func memGraph(window: Int) -> String { "Memory, last \(window) s, scaled to the range shown" }
+    static let memPools = "Memory split: app, wired, compressed, cached, free"
+    static let swap = "Swap in use; steady growth means RAM is short"
+    static let reclaim = "Memory the Mac is reclaiming from compression and swap"
+    static let pressure = "Memory pressure: normal, warn or critical"
+    static let measuring = "Still measuring, needs two samples"
+
+    static func throughputHeader(open: Bool) -> String {
+        open ? "Hide the processes behind this rate" : "Show the processes behind this rate"
+    }
+    static let netFigures = "Network traffic: received \u{2193} and sent \u{2191} per second"
+    static let diskFigures = "Disk traffic: read \u{2193} and written \u{2191} per second"
+    static func activityGraph(window: Int) -> String { "Activity, last \(window) s, log scale" }
+    static let consumers = "Processes behind this rate, busiest first"
+    static let interfaces = "Throughput per interface, active ones only"
+
+    static let power = "Power draw of CPU, GPU and Neural Engine"
+    static let powerWaiting = "Power reading not ready"
+
+    static let sortPicker = "Sort the list by this metric"
+    static let filterField = "Filter by name, pid, or a limit such as >5:cpu"
+    static let clearFilter = "Clear the filter"
+    static let coverage = "Top rows of the current sort"
+    static let cpuColumn = "CPU use as a share of one core"
+    static let diskColumn = "Disk read and write per second"
+    static let netColumn = "Network traffic per second"
+    static let powerColumn = "Power draw in watts"
+    static let memColumn = "Memory in use"
+    static let pidColumn = "Process ID"
+    static let restrictedColumn = "macOS hides this process's disk, network and power"
+    static let netPending = "Network use is still being measured"
+    static func groupBadge(_ n: Int) -> String { "\(n) processes grouped under this app" }
+
+    static let pinRow = "Pin this process to the top"
+    static let unpinRow = "Unpin this process"
+    static let bringToFront = "Bring this app to the front"
+    static let terminate = "Ask to quit (SIGTERM)"
+    static let terminateArmed = "Press again to send SIGTERM"
+    static let forceQuit = "Force quit now (SIGKILL)"
+    static let forceQuitArmed = "Press again to send SIGKILL"
+    static let copyPath = "Copy the path"
+    static let reveal = "Reveal in Finder"
+
+    static let selfCost = "sys-monitor's own CPU and memory use"
+    static let openSettings = "Open Settings"
+    static let copySnapshot = "Copy a text snapshot of all readings"
+    static let openActivityMonitor = "Open Activity Monitor"
+    static let quit = "Quit sys-monitor"
+    static let grip = "Drag to change the panel height"
+    static func load(cores: Int) -> String { "Load over 1, 5 and 15 minutes (\(cores) cores), and uptime" }
+    static func storage(used: String, total: String) -> String { "\(used) used of \(total) on the boot volume" }
+
+    /// Every fixed phrase, for the self-test that holds them to the shape.
+    static func all() -> [String] {
+        [cpuHeader(open: true), cpuHeader(open: false), cpuValue, cpuQueueing,
+         cpuGraph(window: 300), coreStrip, heatmap, pin, unpin,
+         memHeader(open: true), memHeader(open: false), memValue, memReclaiming,
+         memGraph(window: 300), memPools, swap, reclaim, pressure, measuring,
+         throughputHeader(open: true), throughputHeader(open: false),
+         netFigures, diskFigures, activityGraph(window: 300), consumers, interfaces,
+         power, powerWaiting, sortPicker, filterField, clearFilter, coverage,
+         cpuColumn, diskColumn, netColumn, powerColumn, memColumn, pidColumn,
+         restrictedColumn, netPending, groupBadge(99), pinRow, unpinRow, bringToFront,
+         terminate, terminateArmed, forceQuit, forceQuitArmed, copyPath, reveal,
+         selfCost, openSettings, copySnapshot, openActivityMonitor, quit, grip,
+         load(cores: 24), storage(used: "994.00 GB", total: "994.00 GB")]
     }
 }
 
@@ -94,9 +235,21 @@ struct PanelRootView: View {
 
     typealias ProcSort = SettingsStore.ProcSort
 
-    @StateObject private var hoverHelp = HoverHelp()
+    /// How long the first process reading may take before skeleton rows show.
+    /// A variable only so the render probe can ask for them at once.
+    static var skeletonDelayNanos: UInt64 = 1_000_000_000
+
+    /// Opens with this said in the hint line, for the render probe, which has
+    /// no pointer to hover with.
+    var previewHint: String? = nil
+
+    /// Held, not observed: the root must not redraw on every hover change.
+    /// Only `HintLine` listens to it.
+    @State private var hoverHelp = HoverHelp()
     @StateObject private var diskUsage = DiskUsageScanner()
     @State private var gripHover = false
+    /// True once a process reading has been pending for over half a second.
+    @State private var slowRefresh = false
 
     var body: some View {
         // The WINDOW is authoritative for size; the content divides by the zoom
@@ -142,14 +295,16 @@ struct PanelRootView: View {
             divider
             processSection
             divider
-            if settings.showCoverageRow {
-                statusLine
-            }
+            // The hint line is the panel's tooltip surface and always shows.
+            // "Coverage row" once hid it by sharing its switch, which turned
+            // off every hint in the panel.
+            HintLine(help: hoverHelp, resting: restingHint)
             loadLine
             footer
             resizeGrip
         }
-        .environmentObject(hoverHelp)
+        .environment(\.hoverHelp, hoverHelp)
+        .onAppear { if let h = previewHint { hoverHelp.enter(UUID(), h) } }
         .padding(DesignTokens.Space.s)
         // Opening or closing a section moves everything below it, so the move
         // is animated for the eye to follow.
@@ -167,7 +322,6 @@ struct PanelRootView: View {
                           onTap: { settings.toggleSection(.cpu) }) {
                 Text("CPU").font(DesignTokens.numericFont(size: 11, weight: .semibold))
                     .foregroundStyle(.secondary)
-                    .explain("Overall CPU load; sparkline shows the last \(Int(settings.historyWindowSeconds)) s on a fixed 0–100% scale")
                 Button(action: { panelState.isPinned.toggle() }) {
                     Image(systemName: panelState.isPinned ? "pin.fill" : "pin")
                         .font(.system(size: 11, weight: .medium))
@@ -178,9 +332,8 @@ struct PanelRootView: View {
                             .fill(Color.accentColor.opacity(panelState.isPinned ? 0.15 : 0)))
                 }
                 .buttonStyle(.plain)
-                .explain(panelState.isPinned
-                      ? "Pinned — clicks outside, Esc, and Space switches won't close the panel. Click the menu-bar icon or unpin to close."
-                      : "Pin the panel open")
+                .accessibilityLabel(panelState.isPinned ? "Unpin the panel" : "Pin the panel open")
+                .explain(panelState.isPinned ? PanelHints.unpin : PanelHints.pin)
                 Spacer()
                 // The header value is where "now" gets its color — the
                 // sparkline trace stays neutral (history is shape).
@@ -192,14 +345,17 @@ struct PanelRootView: View {
                     .foregroundStyle(cpuSeverity == .normal
                         ? Color.primary
                         : DesignTokens.severityColor(cpuSeverity))
+                    .explain(cpuValueHint)
             }
-            culpritLine(cpuCulprits, sort: .cpu,
-                        help: "The processes using the most CPU right now, as a share of one core. Click to sort the list by CPU.")
+            .explain(PanelHints.cpuHeader(open: settings.expandedSections.contains(.cpu)))
+            culpritLine(cpuCulprits, sort: .cpu, label: "CPU")
             // Sparkline carries "now + recent"; the per-core strip carries
             // distribution. The overall bar was a third encoding of "now"
             // and ate vertical real estate for no extra signal.
             if settings.showSparklines {
                 GraphView(buffer: store.snapshot.cpuHistory)
+                    .explain(PanelHints.cpuGraph(window: Int(settings.historyWindowSeconds)))
+                    .accessibilityLabel(PanelHints.cpuGraph(window: Int(settings.historyWindowSeconds)))
             }
             if settings.showPerCoreStrip {
                 CoreStrip(loads: cpuPerCore)
@@ -221,7 +377,6 @@ struct PanelRootView: View {
                           onTap: { settings.toggleSection(.mem) }) {
                 Text("MEM").font(DesignTokens.numericFont(size: 11, weight: .semibold))
                     .foregroundStyle(.secondary)
-                    .explain("Used memory (app + wired + compressed, as Activity Monitor counts it); sparkline shows the last \(Int(settings.historyWindowSeconds)) s, auto-scaled to the corner labels")
                 Spacer()
                 Text(memValueText)
                     .rollsOnChange(memValueText)
@@ -229,9 +384,10 @@ struct PanelRootView: View {
                     .foregroundStyle(memSeverity == .normal
                         ? Color.primary
                         : DesignTokens.severityColor(memSeverity))
+                    .explain(memValueHint)
             }
-            culpritLine(memCulprits, sort: .mem,
-                        help: "The apps holding the most memory, counting their helper processes. Click to sort the list by memory.")
+            .explain(PanelHints.memHeader(open: settings.expandedSections.contains(.mem)))
+            culpritLine(memCulprits, sort: .mem, label: "memory")
             // Auto-scale because memory sits in a narrow band; minSpan
             // keeps the trace from amplifying single-percent jitter.
             // Range labels because auto-scale renders a 2% wobble with
@@ -240,6 +396,8 @@ struct PanelRootView: View {
                 GraphView(buffer: store.snapshot.memHistory,
                           scaleMode: .auto(minSpan: 0.05),
                           showRangeLabels: true)
+                    .explain(PanelHints.memGraph(window: Int(settings.historyWindowSeconds)))
+                    .accessibilityLabel(PanelHints.memGraph(window: Int(settings.historyWindowSeconds)))
             }
             if settings.expandedSections.contains(.mem) {
                 memoryPoolsView
@@ -248,18 +406,18 @@ struct PanelRootView: View {
             }
             HStack(spacing: DesignTokens.Space.m) {
                 Text("swap \(swapText)")
-                    .explain("Swap space in use — sustained growth means RAM is oversubscribed")
+                    .explain(PanelHints.swap)
                 // Text only, no dot and no second bar: the colour on the value
                 // above is the only visual signifier memory gets. This says
                 // WHY that colour fired, which the percentage cannot.
                 Text(memReclaimText)
-                    .explain("What the machine is doing to find memory. Pages faulted back out of the compressor or in from swap are the ones that cost you time.")
+                    .explain(PanelHints.reclaim)
                 Spacer()
                 HStack(spacing: 4) {
                     Text("pressure").foregroundStyle(.secondary)
                     Text(pressureText).foregroundStyle(pressureColor)
                 }
-                .explain("Kernel memory-pressure level, polled every tick: normal / warn / critical")
+                .explain(PanelHints.pressure)
             }
             .font(DesignTokens.numericFont(size: 10))
             .foregroundStyle(.secondary)
@@ -272,7 +430,7 @@ struct PanelRootView: View {
     ///
     /// The line keeps its height when there is nothing to name, so the panel
     /// does not shift as the first process reading arrives.
-    private func culpritLine(_ entries: [String], sort: ProcSort, help: String) -> some View {
+    private func culpritLine(_ entries: [String], sort: ProcSort, label: String) -> some View {
         Button(action: { setSortBy(sort) }) {
             Text(entries.isEmpty ? " " : entries.joined(separator: "  ·  "))
                 .lineLimit(1)
@@ -285,7 +443,11 @@ struct PanelRootView: View {
         }
         .buttonStyle(.plain)
         .disabled(entries.isEmpty)
-        .explain(help)
+        // The line truncates, so the hint holds all of it.
+        .explain(entries.isEmpty ? "Nothing to name yet"
+                                 : "Sort by \(label): " + entries.joined(separator: " \u{00B7} "))
+        .accessibilityLabel(entries.isEmpty ? "No busy processes yet"
+                                            : "Sort the list by \(label), " + entries.joined(separator: ", "))
     }
 
     /// The two busiest processes, skipping anything under 5% of a core so a
@@ -347,7 +509,7 @@ struct PanelRootView: View {
                 }
             }
             .padding(.top, 1)
-            .explain("Network throughput split by interface (Wi-Fi, VPN, USB, …). Only interfaces with current traffic appear.")
+            .explain(PanelHints.interfaces)
         }
     }
 
@@ -373,7 +535,8 @@ struct PanelRootView: View {
                            history: store.snapshot.netHistory,
                            section: .net,
                            topConsumers: Self.topConsumers(store.snapshot.processes,
-                                                           by: { $0.netBps }))
+                                                           by: { $0.netBps }),
+                           consumersPending: netPending)
             // Hide the disk cell entirely when the sampler is permanently
             // unavailable — better than showing empty values forever,
             // which reads as "broken" rather than "doesn't apply on this Mac."
@@ -386,6 +549,13 @@ struct PanelRootView: View {
                                                                by: { $0.diskBps }))
             }
         }
+    }
+
+    /// True while the per-process network monitor has no baseline, so an empty
+    /// "who is using it" list means "not measured yet" and not "no traffic".
+    private var netPending: Bool {
+        guard case .ok(let list) = store.snapshot.processes else { return false }
+        return list.contains { !$0.netMeasured }
     }
 
     private var diskUnavailable: Bool {
@@ -409,6 +579,7 @@ struct PanelRootView: View {
                 } else {
                     Text("—").foregroundStyle(.tertiary)
                         .font(DesignTokens.numericFont(size: 11))
+                        .explain(PanelHints.powerWaiting)
                 }
             }
         }
@@ -430,7 +601,7 @@ struct PanelRootView: View {
             Text("POWER")
                 .font(DesignTokens.numericFont(size: 10, weight: .semibold))
                 .foregroundStyle(.secondary)
-                .explain("Live package power on Apple Silicon (CPU / GPU / Neural Engine), read sudoless from IOReport.")
+                .explain(PanelHints.power)
         }
     }
 
@@ -457,10 +628,10 @@ struct PanelRootView: View {
             : b.charging ? "charging"
             : b.onAC ? "on AC, not charging"
             : "on battery"
-        var s = "Battery \(b.percent)% — \(state)"
+        var s = "Battery \(b.percent)%, \(state)"
         if let m = b.minutesRemaining {
             let t = String(format: "%d:%02d", m / 60, m % 60)
-            s += b.charging ? " · \(t) to full" : " · \(t) remaining"
+            s += b.charging ? ", \(t) to full" : ", \(t) remaining"
         }
         return s
     }
@@ -471,6 +642,7 @@ struct PanelRootView: View {
             Text(String(format: "%.2fW", watts)).foregroundStyle(tint)
         }
         .font(DesignTokens.numericFont(size: 11))
+        .explain(PanelHints.power)
     }
 
     /// A dim pinned row stating, honestly, that the list is a slice — the
@@ -484,7 +656,7 @@ struct PanelRootView: View {
     /// next to a 1%-busy list.)
     @ViewBuilder
     private var unaccountedRow: some View {
-        if let (shown, total) = coverageCounts, total > shown {
+        if settings.showCoverageRow, let (shown, total) = coverageCounts, total > shown {
             HStack(spacing: DesignTokens.Space.s) {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 9))
@@ -501,7 +673,7 @@ struct PanelRootView: View {
             .overlay(alignment: .top) {
                 Rectangle().fill(Color.secondary.opacity(0.15)).frame(height: 0.5)
             }
-            .explain("The list shows the top processes by the current sort. System processes such as WindowServer and launchd are included with their CPU and resident memory; macOS does not let this app read their disk, network or power use, so those show a dash.")
+            .explain(PanelHints.coverage)
         }
     }
 
@@ -543,7 +715,8 @@ struct PanelRootView: View {
                 // takes its intrinsic width and the flexible filter box gives
                 // up the difference.
                 .modifier(PickerWidth(segments: availableSorts.count))
-                .explain("Rank by CPU, memory, disk, network I/O, or power — the third column shows the chosen metric's value")
+                .explain(PanelHints.sortPicker)
+                .accessibilityLabel("Sort the list by")
             }
             ProcessList(
                 metric: store.snapshot.processes,
@@ -572,6 +745,33 @@ struct PanelRootView: View {
             }
             unaccountedRow
         }
+        // The marker sits at the foot of the section, over the empty end of the
+        // coverage line, so it never covers a row and the filter box in the
+        // header keeps its width.
+        .overlay(alignment: .bottomTrailing) {
+            if slowRefresh {
+                HStack(spacing: 4) {
+                    ProgressView().controlSize(.mini).frame(width: 12, height: 12)
+                    Text("Reading")
+                        .font(DesignTokens.numericFont(size: 10))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(Capsule().fill(Color.primary.opacity(0.10)))
+                .padding(.trailing, 4)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Reading processes")
+                .explain("Reading processes again")
+            }
+        }
+        // A refresh keeps the rows; only a wait past half a second earns a
+        // marker, so a normal reopen shows nothing extra.
+        .task(id: processesMeasuring) {
+            guard processesMeasuring else { slowRefresh = false; return }
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            if !Task.isCancelled { slowRefresh = true }
+        }
         .onChange(of: store.snapshot.generation) { gen in
             updateSmoothedCpu(generation: gen)
         }
@@ -581,6 +781,11 @@ struct PanelRootView: View {
             // search box and nothing happens until they move away.
             hoverFrozenPids = nil
         }
+    }
+
+    private var processesMeasuring: Bool {
+        if case .measuring = store.snapshot.processes { return true }
+        return false
     }
 
     private var searchField: some View {
@@ -596,7 +801,8 @@ struct PanelRootView: View {
                 .textFieldStyle(.plain)
                 .font(DesignTokens.numericFont(size: 11))
                 .frame(maxWidth: 80)
-                .explain(ProcessList.filterSyntax)
+                .explain(PanelHints.filterField)
+                .accessibilityLabel("Filter processes")
             if !searchText.isEmpty {
                 Button(action: { searchText = "" }) {
                     Image(systemName: "xmark.circle.fill")
@@ -604,6 +810,8 @@ struct PanelRootView: View {
                         .foregroundStyle(.tertiary)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(PanelHints.clearFilter)
+                .explain(PanelHints.clearFilter)
             }
         }
         .padding(.horizontal, 6)
@@ -681,18 +889,12 @@ struct PanelRootView: View {
         return frozen.compactMap { byPid[$0] }
     }
 
-    /// Fixed-height context line fed by whatever the cursor is over —
-    /// the panel's tooltip surface (real tooltips never appear for a
-    /// nonactivating accessory app). Reserved height so hovering never
-    /// shifts layout.
-    private var statusLine: some View {
-        Text(hoverHelp.text ?? " ")
-            .lineLimit(1)
-            .truncationMode(.middle)
-            .font(DesignTokens.numericFont(size: 9))
-            .foregroundStyle(.tertiary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(height: 12)
+    /// What the hint line says when the pointer is over nothing: how live the
+    /// panel is, which is the one thing worth knowing at a glance.
+    private var restingHint: String {
+        let v = settings.openCadenceSeconds
+        let every = v == v.rounded() ? "\(Int(v)) s" : String(format: "%.1f s", v)
+        return "Live, updating every \(every)"
     }
 
     /// Boot-volume capacity (distinct from the DISK throughput row above,
@@ -717,7 +919,8 @@ struct PanelRootView: View {
                         .foregroundStyle(.secondary)
                 }
                 .frame(height: 16)
-                .explain("Free space on the boot volume: \(formatBytes(Double(used))) used of \(formatBytes(Double(d.totalBytes))). Expand to see which folders in your home are using it.")
+                .explain(PanelHints.storage(used: formatBytes(Double(used)),
+                                            total: formatBytes(Double(d.totalBytes))))
                 if expanded {
                     storageUsage
                         .padding(.bottom, DesignTokens.Space.s)
@@ -735,9 +938,14 @@ struct PanelRootView: View {
 
     /// The largest folders in the home directory, biggest first. Clicking one
     /// shows it in Finder. Nothing here deletes anything.
+    ///
+    /// A first scan draws grey bars over the rows it has not found yet, so the
+    /// section is its final height from the start. A re-scan keeps the list
+    /// already shown, dimmed, until the new one replaces it whole.
     private var storageUsage: some View {
         VStack(alignment: .leading, spacing: 1) {
-            ForEach(diskUsage.entries.prefix(6)) { e in
+            let rows = Array(diskUsage.entries.prefix(6))
+            ForEach(rows) { e in
                 Button(action: {
                     NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: e.path)])
                 }) {
@@ -749,20 +957,55 @@ struct PanelRootView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .explain("\(e.path) uses \(formatBytes(Double(e.bytes))). Click to show it in Finder.")
+                .explain("Show \(e.path) in Finder")
             }
-            Text(storageScanStatus)
-                .foregroundStyle(.tertiary)
-                .padding(.top, 1)
+            .opacity(diskUsage.refreshingOldList ? 0.55 : 1)
+            if diskUsage.scanning && !diskUsage.refreshingOldList {
+                ForEach(0..<max(0, 6 - rows.count), id: \.self) { i in
+                    HStack(spacing: 4) {
+                        RoundedRectangle(cornerRadius: 3).fill(Color.primary.opacity(0.10))
+                            .frame(width: CGFloat(60 + (i * 29) % 70), height: 8)
+                        Spacer(minLength: 2)
+                        RoundedRectangle(cornerRadius: 3).fill(Color.primary.opacity(0.10))
+                            .frame(width: 44, height: 8)
+                    }
+                    .frame(height: 13)
+                    .accessibilityHidden(true)
+                }
+            }
+            HStack(alignment: .top, spacing: 5) {
+                if diskUsage.scanning {
+                    ProgressView().controlSize(.mini)
+                        .frame(width: 12, height: 12)
+                        .accessibilityLabel("Reading folders")
+                }
+                // Past ten seconds the wait is named, so nobody wonders whether
+                // it has stopped. A full home folder took 2 minutes here.
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(storageScanStatus)
+                    if let detail = storageScanDetail { Text(detail) }
+                }
+                .lineLimit(1)
+                .truncationMode(.middle)
+            }
+            .foregroundStyle(.tertiary)
+            .padding(.top, 1)
         }
         .font(DesignTokens.numericFont(size: 10))
         .animation(panelMotion, value: diskUsage.entries)
     }
 
+    private var storageScanDetail: String? {
+        DiskUsageScanner.statusDetail(scanning: diskUsage.scanning, slow: diskUsage.slow,
+                                      hasEntries: !diskUsage.entries.isEmpty,
+                                      complete: diskUsage.complete)
+    }
+
     private var storageScanStatus: String {
-        if let folder = diskUsage.scanning { return "Measuring ~/\(folder)" }
-        if diskUsage.entries.isEmpty { return "No folders could be measured" }
-        return "Largest folders in your home"
+        DiskUsageScanner.statusText(scanning: diskUsage.scanning, folder: diskUsage.currentFolder,
+                                    done: diskUsage.done, total: diskUsage.total,
+                                    hasEntries: !diskUsage.entries.isEmpty,
+                                    complete: diskUsage.complete)
     }
 
     /// htop-style load + uptime footer line. Load is threads, not a
@@ -775,7 +1018,7 @@ struct PanelRootView: View {
                 .font(DesignTokens.numericFont(size: 10))
                 .foregroundStyle(.tertiary)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .explain("System load average over 1 / 5 / 15 minutes (runnable threads — ~\(ProcessInfo.processInfo.activeProcessorCount) means fully busy), and time since boot.")
+                .explain(PanelHints.load(cores: ProcessInfo.processInfo.activeProcessorCount))
         }
     }
 
@@ -790,17 +1033,17 @@ struct PanelRootView: View {
 
     private var footer: some View {
         HStack(spacing: DesignTokens.Space.s) {
-            footerButton("gearshape", help: "Settings") { onShowSettings() }
-            footerButton("doc.on.doc", help: "Copy a text snapshot of all current readings") {
+            footerButton("gearshape", help: PanelHints.openSettings) { onShowSettings() }
+            footerButton("doc.on.doc", help: PanelHints.copySnapshot) {
                 copyStatsSnapshot()
             }
-            footerButton("waveform.path.ecg", help: "Open Activity Monitor") {
+            footerButton("waveform.path.ecg", help: PanelHints.openActivityMonitor) {
                 openActivityMonitor()
             }
             Spacer()
             selfCostReadout
             Spacer()
-            footerButton("power", tint: .red, help: "Quit sys-monitor") { NSApp.terminate(nil) }
+            footerButton("power", tint: .red, help: PanelHints.quit) { NSApp.terminate(nil) }
         }
     }
 
@@ -825,7 +1068,8 @@ struct PanelRootView: View {
                 .onChanged { v in onResizeDrag?(v.translation.height) }
                 .onEnded { _ in onResizeEnd?() }
         )
-        .explain("Drag to change the panel height")
+        .explain(PanelHints.grip)
+        .accessibilityLabel(PanelHints.grip)
     }
 
     /// Launch Activity Monitor, resolved by bundle id with a path fallback.
@@ -920,7 +1164,7 @@ struct PanelRootView: View {
                 .font(DesignTokens.numericFont(size: 10))
                 .foregroundStyle(pct >= 3 ? DesignTokens.loadColor(pct >= 8 ? 1.0 : 0.7)
                                           : Color.secondary.opacity(0.7))
-                .explain("sys-monitor's own CPU% and memory — the budget canary. If this climbs into the top processes, the monitor has become the load it's meant to watch.")
+                .explain(PanelHints.selfCost)
         }
     }
 
@@ -942,6 +1186,7 @@ struct PanelRootView: View {
                 .background(RoundedRectangle(cornerRadius: 5).fill(tint.opacity(0.10)))
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(help)
         .explain(help)
     }
 
@@ -956,6 +1201,21 @@ struct PanelRootView: View {
     private var cpuLoad: Double {
         if case .ok(let s) = store.snapshot.cpu { return s.overall }
         return 0
+    }
+
+    /// What the CPU figure is, or why it is coloured.
+    private var cpuValueHint: String {
+        if case .ok = store.snapshot.cpu {
+            return cpuSeverity == .normal ? PanelHints.cpuValue : PanelHints.cpuQueueing
+        }
+        return PanelHints.measuring
+    }
+
+    private var memValueHint: String {
+        if case .ok = store.snapshot.memory {
+            return memSeverity == .normal ? PanelHints.memValue : PanelHints.memReclaiming
+        }
+        return PanelHints.measuring
     }
 
     private var cpuValueText: String {
@@ -1133,7 +1393,8 @@ struct PanelRootView: View {
         return ProcGroup.group(procs).map { g in
             ProcSample(pid: g.root.pid, ppid: g.root.ppid,
                        name: g.name, cpu: g.cpu, memBytes: g.memBytes,
-                       diskBps: g.diskBps, netBps: g.netBps, watts: g.watts)
+                       diskBps: g.diskBps, netBps: g.netBps, watts: g.watts,
+                       netMeasured: g.netMeasured)
         }
     }
 
@@ -1305,7 +1566,7 @@ private struct CoreHeatmap: View {
                 }
             }
         }
-        .explain("One row per core over the history window, grouped by the machine's own performance clusters. A cluster sitting idle while another saturates reads as a block here and is invisible in the aggregate.")
+        .explain(PanelHints.heatmap)
     }
 }
 
@@ -1475,7 +1736,7 @@ private struct MemoryPoolsView: View {
             .font(DesignTokens.numericFont(size: 10))
         }
         .padding(.top, 1)
-        .explain("Where memory is right now: app, wired, compressed, cached files, free. One unified pool on Apple Silicon, so these compete for the same RAM.")
+        .explain(PanelHints.memPools)
     }
 }
 
@@ -1519,7 +1780,7 @@ private struct CoreStrip: View {
                 }
             }
         }
-        .explain("One bar per core (\(loads.count)) — fill and color track each core's load")
+        .explain(PanelHints.coreStrip)
     }
 }
 
@@ -1535,6 +1796,9 @@ private struct ThroughputCell: View {
     let section: SettingsStore.PanelSection
     /// Top consumers of this cell's metric, already ranked by the caller.
     let topConsumers: [(name: String, value: Double)]
+    /// True while the per-process rates have no baseline, so an empty list is
+    /// "not measured yet" rather than "no traffic".
+    var consumersPending = false
 
     private var expanded: Bool { settings.expandedSections.contains(section) }
 
@@ -1547,9 +1811,7 @@ private struct ThroughputCell: View {
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
             }
-            .explain(label == "NET"
-                  ? "Network throughput across all interfaces: ↓ received · ↑ sent, per second. Sparkline = last \(Int(settings.historyWindowSeconds)) s of total activity, log-scaled. Expand for the processes behind it."
-                  : "Disk throughput across all drives: ↓ read · ↑ written, per second. Sparkline = last \(Int(settings.historyWindowSeconds)) s of total activity, log-scaled. Expand for the processes behind it.")
+            .explain(PanelHints.throughputHeader(open: expanded))
             HStack(spacing: DesignTokens.Space.s) {
                 HStack(spacing: 2) {
                     Text("↓")
@@ -1566,16 +1828,19 @@ private struct ThroughputCell: View {
                         .font(DesignTokens.numericFont(size: 11))
                 }
             }
+            .explain(figuresHint)
             // Log-scaled activity sparkline (history is shape; the numbers
             // above carry the live colour). Fixed 0…1 — the buffer already
             // holds the log-normalized fraction.
             if settings.showSparklines {
                 GraphView(buffer: history, height: 16, scaleMode: .fixed(0...1))
+                    .explain(PanelHints.activityGraph(window: Int(settings.historyWindowSeconds)))
+                    .accessibilityLabel(PanelHints.activityGraph(window: Int(settings.historyWindowSeconds)))
             }
             if expanded {
                 VStack(alignment: .leading, spacing: 1) {
                     if topConsumers.isEmpty {
-                        Text("no traffic")
+                        Text(consumersPending ? "measuring" : "no traffic")
                             .font(DesignTokens.numericFont(size: 9))
                             .foregroundStyle(.tertiary)
                     }
@@ -1592,10 +1857,15 @@ private struct ThroughputCell: View {
                 .padding(.top, 1)
                 .padding(.bottom, DesignTokens.Space.s)
                 .transition(.opacity)
-                .explain("The processes behind this number, busiest first. System processes are not counted here, because macOS does not let this app read their disk or network use.")
+                .explain(PanelHints.consumers)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var figuresHint: String {
+        if case .ok = metric { return label == "NET" ? PanelHints.netFigures : PanelHints.diskFigures }
+        return PanelHints.measuring
     }
 
     private var inBps: Double {
@@ -1634,6 +1904,54 @@ private struct ThroughputCell: View {
     }
 }
 
+/// The process list before its first reading: rows at the real height and the
+/// real column positions, with a bar where each value will go.
+///
+/// A first reading takes about half a second, and a wait that short gets
+/// nothing, so the rows fade in only if it runs past a second (a loaded Mac,
+/// a wake from sleep). They pulse unless the Mac asks for reduced motion.
+private struct ProcessSkeleton: View {
+    @State private var shown = false
+    @State private var dim = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(spacing: 1) {
+            ForEach(0..<10, id: \.self) { i in
+                HStack(spacing: DesignTokens.Space.s) {
+                    bar(width: 10)
+                    bar(width: 14)
+                    bar(width: CGFloat(70 + (i * 37) % 60))
+                    Spacer(minLength: 0)
+                    bar(width: 44)
+                    bar(width: 52)
+                    bar(width: 40)
+                }
+                .padding(.vertical, 2)
+                .frame(height: 20)
+            }
+        }
+        .padding(.trailing, 10)
+        .frame(maxWidth: .infinity, minHeight: 200, alignment: .top)
+        .opacity(shown ? (dim ? 0.45 : 1) : 0)
+        .task {
+            try? await Task.sleep(nanoseconds: PanelRootView.skeletonDelayNanos)
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeIn(duration: 0.2)) { shown = true }
+            guard !reduceMotion else { return }
+            withAnimation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true)) { dim = true }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Reading processes")
+    }
+
+    private func bar(width: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: 3)
+            .fill(Color.primary.opacity(0.12))
+            .frame(width: width, height: 8)
+    }
+}
+
 private struct ProcessList: View {
     @EnvironmentObject var settings: SettingsStore
     let metric: Metric<[ProcSample]>
@@ -1655,15 +1973,15 @@ private struct ProcessList: View {
             switch metric {
             case .measuring:
                 // Reopening the panel re-baselines the process rates, which
-                // takes a moment. Holding the last list, dimmed, until the
-                // fresh one lands is steadier than blanking to a message and
-                // back on every open.
+                // takes about half a second. The last list stays, dimmed and
+                // still usable, until the fresh one lands. With no list yet,
+                // the height is held empty and rows are drawn only if the wait
+                // outlasts a second.
                 if lastRanked.isEmpty {
-                    loadingView
+                    ProcessSkeleton()
                 } else {
                     listView(lastRanked).padding(.trailing, 10)
-                        .opacity(0.45)
-                        .allowsHitTesting(false)
+                        .opacity(0.55)
                 }
             case .unavailable:
                 unavailableView
@@ -1673,29 +1991,13 @@ private struct ProcessList: View {
                 listView(ranked).padding(.trailing, 10)
             }
         }
+        .onAppear { if !ranked.isEmpty { lastRanked = ranked } }
         .onChange(of: ranked) { rows in
             if !rows.isEmpty { lastRanked = rows }
         }
         // Flexible: the process list absorbs whatever height the user
         // drags the panel to (the fixed sections above it don't flex).
         .frame(minHeight: 140, maxHeight: .infinity)
-    }
-
-    private var loadingView: some View {
-        // Reserve the full process-list height so opening the panel
-        // doesn't show an empty box — instead, an explicit "we're
-        // measuring" affordance until the second open tick lands.
-        VStack(spacing: 6) {
-            Spacer()
-            Text("Measuring processes…")
-                .font(DesignTokens.numericFont(size: 11))
-                .foregroundStyle(.tertiary)
-            Text("first sample is the baseline")
-                .font(DesignTokens.numericFont(size: 10))
-                .foregroundStyle(.quaternary)
-            Spacer()
-        }
-        .frame(maxWidth: .infinity, minHeight: 200)
     }
 
     private var unavailableView: some View {
@@ -1772,7 +2074,7 @@ private struct ProcessList: View {
                     .padding(.horizontal, 4)
                     .padding(.vertical, 1)
                     .background(Capsule().fill(Color.primary.opacity(0.10)))
-                    .help("\(n) processes in this tree")
+                    .explain(PanelHints.groupBadge(n))
             }
             Spacer(minLength: 0)
             // Third column tracks the sort: %CPU normally, or the I/O
@@ -1785,12 +2087,15 @@ private struct ProcessList: View {
             Text(thirdColumnText(p))
                 .frame(width: 60, alignment: .trailing)
                 .foregroundStyle(sortBy != .mem ? .primary : .secondary)
+                .explain(thirdColumnHint(p))
             Text(formatBytes(Double(p.memBytes)))
                 .frame(width: 64, alignment: .trailing)
                 .foregroundStyle(sortBy == .mem ? .primary : .secondary)
+                .explain(PanelHints.memColumn)
             Text(String(p.pid))
                 .frame(width: 52, alignment: .trailing)
                 .foregroundStyle(.tertiary)
+                .explain(PanelHints.pidColumn)
         }
         .font(DesignTokens.numericFont(size: 11))
         .padding(.vertical, 2)
@@ -1827,12 +2132,6 @@ private struct ProcessList: View {
         }
     }
 
-    /// One-line syntax reference for the filter field. Lives next to the
-    /// parser below so the help can't drift from what's implemented —
-    /// update both together.
-    static let filterSyntax =
-        "Filter: name · pid digits · >5:cpu (≥5%) · <300:mem (MB) · >2:disk · >1:net (MB/s) · >1:pwr (W) — cpu is the default metric"
-
     /// Third-column value text — whatever metric the list is sorted by.
     private func thirdColumnText(_ p: ProcSample) -> String {
         // A system process read through ps has no disk, network or power
@@ -1840,11 +2139,28 @@ private struct ProcessList: View {
         if p.isRestricted, sortBy == .disk || sortBy == .net || sortBy == .pwr {
             return "—"
         }
+        // Before the network monitor has a baseline every process reads zero,
+        // which would say "idle" when it means "not measured yet".
+        if sortBy == .net, !p.netMeasured { return "—" }
         switch sortBy {
         case .disk: return formatBps(p.diskBps, unit: settings.throughputUnit)
         case .net:  return formatBps(p.netBps, unit: settings.throughputUnit)
         case .pwr:  return PanelRootView.formatWatts(p.watts)
         default:    return String(format: "%.1f%%", p.cpu * 100)
+        }
+    }
+
+    /// What the third column is, or why it shows a dash.
+    private func thirdColumnHint(_ p: ProcSample) -> String {
+        if p.isRestricted, sortBy == .disk || sortBy == .net || sortBy == .pwr {
+            return PanelHints.restrictedColumn
+        }
+        if sortBy == .net, !p.netMeasured { return PanelHints.netPending }
+        switch sortBy {
+        case .disk: return PanelHints.diskColumn
+        case .net:  return PanelHints.netColumn
+        case .pwr:  return PanelHints.powerColumn
+        default:    return PanelHints.cpuColumn
         }
     }
 
@@ -1982,6 +2298,7 @@ private struct ExpandedRow: View {
                         .truncationMode(.middle)
                         .font(DesignTokens.numericFont(size: 10))
                         .foregroundStyle(.secondary)
+                        .explain(feedback)
                 } else {
                     Image(systemName: "folder")
                         .font(.system(size: 10))
@@ -1995,8 +2312,7 @@ private struct ExpandedRow: View {
                 let pinned = settings.pinnedPids.contains(pid)
                 iconButton(pinned ? "pin.fill" : "pin",
                            tint: pinned ? .accentColor : .secondary,
-                           help: pinned ? "Unpin — stop keeping this on top"
-                                        : "Pin to top — keep watching this process") {
+                           help: pinned ? PanelHints.unpinRow : PanelHints.pinRow) {
                     settings.togglePin(pid)
                 }
                 // Icon-only, semantically tinted — the colour and glyph
@@ -2010,7 +2326,7 @@ private struct ExpandedRow: View {
                 // kill path uses for `terminate()`.
                 if NSRunningApplication(processIdentifier: pid)?.activationPolicy == .regular {
                     iconButton("arrow.up.forward.app", tint: .accentColor,
-                               help: "Bring this app to the front") {
+                               help: PanelHints.bringToFront) {
                         NSRunningApplication(processIdentifier: pid)?
                             .activate(options: [.activateAllWindows])
                     }
@@ -2020,15 +2336,17 @@ private struct ExpandedRow: View {
                 // shell command. Fixed frames so arming never shifts a
                 // neighbour under the cursor.
                 killIconButton(sig: SIGTERM, armed: "stop.circle", fired: "stop.circle.fill",
-                               tint: .orange, help: "Terminate — ask to quit (SIGTERM)")
+                               tint: .orange, help: PanelHints.terminate,
+                               confirmHelp: PanelHints.terminateArmed)
                 killIconButton(sig: SIGKILL, armed: "bolt.circle", fired: "bolt.circle.fill",
-                               tint: .red, help: "Force Kill — immediate (SIGKILL)")
+                               tint: .red, help: PanelHints.forceQuit,
+                               confirmHelp: PanelHints.forceQuitArmed)
                 if let p = path {
-                    iconButton("doc.on.doc", tint: .secondary, help: "Copy path") {
+                    iconButton("doc.on.doc", tint: .secondary, help: PanelHints.copyPath) {
                         let pb = NSPasteboard.general
                         pb.clearContents(); pb.setString(p, forType: .string)
                     }
-                    iconButton("magnifyingglass", tint: .secondary, help: "Reveal in Finder") {
+                    iconButton("magnifyingglass", tint: .secondary, help: PanelHints.reveal) {
                         NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: p)])
                     }
                 }
@@ -2039,11 +2357,9 @@ private struct ExpandedRow: View {
             // similar marks reads as a scannable column). Distinct gray
             // levels separate the three kinds without adding colour noise.
             if let d = details {
-                detailLine("person", identityLine(d), tint: .secondary,
-                           help: "Owner · threads · time alive · parent process")
+                detailLine("person", identityLine(d), tint: .secondary)
                 if let activity = activityLine(d) {
-                    detailLine("gauge.medium", activity, tint: .secondary,
-                               help: "Lifetime totals: CPU time and disk bytes since launch")
+                    detailLine("gauge.medium", activity, tint: .secondary)
                 }
             }
         }
@@ -2057,7 +2373,7 @@ private struct ExpandedRow: View {
 
     /// One info line: a dim leading glyph + text. The glyph gives the
     /// line a recognisable "kind" marker at a fixed left edge.
-    private func detailLine(_ icon: String, _ text: String, tint: Color, help: String) -> some View {
+    private func detailLine(_ icon: String, _ text: String, tint: Color) -> some View {
         HStack(spacing: 5) {
             Image(systemName: icon)
                 .font(.system(size: 9))
@@ -2069,7 +2385,8 @@ private struct ExpandedRow: View {
                 .font(DesignTokens.numericFont(size: 10))
                 .foregroundStyle(tint)
         }
-        .explain(help)
+        // The line truncates, so the hint holds all of it.
+        .explain(text)
     }
 
     /// Square icon action button: tinted glyph, faint same-tint chip,
@@ -2084,6 +2401,7 @@ private struct ExpandedRow: View {
                 .background(RoundedRectangle(cornerRadius: 4).fill(tint.opacity(0.12)))
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(help)
         .explain(help)
     }
 
@@ -2091,7 +2409,7 @@ private struct ExpandedRow: View {
     /// the glyph: idle shows the outline icon, armed shows the filled
     /// icon on a stronger chip. Same fixed frame in both states.
     private func killIconButton(sig: Int32, armed: String, fired: String,
-                                tint: Color, help: String) -> some View {
+                                tint: Color, help: String, confirmHelp: String) -> some View {
         let confirming = confirmingSignal == sig
         return Button(action: {
             if confirming { confirmingSignal = nil; performKill(sig) }
@@ -2111,7 +2429,8 @@ private struct ExpandedRow: View {
                     .fill(confirming ? tint.opacity(0.85) : tint.opacity(0.12)))
         }
         .buttonStyle(.plain)
-        .explain(confirming ? "Click again to confirm" : help)
+        .accessibilityLabel(confirming ? confirmHelp : help)
+        .explain(confirming ? confirmHelp : help)
     }
 
     /// Path rendered as two segments: directory (head-truncated) + basename
@@ -2135,8 +2454,10 @@ private struct ExpandedRow: View {
                     .foregroundStyle(.secondary)
             }
             .textSelection(.enabled)
+            // The directory truncates from the left, so the hint holds all of it.
+            .explain(path)
         } else {
-            Text("(path unavailable — process may have exited or read denied)")
+            Text("(path unavailable: process may have exited or read denied)")
                 .lineLimit(1)
                 .font(font)
                 .foregroundStyle(.secondary)
@@ -2159,7 +2480,7 @@ private struct ExpandedRow: View {
         if let cached = path,
            let current = ProcessIntrospection.executablePath(for: pid),
            current != cached {
-            killFeedback = "process changed — nothing sent"
+            killFeedback = "process changed, nothing sent"
             scheduleFeedbackRevert()
             return
         }
@@ -2178,7 +2499,7 @@ private struct ExpandedRow: View {
             let pb = NSPasteboard.general
             pb.clearContents()
             pb.setString(cmd, forType: .string)
-            killFeedback = "no permission — `\(cmd)` copied for sudo"
+            killFeedback = "no permission, `\(cmd)` copied for sudo"
         } else {
             killFeedback = "already gone"
         }

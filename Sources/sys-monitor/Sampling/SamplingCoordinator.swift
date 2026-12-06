@@ -777,6 +777,9 @@ public final class SamplingCoordinator: @unchecked Sendable {
         // for processes that have exited.
         let livePids = Set(raws.map { $0.pid })
         let netByPid = netMonitor.cumulativeBytesByPid(livePids: livePids)
+        // A zero before the monitor has a baseline is "not measured", and the
+        // panel must not show it as an idle process.
+        let netReady = netMonitor.isBaselined
 
         // Build the next prev maps regardless, so the next tick can
         // delta even if this one returns `.measuring`.
@@ -824,7 +827,8 @@ public final class SamplingCoordinator: @unchecked Sendable {
                     watts = Double(raw.energyNanojoules - prevE) / 1_000_000_000 / elapsed
                 }
                 samples.append(ProcSample(
-                    raw: raw, cpu: cpu, diskBps: diskBps, netBps: netBps, watts: watts
+                    raw: raw, cpu: cpu, diskBps: diskBps, netBps: netBps, watts: watts,
+                    netMeasured: netReady
                 ))
             }
         }

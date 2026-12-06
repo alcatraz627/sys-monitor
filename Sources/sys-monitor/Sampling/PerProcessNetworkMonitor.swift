@@ -62,6 +62,14 @@ final class PerProcessNetworkMonitor: @unchecked Sendable {
 
     private var queryTimer: DispatchSourceTimer?
     private var started = false
+    /// Query rounds the framework has finished answering since `start()`.
+    /// The first round only baselines every flow, so a rate needs a second.
+    private var roundsDone = 0
+
+    /// True once a rate read from here means something. Until then every
+    /// process reads zero because nothing has been measured, and showing that
+    /// as an idle process would be wrong.
+    var isBaselined: Bool { queue.sync { started && roundsDone >= 2 } }
 
     init() {
         queue.sync { self.setup() }
@@ -72,20 +80,33 @@ final class PerProcessNetworkMonitor: @unchecked Sendable {
         queue.async { [weak self] in
             guard let self, self.isAvailable, !self.started else { return }
             self.started = true
+            self.roundsDone = 0
             let t = DispatchSource.makeTimerSource(queue: self.queue)
             t.schedule(deadline: .now(), repeating: 1.0, leeway: .milliseconds(200))
-            t.setEventHandler { [weak self] in
-                guard let self else { return }
-                // Prefer the combined counts+description query: on recent
-                // macOS the counts-only `QueryAllSources` does not refresh
-                // the per-flow byte totals, while `...Update` does. Fall
-                // back to counts-only where Update is absent.
-                if let upd = self.queryUpdate { upd(self.manager, nil) }
-                else if let q = self.queryAll { q(self.manager, nil) }
-            }
+            t.setEventHandler { [weak self] in self?.queryRound() }
             t.resume()
             self.queryTimer = t
+            // A second round soon after the first, so the baseline is in
+            // place well before the first full second. Without it a rate
+            // cannot mean anything for about 1.2 s after the panel opens.
+            self.queue.asyncAfter(deadline: .now() + .milliseconds(250)) { [weak self] in
+                guard let self, self.started else { return }
+                self.queryRound()
+            }
         }
+    }
+
+    /// Ask the framework for every flow's counters once. Runs on `queue`.
+    private func queryRound() {
+        // Prefer the combined counts+description query: on recent macOS the
+        // counts-only `QueryAllSources` does not refresh the per-flow byte
+        // totals, while `...Update` does. Fall back to counts-only where
+        // Update is absent.
+        let done: @convention(block) () -> Void = { [weak self] in
+            self?.queue.async { self?.roundsDone += 1 }
+        }
+        if let upd = queryUpdate { upd(manager, done) }
+        else if let q = queryAll { q(manager, done) }
     }
 
     /// Stop querying (idle tier). The manager stays alive but goes quiet.
@@ -109,6 +130,7 @@ final class PerProcessNetworkMonitor: @unchecked Sendable {
             self.queryTimer?.cancel()
             self.queryTimer = nil
             self.started = false
+            self.roundsDone = 0
             for (token, var flow) in self.liveFlows {
                 flow.baseline = nil
                 flow.latest = 0
