@@ -1,3 +1,4 @@
+import ClaudeMacKit
 import SwiftUI
 
 /// The settings window: a sidebar of pages, like macOS System Settings, with
@@ -12,7 +13,7 @@ struct SettingsView: View {
     @AppStorage("settings.search") private var query = ""
     @State private var matchIndex = 0
     @FocusState private var searchFocused: Bool
-    @AppStorage(DockPresence.switcherKey) private var showsInSwitcher = false
+    @AppStorage(DockPresence.switcherKey) private var showsInSwitcher = DockPresence.switcherDefault
 
     private var matches: [SettingItem] { SettingItem.matching(query) }
     /// The control the search is on, highlighted and scrolled to.

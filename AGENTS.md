@@ -9,7 +9,8 @@ that it must not add to the load it measures: about 0% CPU at idle.
 
 | Part | Code | Job |
 |---|---|---|
-| Shell | `Sources/sys-monitor/Shell/` | Status item, panel, settings window, app menu |
+| Shell | `Sources/sys-monitor/Shell/` | Status item, panel, settings window |
+| Shared kit | `ClaudeMacKit` (`../claude-mac-kit`) | App menu, Dock presence, translucent backdrop |
 | Sampling | `Sources/sys-monitor/Sampling/` | CPU, memory, processes, network, disk, power |
 | Model | `Sources/sys-monitor/Model/` | Snapshots and the stores the UI reads |
 | UI | `Sources/sys-monitor/UI/` | The SwiftUI panel and settings |

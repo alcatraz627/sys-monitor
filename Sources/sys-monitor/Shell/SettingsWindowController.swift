@@ -1,4 +1,5 @@
 import AppKit
+import ClaudeMacKit
 import SwiftUI
 
 /// Owns the settings window. The panel closes first, because the dropdown

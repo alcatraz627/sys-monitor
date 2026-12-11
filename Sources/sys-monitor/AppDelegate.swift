@@ -1,4 +1,5 @@
 import AppKit
+import ClaudeMacKit
 import Combine
 import ServiceManagement
 

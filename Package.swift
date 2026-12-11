@@ -21,9 +21,14 @@ let package = Package(
     products: [
         .executable(name: "sys-monitor", targets: ["sys-monitor"]),
     ],
+    dependencies: [
+        // The shared app menu, Dock presence and translucent backdrop.
+        .package(path: "../claude-mac-kit"),
+    ],
     targets: [
         .executableTarget(
             name: "sys-monitor",
+            dependencies: [.product(name: "ClaudeMacKit", package: "claude-mac-kit")],
             path: "Sources/sys-monitor"
         ),
         // .testTarget(
