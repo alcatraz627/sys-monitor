@@ -244,7 +244,8 @@ final class StatusItemController {
         button.setAccessibilityValue(a11y)
         // One line of state for the pointer. The status item is an ordinary
         // button, so this is the one place a real tooltip can show.
-        button.toolTip = renderer.accessibilityValue(snapshot: snapshot)
+        let glance = renderer.tooltipValue(snapshot: snapshot)
+        button.toolTip = glance.isEmpty ? nil : glance
     }
 
     /// "Chrome — 84%" for the busiest process, or nil when no process data

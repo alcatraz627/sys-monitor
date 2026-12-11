@@ -576,6 +576,20 @@ func runSelfTest() -> Int32 {
               "got \(r.accessibilityValue(snapshot: snap))")
     }
 
+    do {
+        let r = GlyphRenderer(cells: [.cpu, .mem, .net, .disk, .battery])
+        var snap = MetricsSnapshot.initial()
+        snap.battery = BatterySample(percent: 80, charging: true, charged: false,
+                                     onAC: true, minutesRemaining: 30)
+        let tip = r.tooltipValue(snapshot: snap)
+        check("tooltip stays short and leaves out net and disk speeds",
+              tip.count <= 60 && !tip.contains("Network") && !tip.contains("Disk"),
+              "got \(tip)")
+        check("tooltip keeps battery percent without the long a11y words",
+              tip.contains("Battery 80%") && !tip.contains("charging"),
+              "got \(tip)")
+    }
+
     print("System facts samplers (7.1 / 7.2)")
     if let ds = DiskSpaceSampler().read() {
         check("disk space: total > 0", ds.totalBytes > 0)

@@ -310,6 +310,20 @@ public struct GlyphRenderer {
              .joined(separator: ", ")
     }
 
+    /// A short hover line: the load numbers only ("CPU 12% · Memory 45%").
+    /// Network and disk speeds are already readable in the bar itself, and
+    /// the full set stays in `accessibilityValue` for VoiceOver.
+    public func tooltipValue(snapshot: MetricsSnapshot) -> String {
+        cells.compactMap { cell -> String? in
+            switch cell {
+            case .cpu:     return "CPU \(Self.cpuPercentText(snapshot))"
+            case .mem:     return "Memory \(Self.memPercentText(snapshot))"
+            case .battery: return snapshot.battery.map { "Battery \($0.percent)%" }
+            case .net, .disk: return nil
+            }
+        }.joined(separator: " · ")
+    }
+
     // MARK: - Cell dispatch
 
     private func drawCell(_ cell: BarCell, in rect: NSRect, snapshot: MetricsSnapshot) {
