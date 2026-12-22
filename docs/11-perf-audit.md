@@ -13,6 +13,7 @@ one should read lower. That has not been measured.
 | Panel closed, 5 s updates, five readings in the menu bar | 0.79% | **0.32%**, history included |
 | Panel open, 1 s updates (`--probe-cpu 22`) | 28.9% | **10.7%** |
 | Panel open on screen, 2 s updates | not measured | 10.3% |
+| Settings open, the waves moving (1.3.0) | not measured | 1.2%, 146 MB |
 | Memory, panel closed again | 276 MB after 3 days | **68 MB** after 10 minutes |
 | History on disk | none | about 0.5 MB a day, 14 days kept |
 | Desktop widget between redraws | none | **0%**, no wakeups, 9.6 MB |
