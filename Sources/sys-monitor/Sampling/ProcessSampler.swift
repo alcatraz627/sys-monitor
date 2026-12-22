@@ -80,7 +80,10 @@ public final class ProcessSampler: Sampler {
             if let known = names[pid], known.short == u.ri_proc_start_abstime {
                 name = known.name
             } else {
-                name = ProcessIntrospection.name(for: pid) ?? ""
+                // A process that has ended but not been cleared away still
+                // answers with its last figures, memory included, and no name.
+                guard let found = ProcessIntrospection.name(for: pid) else { continue }
+                name = found
                 names[pid] = (u.ri_proc_start_abstime, name)
             }
             out.append(ProcRaw(pid: pid, ppid: 0, name: name,

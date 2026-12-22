@@ -55,7 +55,10 @@ struct RestrictedProcessReader {
                   let pid = Int32(cols[0]), pid > 0, !known.contains(pid),
                   let ppid = Int32(cols[1]),
                   let cpuNs = cpuTimeNs(String(cols[2])),
-                  let rssKB = UInt64(cols[3]) else { continue }
+                  let rssKB = UInt64(cols[3]),
+                  // Ended, and only waiting for its parent to notice. A busy
+                  // Mac can hold thousands for a minute.
+                  !cols[4].hasPrefix("<defunct>") else { continue }
             result.append(ProcRaw(
                 pid: pid,
                 ppid: ppid,

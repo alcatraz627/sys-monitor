@@ -19,7 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let alertNotifier = AlertNotifier()
     private var globalHotkey: GlobalHotkey?
     private var cancellables = Set<AnyCancellable>()
-    private var testHookSource: DispatchSourceSignal?
+    private var testHookSources: [DispatchSourceSignal] = []
     private let historyKeeper = HistoryKeeper()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -240,7 +240,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         coordinator.startIdleTier()
 
         // Headless test hook: `SYSMON_TEST_HOOKS=1` + SIGUSR1 toggles the
-        // panel, letting verification drills exercise open/close paths
+        // panel and SIGUSR2 opens Settings, letting verification drills exercise open/close paths
         // (tier transitions, open latency) without a mouse. Off unless
         // the env var is set, so a stray signal can't pop the panel in
         // normal use.
@@ -251,7 +251,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 panelController?.toggle()
             }
             src.resume()
-            testHookSource = src
+            signal(SIGUSR2, SIG_IGN)
+            let open = DispatchSource.makeSignalSource(signal: SIGUSR2, queue: .main)
+            open.setEventHandler { [weak settingsWindow] in settingsWindow?.show() }
+            open.resume()
+            testHookSources = [src, open]
         }
     }
 

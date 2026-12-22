@@ -848,6 +848,7 @@ func runSelfTest() -> Int32 {
             let byPid = Dictionary(quick.map { ($0.pid, $0) }, uniquingKeysWith: { a, _ in a })
             let pairs = full.compactMap { f in byPid[f.pid].map { (f, $0) } }.filter { $0.0.cpuTimeNs > 10_000_000_000 }
             let far = pairs.filter { $0.0.name != $0.1.name || $0.1.cpuTimeNs < $0.0.cpuTimeNs / 100 * 98 }
+            check("a process that has ended is not counted", quick.allSatisfy { !$0.name.isEmpty })
             check("both ways of reading a process agree", pairs.count > 5 && far.count * 20 <= pairs.count,
                   "\(far.count) of \(pairs.count) differ, such as \(far.first?.0.name ?? "")")
         }
@@ -860,10 +861,11 @@ func runSelfTest() -> Int32 {
               428     1 6304:26.05 337440 WindowServer
               900     1   0:01.35   6096 Google Chrome Helper
               933     1 292:29.93 118768 sys-monitor
+             5763   960   0:00.00      0 <defunct>
             not a process line
             """
             let rows = RestrictedProcessReader.parse(text, excluding: [933])
-            check("ps rows parse, minus the pid already known and the junk line",
+            check("ps rows parse, minus the known pid, the ended process and the junk line",
                   rows.map { $0.pid } == [1, 428, 900], "got \(rows.map { $0.pid })")
             check("a name with spaces survives whole",
                   rows.last?.name == "Google Chrome Helper", rows.last?.name ?? "nil")

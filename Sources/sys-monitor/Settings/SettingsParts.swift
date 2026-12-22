@@ -40,11 +40,12 @@ struct MenuBarPreview: View {
 
     private func bar(_ scheme: ColorScheme) -> some View {
         let dark = scheme == .dark
-        return HStack(spacing: 0) {
-            Spacer(minLength: 0)
-            Image(nsImage: glyph(dark: dark))
-            Spacer(minLength: 0)
-        }
+        let image = glyph(dark: dark)
+        // Every reading switched on is wider than this page, so it shrinks to fit.
+        return Image(nsImage: image).resizable().scaledToFit()
+            .frame(maxWidth: image.size.width, maxHeight: image.size.height)
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity)
         .frame(height: 30)
         .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
             .fill(dark ? Color(white: 0.13) : Color(white: 0.93)))

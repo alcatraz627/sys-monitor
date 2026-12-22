@@ -1,20 +1,20 @@
 <div align="center">
-  <img src="assets/cover.svg" alt="sys-monitor — htop-inspired macOS menu-bar system monitor" width="900">
+  <img src="assets/cover.svg" alt="sys-monitor, a system monitor for the macOS menu bar" width="900">
 </div>
 
 <h1 align="center">sys-monitor</h1>
 
 <p align="center">
-  An htop-inspired macOS menu-bar system monitor — live CPU, memory, processes,
-  network, disk, power and battery, in a tiny agent that stays out of its own way.
+  A macOS menu bar system monitor that says how your Mac is in one word, who is behind
+  it, and what it was doing an hour ago.
 </p>
 
 <p align="center">
   <img alt="Swift 5.9" src="https://img.shields.io/badge/Swift-5.9-orange?logo=swift&logoColor=white">
   <img alt="macOS 13+" src="https://img.shields.io/badge/macOS-13%2B-007AFF?logo=apple&logoColor=white">
-  <img alt="Architecture" src="https://img.shields.io/badge/arch-Apple%20Silicon%20%7C%20Intel-555">
-  <img alt="Idle CPU" src="https://img.shields.io/badge/idle%20CPU-~0%25-success">
-  <img alt="Footprint" src="https://img.shields.io/badge/footprint-~60%20MB-3ddb84">
+  <img alt="Architecture" src="https://img.shields.io/badge/arch-Apple%20Silicon-555">
+  <img alt="Closed CPU" src="https://img.shields.io/badge/CPU%20closed-0.3%25%20of%20a%20core-success">
+  <img alt="Footprint" src="https://img.shields.io/badge/footprint-68%20MB-3ddb84">
   <img alt="License" src="https://img.shields.io/badge/license-MIT-blue">
 </p>
 
@@ -22,95 +22,70 @@
 
 ## What it is
 
-A small, native macOS app that lives entirely in the menu bar. The icon is a
-**live, configurable readout** — pick any of CPU, memory, network, disk, and
-battery and order them however you like. Click it for a SwiftUI panel with what
-htop puts on one screen — overall + per-core CPU, memory + swap + pressure,
-top processes, network and disk throughput, storage, Apple-Silicon power, and
-battery — plus rolling sparklines and a process list you can sort, filter, pin,
-and act on.
+A small native app that lives in the menu bar. The menu bar item is a live readout of any
+of CPU, memory, network, disk and battery, in the order you like.
 
-It's designed to be **left running all day without measurably adding to the
-load it measures**. The sampling is two-tier: a cheap always-on tick that feeds
-only the menu-bar glyph, and an expensive tick that runs **only while the panel
-is open**. Idle CPU is effectively zero; the footprint is ~60 MB. (See
-[`docs/11-perf-audit.md`](docs/11-perf-audit.md) for the measured numbers.)
+Click it for the panel. The top line is one word (Calm, Working, Busy, Overloaded, Short
+on memory, Slowed by heat) beside the past day as a strip. Under it are CPU, memory,
+network, disk, storage and power, each naming the apps behind it. Below those is a list of
+processes in plain words: "server.js, node in web-shop" and not the seventieth `node`.
 
-No external dependencies — just AppKit, SwiftUI, Combine, IOKit, and Darwin.
-One binary, no sandbox (a deliberate trade for unrestricted process
-enumeration), no root, no entitlements.
+It is meant to run all day without adding to the load it measures. A cheap reading feeds
+the menu bar, the expensive one runs only while the panel is open, and one line a minute
+goes into the history.
 
----
-
-## Screenshots
-
-<!-- Once captured (see assets/CAPTURE.md), replace this comment with:
-<p align="center">
-  <img src="assets/panel.png" width="380" alt="sys-monitor dropdown panel">
-  &nbsp;
-  <img src="assets/menubar.png" width="420" alt="sys-monitor menu-bar glyph">
-</p>
--->
-
-See it live in a few seconds — `./build.sh --run` (below), or grab a build from
-[Releases](https://github.com/alcatraz627/sys-monitor/releases/latest).
+It uses AppKit, SwiftUI, Combine, IOKit and Darwin, and nothing from outside macOS. It
+needs no root and no special permission. It is not sandboxed, because a sandboxed app
+cannot list processes.
 
 ---
 
 ## Install
 
-Three ways in, depending on what you want.
+### 1. Download it
 
-### 1. Just run it (download)
+Get the latest `sys-monitor-X.Y.Z.zip` from
+[**Releases**](https://github.com/alcatraz627/sys-monitor/releases/latest), unzip it, and
+move `sys-monitor.app` to `/Applications` or `~/Applications`. Opening at login needs it to
+stay in one place.
 
-Grab the latest `sys-monitor-X.Y.Z.zip` from the
-[**Releases**](https://github.com/alcatraz627/sys-monitor/releases/latest) page,
-unzip, and move `sys-monitor.app` to **`/Applications`** (or `~/Applications` —
-a stable location keeps Launch-at-Login valid).
-
-> **Gatekeeper note.** Unless a release is explicitly marked *notarized*, the
-> build is ad-hoc signed, so macOS quarantines downloaded copies. Clear it once:
+> **Gatekeeper.** Unless a release says it is notarized, macOS quarantines the download.
+> Clear that once:
 > ```bash
 > xattr -dr com.apple.quarantine /Applications/sys-monitor.app
 > ```
-> (Or right-click the app → **Open** → **Open**.) This is a one-time step per
-> download; nothing about the app needs root or special permissions.
+> Or right-click the app, choose **Open**, and **Open** again.
 
-Open it — a gauge appears in the menu bar. Click it to drop the panel.
+### 2. Build it
 
-### 2. Build it from source
-
-You need the **Xcode Command Line Tools** (`xcode-select --install`) — full
-Xcode is not required. macOS 13 (Ventura) or newer.
+You need the Xcode Command Line Tools (`xcode-select --install`), not full Xcode.
 
 ```bash
 git clone https://github.com/alcatraz627/sys-monitor.git
 cd sys-monitor
-./build.sh --run            # compile → assemble .app → ad-hoc sign → launch
-cp -R sys-monitor.app /Applications/   # optional: keep it for Launch-at-Login
+./build.sh --install        # build it and its widget into ~/Applications
+open ~/Applications/sys-monitor.app
 ```
 
-A locally-built app isn't quarantined, so there's no Gatekeeper step. Build
-takes a few seconds; `./build.sh` (no `--run`) just produces the bundle.
+A copy you build is not quarantined. `./build.sh` alone only makes `./sys-monitor.app`.
 
-### 3. Develop on it
+### 3. Work on it
 
 ```bash
-./build.sh --dev            # isolated dev instance (separate bundle, "·dev"
-                            # badge, auto-quits) — won't disturb a running copy
-./build.sh --dev-stop       # quit the dev instance
-sys-monitor --self-test     # the regression suite (math, settings, samplers)
-sys-monitor --probe         # headless sampler readout
-tools/drills/               # timed behavioral drills
+./build.sh --dev            # a separate dev copy, marked "·dev", that quits itself
+./build.sh --dev-stop       # quit the dev copy
+sys-monitor --self-test     # the regression suite
+sys-monitor --json          # everything it reads, as JSON
+tools/drills/               # timed behavioural drills
 ```
 
-Start with [`docs/README.md`](docs/README.md) for the design docs. The dev
-build is fully isolated from any copy you run day-to-day; see
-[`RELEASING.md`](RELEASING.md) for cutting a release.
+Here `sys-monitor` is `sys-monitor.app/Contents/MacOS/sys-monitor`. Start with
+[`AGENTS.md`](AGENTS.md) and [`docs/README.md`](docs/README.md).
+[`RELEASING.md`](RELEASING.md) covers a release.
 
-**Requirements:** macOS 13+. Apple Silicon gets everything; on Intel the power
-and per-cluster signals report "unavailable" and the rest works normally — the
-private-framework readers degrade gracefully if a source isn't present.
+**Requirements:** macOS 13 or newer on Apple Silicon. The desktop widget needs macOS 14.
+The source has Intel fallbacks, where power reads "unavailable", but releases carry no
+Intel build.
 
 ---
 
@@ -118,100 +93,83 @@ private-framework readers degrade gracefully if a source isn't present.
 
 | Area | What you get |
 |------|--------------|
-| **Menu bar** | Pick & reorder any of CPU · Memory · Network · Disk · Battery. CPU/MEM = icon · bar · `%`; NET/DISK = icon · ↓/↑ throughput; Battery = level · `%`. Fixed identity colors; load colors at **adjustable** thresholds; optional compact density; **bytes/s or bits/s**. |
-| **Panel** | CPU (+ per-core strip + sparkline) · memory + swap + pressure + what it is reclaiming · network & disk throughput (**per-interface split** when >1 active) · **storage** free/total · **energy** (per-block watts on Apple Silicon + battery) · process list · load-avg + uptime · self-cost readout. |
-| **Expand a section** | Every metric section opens for detail, and the collapsed panel stays exactly the height it was. CPU → a **per-core heatmap** over the window, grouped by the machine's own performance clusters. Memory → the five **pools** (app · wired · compressed · cached · free) as one composition bar plus the figures. NET / DISK → the **processes behind the number**, ranked. The open set persists. |
-| **Process list** | Top-N by CPU / memory / disk / network / **power** · filter by name, pid, or threshold (`>5:cpu`, `<300:mem`, `>1:disk`, `>1:pwr`) · **pin** to top · expand a row for path + **Terminate / Force-Kill / Focus / Copy path / Reveal** · EMA-smoothed ranking · freeze-on-hover. |
-| **Colours that mean something** | CPU turns warm on **run-queue depth** above a utilisation gate, not on being busy: a machine at 94% doing exactly what you asked stays calm. Memory turns warm on **reclaim evidence**, not percent used: 71% while thrashing is not calm, 90% idle is not alarming. The subtitle says which, in words. |
-| **Alerts** | Opt-in notification when CPU/memory stays high for a sustained window — the one signal useful while the panel is closed. Debounced + cooldown. |
-| **Footer** | Settings · copy a text snapshot of all readings · open Activity Monitor · quit. |
-| **Settings** (all live) | Sampling cadences · bar cells + order · throughput unit · CPU busy gate · alerts · process count + sort · history window (60–300 s) · display toggles · launch-at-login · reset-to-defaults. |
-| **Global / lifecycle** | **⌥⌘M** toggles the panel from any app · right-click menu shows the top consumer · sleep/wake + display-sleep + occlusion handled so the first sample after a gap never shows a bogus spike. |
+| **Menu bar** | Any of CPU, memory, network, disk and battery, in any order. Compact size, bytes or bits, and fewer readings on a notched display. |
+| **The day** | The top line opens into a chart of 6 hours, 24 hours or 7 days with the apps that used the most CPU time. Point at a spike to see who was on top. Kept 14 days, on this Mac only, about half a megabyte a day. |
+| **Plain names** | The script, project and job behind `node`, `python` and `Helper (Renderer)`. What macOS services do. Coding agents by session name. |
+| **Sections** | Each opens for detail. CPU has a map of every core over time. Memory has its five pools. Network and disk have the processes behind the number, and storage has your largest folders. |
+| **Processes and apps** | Sort by CPU, memory, disk, network or power. Filter by name, number or limit (`>5:cpu`, `<300:mem`). Pin one to the top. Open a row for its path and to quit, focus or reveal it. The Apps view adds up everything that belongs together. |
+| **Colours that mean trouble** | CPU turns warm when work is queueing, not when it is busy. Memory turns warm when macOS is reclaiming it, not at a percentage. Storage goes by the room left. |
+| **Desktop widget** | The past day in three sizes, for the desktop or Notification Centre. macOS redraws it a few times an hour. |
+| **Alerts** | A notification when CPU or memory stays high, off until you switch it on. |
+| **Settings** | A live preview of the menu bar item, limits set against the current reading, light or dark, update speed with what the app itself costs, and search with ⌘F. |
+| **Keyboard** | ⌥⌘M, or another key you choose, opens the panel from any app. Arrows, Return, ⌘F and ⌘1 to ⌘5 work inside it. |
 
 ---
 
-## Architecture (short version)
+## How it works
 
 ```
-┌──────────────── sys-monitor.app (.accessory, LSUIElement) ────────────────┐
-│  AppKit shell (main thread)            Sampling core (serial bg queue)     │
-│  ┌─────────────────────────┐           ┌──────────────────────────────┐    │
-│  │ NSStatusItem            │   tier    │ SamplingCoordinator          │    │
-│  │  └ button.image =       │   cmds    │  ├ idle / open timers        │    │
-│  │    GlyphRenderer.draw()  │◀────────▶│  ├ rate math vs measured Δt   │   │
-│  │ NSPanel + NSHostingView │           │  └ samplers (raw counters):   │    │
-│  │  └ SwiftUI PanelRootView│           │     CPU·Mem·Proc·Net·Disk·     │    │
-│  └────────────┬────────────┘           │     Power·Battery·Storage·Load │   │
-│               │ Combine sink            └──────────────┬───────────────┘    │
-│  ┌────────────▼────────────────────────────────────────▼─────────────┐    │
-│  │ MetricsStore @MainActor → @Published snapshot (immutable, Sendable)│    │
-│  └────────────────────────────────────────────────────────────────────┘    │
-└──────────────────────────────────────────────────────────────────────────┘
+┌───────────────────────── sys-monitor.app ─────────────────────────┐
+│  main thread                        sampling queue                │
+│  ┌──────────────────────┐           ┌──────────────────────────┐  │
+│  │ menu bar item        │  closed   │ SamplingCoordinator      │  │
+│  │ panel (SwiftUI)      │  or open  │  closed: CPU, memory,    │  │
+│  │ settings             │──────────▶│          what is shown   │  │
+│  └──────────▲───────────┘           │  open:   everything      │  │
+│             │ one immutable         └────────────┬─────────────┘  │
+│             └─ snapshot per update ──────────────┘                │
+│                                                                   │
+│  history queue: one line a minute ──▶ file ──▶ day chart, widget, │
+│                                                --json             │
+└───────────────────────────────────────────────────────────────────┘
 ```
 
-Load-bearing decisions: a hybrid `NSStatusItem`-glyph + SwiftUI-panel shell (a
-plain `MenuBarExtra` can't render a live custom glyph); all sampling isolated on
-one serial queue with only an immutable `MetricsSnapshot` crossing to the main
-thread; every rate divided by *measured* `CLOCK_MONOTONIC` elapsed (not nominal
-cadence) so tier switches and jitter are correct by construction; private
-frameworks reached via `dlsym` behind degrade-to-unavailable adapters.
-Full detail in [`docs/03-implementation.md`](docs/03-implementation.md).
+Rates divide by the time that really passed, so a late timer cannot invent a spike. Private
+frameworks (power, traffic per process) are looked up while running, and a missing one
+turns off its own feature and nothing else.
+[`docs/00-overview.md`](docs/00-overview.md) has the detail.
 
 ---
 
 ## Performance
 
-Idle (panel closed) CPU is ~0%; open-tier CPU is sub-1%; footprint is ~60 MB
-(physical, the number Activity Monitor shows), with no leak — RSS shrinks back
-when the panel closes. The expensive work (process enumeration, power) runs
-only while the panel is open. Full measured breakdown and the ranked findings
-are in [`docs/11-perf-audit.md`](docs/11-perf-audit.md).
+On a busy 18-core Mac with 1,400 processes, in percent of one core: 0.32% with the panel
+closed and 10.7% with it open. Memory is 68 MB.
+[`docs/11-perf-audit.md`](docs/11-perf-audit.md) says what those include and how to measure
+them.
 
 ---
 
 ## Documentation
 
-[`docs/README.md`](docs/README.md) indexes everything — the current references
-(spec, behavior, implementation, manual-checks, perf audit) and the historical
-design records (v2 / v2.1 plans, audits, external research). Runtime regression
-coverage is `sys-monitor --self-test` plus the drills in `tools/drills/`.
+| Doc | What it is |
+|-----|------------|
+| [`docs/README.md`](docs/README.md) | The index |
+| [`docs/00-overview.md`](docs/00-overview.md) | The pieces, and where each feature lives |
+| [`docs/14-panel-spec.md`](docs/14-panel-spec.md) | What each part of the panel is for |
+| [`docs/18-ideas.md`](docs/18-ideas.md) | What may come next |
+| [`docs/19-phone-contract.md`](docs/19-phone-contract.md) | The JSON other tools read |
+| [`CHANGELOG.md`](CHANGELOG.md) | What changed |
 
 ---
 
-## Status
+## Not planned
 
-v1, v2, v2.1 and the v3 panel work shipped — the full feature set above is live.
-
-v3 was mostly about telling the truth. System memory was reading page-queue
-sizes rather than app memory and under-reported by 5.4 GiB on the dev machine;
-per-process memory reported RSS where Activity Monitor reports footprint, and
-the two are different quantities rather than two scales of one. Reopening the
-panel divided a whole closed period of bytes by a single tick. Alongside those,
-the colours moved off thresholds and onto evidence, and every metric section
-learned to expand. `--probe-panel` renders the panel to PNG headlessly, which
-is how two layout bugs were found that no assertion noticed.
-
-The one piece held back: a **per-cluster CPU-frequency (GHz) panel row** — the IOReport
-engine and a `--probe-freq` validation tool exist, but the residency→frequency
-alignment needs validation against `powermetrics` before it's wired, so it
-isn't shown rather than risk a misleading number (see the perf audit + the
-spike notes). The App Store is a non-goal: the private APIs that power the
-power and per-process-network features are load-bearing and wouldn't pass
-review, but they're fine for direct distribution.
+- **The App Store.** Power and traffic per process come from private frameworks, which
+  review does not allow. Direct distribution does.
+- **CPU speed per cluster, yet.** The reader exists (`--probe-freq`), but its figures need
+  checking against `powermetrics` before they are shown.
 
 ---
 
 ## License
 
-[MIT](LICENSE) — use, modify, and distribute freely. If you distribute a built
-`.app` to non-technical users without the quarantine step, notarize it with
-your own Developer ID (see [`RELEASING.md`](RELEASING.md)).
-
----
+[MIT](LICENSE).
 
 ## Acknowledgements
 
-- [`htop`](https://htop.dev/) — the interaction model and information-density target.
-- [`exelban/stats`](https://github.com/exelban/stats) — reference for the mach-API sampling patterns.
-- [`macmon`](https://github.com/vladkens/macmon) / socpowerbud — the sudoless IOReport power + frequency call sequence.
-- The Apple Developer Forums threads on `host_processor_info` / `IOBlockStorageDriver` / `proc_pidinfo` — the honest source on which APIs work from user space without the sandbox.
+- [`htop`](https://htop.dev/) for the interaction model.
+- [`exelban/stats`](https://github.com/exelban/stats) for the sampling patterns.
+- [`macmon`](https://github.com/vladkens/macmon) and socpowerbud for reading power without root.
+- The Apple Developer Forums threads on `host_processor_info`, `IOBlockStorageDriver` and
+  `proc_pidinfo`.

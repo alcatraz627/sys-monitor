@@ -209,10 +209,14 @@ final class DiskUsageScanner: ObservableObject {
         let keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey]
         let children = (try? FileManager.default.contentsOfDirectory(
             at: home, includingPropertiesForKeys: keys, options: [])) ?? []
-        return children.filter { url in
+        let folders = children.filter { url in
             let v = try? url.resourceValues(forKeys: Set(keys))
             return v?.isDirectory == true && v?.isSymbolicLink != true
         }
+        // macOS stops the scan to ask before letting an app into these, so they
+        // come last and an unanswered question holds up nothing else.
+        let asks: Set<String> = ["Desktop", "Documents", "Downloads", "Movies", "Music", "Pictures"]
+        return folders.filter { !asks.contains($0.lastPathComponent) } + folders.filter { asks.contains($0.lastPathComponent) }
     }
 
     /// Bytes a folder occupies on disk, or nil if it could not be measured.

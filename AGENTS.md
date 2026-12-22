@@ -47,7 +47,11 @@ A bare `swift build` fails on `@State` with the command line tools' newest SDK.
 
 ## Measured baseline
 
-@@BASELINE@@
+| State | Figure (2026-12-22, busy M5 Max, percent of one core) |
+|---|---|
+| Panel closed, 5 s updates | 0.32% |
+| Panel open, `--probe-cpu 22` | 10.7% |
+| Memory with the panel closed | 68 MB |
 
 How: `docs/11-perf-audit.md`. A change that raises a figure needs a reason in its
 commit.
