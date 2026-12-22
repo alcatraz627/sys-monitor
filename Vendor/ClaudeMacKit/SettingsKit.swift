@@ -89,7 +89,7 @@ public enum SettingsKit {
     // MARK: Updates, asked for only by a press
 
     @MainActor public final class UpdateCheck: ObservableObject {
-        public enum State: Equatable { case idle, checking, current, newer(String, URL), failed }
+        public enum State: Equatable { case idle, checking, current, newer(String, URL), unreleased, failed }
         @Published public private(set) var state = State.idle
         public init() {}
 
@@ -99,8 +99,9 @@ public enum SettingsKit {
             var ask = URLRequest(url: URL(string: "https://api.github.com/repos\(facts.repo.path)/releases/latest")!)
             ask.timeoutInterval = 10
             Task {
-                guard let (data, reply) = try? await URLSession.shared.data(for: ask),
-                      (reply as? HTTPURLResponse)?.statusCode == 200,
+                let answer = try? await URLSession.shared.data(for: ask)
+                if (answer?.1 as? HTTPURLResponse)?.statusCode == 404 { state = .unreleased; return }
+                guard let (data, reply) = answer, (reply as? HTTPURLResponse)?.statusCode == 200,
                       let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                       let tag = json["tag_name"] as? String else { state = .failed; return }
                 let page = (json["html_url"] as? String).flatMap(URL.init(string:)) ?? facts.repo
@@ -667,6 +668,7 @@ public enum SettingsKit {
             case .checking: ProgressView().controlSize(.small)
             case .current: Label("Up to date", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
             case .newer(let v, let page): Link(destination: page) { Label("Get \(v)", systemImage: "arrow.down.circle.fill") }
+            case .unreleased: Text("No release yet").foregroundStyle(.secondary)
             case .failed:
                 Label("GitHub did not answer", systemImage: "wifi.exclamationmark").foregroundStyle(.orange)
                 Button("Try again") { check.run(facts) }.controlSize(.small)
