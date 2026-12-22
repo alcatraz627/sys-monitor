@@ -146,7 +146,12 @@ fi
 if [[ "${INSTALL}" -eq 1 ]]; then
     echo "[build] Installing -> ${INSTALL_DIR}"
     pkill -f "${INSTALL_DIR}/Contents/MacOS/${EXEC_NAME}" 2>/dev/null || true
-    sleep 0.3
+    # It quits in its own time, so wait for it. One that never does is stopped.
+    for _ in {1..30}; do
+        pgrep -f "${INSTALL_DIR}/Contents/MacOS/${EXEC_NAME}" >/dev/null || break
+        sleep 0.1
+    done
+    pkill -9 -f "${INSTALL_DIR}/Contents/MacOS/${EXEC_NAME}" 2>/dev/null || true
     mkdir -p "$(dirname "${INSTALL_DIR}")"
     rsync -a --delete "${APP_DIR}/" "${INSTALL_DIR}/"
     shasum < "${BIN_PATH}" > "${INSTALL_DIR}/Contents/Resources/build.sum"

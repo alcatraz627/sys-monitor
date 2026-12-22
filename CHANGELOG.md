@@ -4,6 +4,10 @@ Newest first. The version is in `VERSION`. `RELEASING.md` has the release steps.
 
 ## Unreleased
 
+### Fixed
+- Quitting while Storage measures folders stops the measurement too. It used to stay
+  behind, waiting on a permission question nobody would answer.
+
 ## 1.2.1 (2026-12-22)
 
 ### Fixed

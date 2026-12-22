@@ -44,7 +44,9 @@ final class DiskUsageScanner: ObservableObject {
     private var generation = 0
     private var streaming = true
     private var staging: [Entry] = []
-    private let running = RunningProcess()
+    /// Shared so that quitting the app can stop a measurement part-way.
+    nonisolated static let runningScan = RunningProcess()
+    private let running = DiskUsageScanner.runningScan
     private let queue = DispatchQueue(label: "sys-monitor.disk-usage", qos: .utility)
 
     /// Set by the render probe so a picture of the panel shows fixed folders

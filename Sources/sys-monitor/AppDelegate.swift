@@ -20,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var globalHotkey: GlobalHotkey?
     private var cancellables = Set<AnyCancellable>()
     private var testHookSources: [DispatchSourceSignal] = []
+    private var quitSource: DispatchSourceSignal?
     private let historyKeeper = HistoryKeeper()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -239,6 +240,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         coordinator.startIdleTier()
 
+        // Being asked to quit from outside (an install, a shutdown) ends the
+        // app the same way Quit does. Left to the default, a folder measurement
+        // outlives the app and waits for good on an unanswered permission
+        // question. An empty handler, not SIG_IGN, because children inherit
+        // SIG_IGN and could then not be stopped.
+        signal(SIGTERM) { _ in }
+        let quit = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        quit.setEventHandler { NSApp.terminate(nil) }
+        quit.resume()
+        quitSource = quit
+
         // Headless test hook: `SYSMON_TEST_HOOKS=1` + SIGUSR1 toggles the
         // panel and SIGUSR2 opens Settings, letting verification drills exercise open/close paths
         // (tier transitions, open latency) without a mouse. Off unless
@@ -260,6 +272,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        DiskUsageScanner.runningScan.terminate()
         coordinator?.shutdown()
         historyKeeper.stop()
     }
