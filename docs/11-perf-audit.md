@@ -15,8 +15,11 @@ one should read lower. That has not been measured.
 | Panel open on screen, 2 s updates | not measured | 10.3% |
 | Memory, panel closed again | 276 MB after 3 days | **68 MB** after 10 minutes |
 | History on disk | none | about 0.5 MB a day, 14 days kept |
+| Desktop widget between redraws | none | **0%**, no wakeups, 9.6 MB |
+| Desktop widget, one redraw | none | under 0.1 s of CPU, at most 96 a day |
 
-The 1.2.0 memory figure is young. Read it again after a few days before trusting it.
+The 1.2.0 memory figure is young. After 7 hours it read 87 MB, so read it again
+after a few days before trusting it.
 
 With the panel closed the app now does nothing between updates: a second-by-second
 trace reads 0.0 ms, then 13 ms at each update, then 25 ms more once a minute for the
@@ -46,6 +49,14 @@ unprivileged app.
 - Never start a program, or wait on a file, while drawing.
 - Free space has a fast part, read each time, and a slow part (120 ms), asked for off to
   the side once a minute.
+
+## The widget
+
+It reads the history file the app already writes, so the app does nothing for it.
+The largest read, two full days, takes 50 ms of CPU. macOS allows a widget 40 to 70
+redraws a day, and this one asks for one no sooner than every 15 minutes.
+Check it with `ps -o etime,time,rss -p $(pgrep SysMonitorWidget)` twice, a minute
+apart: TIME must not move.
 
 ## How to measure
 
