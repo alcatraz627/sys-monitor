@@ -161,6 +161,8 @@ struct SettingsView: View {
             TextField("Search  ⌘F", text: $query)
                 .textFieldStyle(.plain).font(.system(size: 12.pt))
                 .focused($searchFocused)
+                // Esc clears the search, and pressed again leaves it.
+                .onExitCommand { if query.isEmpty { searchFocused = false } else { query = "" } }
                 // Return steps forward, Shift-Return back.
                 .onSubmit { step(NSApp.currentEvent?.modifierFlags.contains(.shift) == true ? -1 : 1) }
                 .onChange(of: query) { _ in

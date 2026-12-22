@@ -1656,6 +1656,13 @@ func runSelfTest() -> Int32 {
         check("every word has to match", ProcessRows.filter([sample(1, 0)], by: sample(1, 0).name + " zzz").isEmpty)
         let lit = ProcessRows.marked("server.js", "SERV").runs.filter { $0.backgroundColor != nil }
         check("the match is marked", lit.count == 1)
+        func app(_ n: Int, _ cpu: Double) -> ProcSample {
+            var p = sample(Int32(n), cpu); p.identity = ProcessIdentity("app\(n / 10)", detail: nil, symbol: "gearshape"); return p
+        }
+        let apps = ProcessRows()
+        for g in 1...8 { _ = apps.answer(.init(generation: UInt64(g), view: .apps), from: .ok([app(10, 0.5), app(11, 0.5), app(20, 0.4), app(21, 0.4)])) }
+        check("one spike does not reorder the apps",
+              apps.answer(.init(generation: 9, view: .apps), from: .ok([app(10, 0.5), app(11, 0.5), app(20, 0.6), app(21, 0.5)])).rows.first?.title == "app1")
         check("a pinned row comes first", rows.answer(ask, from: .ok([sample(1, 0), sample(2, 0.9), sample(3, 0.5)])).rows.first?.pid == 1)
     }
 

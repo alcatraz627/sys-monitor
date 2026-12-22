@@ -46,7 +46,7 @@ final class ProcessRows {
             let byPid = Dictionary(rows.map { ($0.pid, $0) }, uniquingKeysWith: { a, _ in a })
             answer.rows = held.compactMap { byPid[$0] }
         } else {
-            let sorted = matching.sorted { before($0, $1, request.sort, addedUp: request.view != .processes) }
+            let sorted = matching.sorted { before($0, $1, request.sort) }
             // Someone who typed a whole name or number means that one.
             let exact = request.search.isEmpty ? [] : sorted.filter { Self.isExactly($0, request.search) }
             let ranked = exact.isEmpty ? sorted : exact + sorted.filter { !Self.isExactly($0, request.search) }
@@ -73,10 +73,10 @@ final class ProcessRows {
     /// CPU ranks by a running average, so a process that spikes for one
     /// reading does not jump the queue. The rest are ranked as read: someone
     /// sorting by disk or network is looking for the burst.
-    private func before(_ a: ProcSample, _ b: ProcSample, _ sort: SettingsStore.ProcSort, addedUp: Bool) -> Bool {
+    private func before(_ a: ProcSample, _ b: ProcSample, _ sort: SettingsStore.ProcSort) -> Bool {
         let x, y: Double
-        if sort == .cpu, !addedUp {
-            x = smoothed[a.pid] ?? a.cpu; y = smoothed[b.pid] ?? b.cpu
+        if sort == .cpu {
+            x = steady(a); y = steady(b)
         } else {
             x = Self.value(a, sort); y = Self.value(b, sort)
         }
@@ -84,6 +84,11 @@ final class ProcessRows {
         if sort == .cpu { if a.memBytes != b.memBytes { return a.memBytes > b.memBytes } }
         else if a.cpu != b.cpu { return a.cpu > b.cpu }
         return a.pid < b.pid
+    }
+
+    /// The running average of a process, or of all an app or project holds.
+    private func steady(_ p: ProcSample) -> Double {
+        p.members > 1 ? p.memberPids.reduce(0) { $0 + (smoothed[$1] ?? 0) } : smoothed[p.pid] ?? p.cpu
     }
 
     private func smooth(_ all: [ProcSample], generation: UInt64) {

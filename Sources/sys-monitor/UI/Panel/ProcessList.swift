@@ -27,11 +27,22 @@ struct ProcessList: View {
                     act(on: key)
                     if let id = panelState.selected { withAnimation(Motion.fast) { proxy.scrollTo(id) } }
                 }
+                // An opened row is shown whole, once it has its height.
+                .onChange(of: expandedPids) { [old = expandedPids] now in
+                    guard let opened = now.subtracting(old).first else { return }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + Motion.slowTime) {
+                        withAnimation(Motion.fast) { proxy.scrollTo(opened) }
+                    }
+                }
                 // A search starts on its best match, and gives back the row
                 // that was selected before it.
                 .onChange(of: panelState.search) { [old = panelState.search] new in
                     if old.isEmpty { beforeSearch = panelState.selected }
                     panelState.selected = new.isEmpty ? beforeSearch : list.rows.first?.pid
+                    // From the top, or from the row it goes back to.
+                    DispatchQueue.main.async {
+                        if let to = panelState.selected ?? list.rows.first?.pid { proxy.scrollTo(to) }
+                    }
                 }
                 .onChange(of: list.rows.map(\.pid)) { pids in
                     guard !panelState.search.isEmpty else { return }
@@ -175,7 +186,7 @@ struct ProcessList: View {
             ProcessRows.text(p.title, panelState.search)
                 .lineLimit(1)
                 .truncationMode(.tail)
-                .frame(maxWidth: p.title.count >= 18 && p.identity?.detail != nil ? 118.pt : nil, alignment: .leading)
+                .frame(maxWidth: p.members <= 1 && p.title.count >= 18 && p.identity?.detail != nil ? 118.pt : nil, alignment: .leading)
                 .layoutPriority(1)
             if let detail = p.identity?.detail {
                 RowDetail(text: ProcessRows.text(detail, panelState.search))
@@ -192,12 +203,14 @@ struct ProcessList: View {
                     .explain(PanelHints.groupBadge(n))
             }
             if let port {
-                Text(":\(String(port))")
+                let chip = Text(":\(String(port))")
                     .font(DesignTokens.numericFont(size: 9)).foregroundStyle(DesignTokens.netTint)
                     .padding(.horizontal, 4.pt).padding(.vertical, 1.pt)
                     .background(Capsule().fill(DesignTokens.netTint.opacity(0.13)))
                     .fixedSize()
                     .explain(Ports.says(ports.ports(of: p)))
+                // An app or project goes by its name, so there the port gives way.
+                if p.members > 1 { Readable(least: .infinity) { chip }.clipped() } else { chip }
             }
             Spacer(minLength: 0)
             // Third column tracks the sort: %CPU normally, or the I/O

@@ -17,6 +17,17 @@ final class DropPanel: NSPanel {
     override var canBecomeKey: Bool  { true }
     override var canBecomeMain: Bool { false }
 
+    private var believesItIsKey = false
+    override var isKeyWindow: Bool { believesItIsKey || super.isKeyWindow }
+
+    /// For `Rehearsal`: shown where nobody sees it, without taking the keyboard.
+    func hideBehindDesktop() {
+        believesItIsKey = true
+        level = NSWindow.Level(Int(CGWindowLevelForKey(.desktopWindow)) - 1)
+        orderFront(nil)
+        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: self)
+    }
+
     /// Invoked on Escape. AppKit routes `cancelOperation` here whenever
     /// no view in the responder chain claims the key — including from
     /// the search field, which is the decided behavior: Esc always

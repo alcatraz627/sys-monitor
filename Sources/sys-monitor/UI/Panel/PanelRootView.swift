@@ -77,8 +77,9 @@ struct PanelRootView: View {
     @State var gripHover = false
     @State var storageLit = false
     @FocusState var searching: Bool
-    /// The find box is open with nothing in it yet.
-    @State var finding = false
+    /// The order kept while the arrow keys are in use, as the pointer keeps it.
+    @State var keyFrozenPids: [Int32]?
+    @State var keyPresses = 0
     @Environment(\.colorScheme) var scheme
 
     /// True once a process reading has been pending for over half a second.

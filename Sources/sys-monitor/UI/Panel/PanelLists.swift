@@ -8,7 +8,7 @@ extension PanelRootView {
             HStack(spacing: DesignTokens.Space.xs) {
                 TintTabs(tabs: viewTabs, selection: Binding(get: { view }, set: { settings.listView = $0 }), fills: true)
                 IconAction("magnifyingglass", findShown ? .accentColor : .secondary, findShown ? PanelHints.closeFind : PanelHints.openFind) {
-                    if findShown { panelState.search = ""; finding = false } else { openFind() }
+                    if findShown { panelState.endFind() } else { openFind() }
                 }
             }
             // One gives way to the other in the same place.
@@ -57,12 +57,34 @@ extension PanelRootView {
             // Filter changes should be reflected immediately even if the
             // pointer is over the list — otherwise the user types into the
             // search box and nothing happens until they move away.
-            hoverFrozenPids = nil
+            letGo()
+            // What was found then holds still, so Return opens the row that
+            // was lit when it was pressed.
+            guard !panelState.search.isEmpty else { return }
+            DispatchQueue.main.async {
+                let found = rowMaker.answer(rowRequest, from: store.snapshot.processes).rows.map(\.pid)
+                keyFrozenPids = found.isEmpty ? nil : found
+                panelState.selected = found.first
+                keyPresses += 1
+            }
+        }
+        // Rows hold still under the arrow keys too, until five seconds after
+        // the last press. Otherwise the next row down is a different one.
+        .onReceive(panelState.keys) { _ in
+            if keyFrozenPids == nil, !list.rows.isEmpty { keyFrozenPids = list.rows.map(\.pid) }
+            keyPresses += 1
+        }
+        .task(id: keyPresses) {
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            if !Task.isCancelled { keyFrozenPids = nil }
         }
         .onChange(of: panelState.findRequests) { _ in openFind() }
-        .onChange(of: sortBy) { _ in hoverFrozenPids = nil }
-        .onChange(of: view) { _ in hoverFrozenPids = nil }
+        .onChange(of: sortBy) { _ in letGo() }
+        .onChange(of: view) { _ in letGo() }
     }
+
+    /// Ranks the rows afresh.
+    private func letGo() { hoverFrozenPids = nil; keyFrozenPids = nil }
 
     /// The find box when it is open, the order, the rows, and how many there are.
     private func rowsBelow(_ list: ProcessRows.Answer) -> some View {
@@ -88,12 +110,12 @@ extension PanelRootView {
         }
     }
 
-    var findShown: Bool { finding || !panelState.search.isEmpty }
+    var findShown: Bool { panelState.findShown }
 
     /// Shows the find box and puts the keyboard in it, from any list.
     func openFind() {
         if view == .safeguard { settings.listView = .processes }
-        finding = true
+        panelState.finding = true
         // It has to be there before it can take the keyboard.
         DispatchQueue.main.async { searching = true }
     }
@@ -125,7 +147,7 @@ extension PanelRootView {
                 .font(DesignTokens.numericFont(size: 11))
                 .focused($searching)
                 // Left empty, it goes away again.
-                .onChange(of: searching) { on in if !on, panelState.search.isEmpty { finding = false } }
+                .onChange(of: searching) { on in if !on, panelState.search.isEmpty { panelState.finding = false } }
                 .explain(PanelHints.filterField)
                 .accessibilityLabel("Filter processes")
             if !panelState.search.isEmpty {
@@ -147,7 +169,7 @@ extension PanelRootView {
     var rowRequest: ProcessRows.Request {
         .init(generation: store.snapshot.processGeneration, sort: sortBy, search: panelState.search,
               view: view, ports: ports.byPid, pins: settings.pinnedPids, limit: settings.processCount,
-              held: hoverFrozenPids)
+              held: hoverFrozenPids ?? keyFrozenPids)
     }
 
     /// A dim line saying the list is a slice: the first N of M that match.

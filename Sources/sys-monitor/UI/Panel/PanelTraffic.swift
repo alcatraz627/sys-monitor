@@ -34,7 +34,12 @@ extension PanelRootView {
     /// (with one, the aggregate already tells the whole story).
     @ViewBuilder
     var netInterfaceBreakdown: some View {
-        let ifaces = store.snapshot.perInterfaceNet
+        let now = store.snapshot.perInterfaceNet
+        let ifaces = panelState.networks.map { n in now.first { $0.name == n } ?? InterfaceThroughput(name: n, inPerSec: 0, outPerSec: 0) }
+        Color.clear.frame(height: 0).onChange(of: now.map(\.name)) { names in
+            let new = names.filter { !panelState.networks.contains($0) }
+            if !new.isEmpty { panelState.networks += new }
+        }
         if ifaces.count >= 2 {
             VStack(alignment: .leading, spacing: 1.pt) {
                 ForEach(ifaces, id: \.name) { i in

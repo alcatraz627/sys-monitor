@@ -45,7 +45,10 @@ A bare `swift build` fails on `@State` with the command line tools' newest SDK.
    `--probe-settings <dir> dark|light`, then open the panel and Settings on the
    real screen.
 4. For a change of page, list or section, `--probe-motion <dir> --slow 8` on a debug build: every line says `moves`.
-5. Install with `--install`. The repo copy is not the one that runs at login.
+5. Use it: `--rehearse <dir> "key cmd f; type chrome; key return; shot found; key esc"` drives the
+   real panel (after `settings`, a Settings window) out of sight, without taking the keyboard.
+   Read the pictures; the log alone misses what a person would see.
+6. Install with `--install`. The repo copy is not the one that runs at login.
 
 ## Measured baseline
 

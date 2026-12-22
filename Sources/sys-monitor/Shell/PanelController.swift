@@ -18,6 +18,15 @@ final class PanelState: ObservableObject {
     @Published var selected: Int32?
     /// The search text, held here so Escape can clear it before it closes.
     @Published var search = ""
+    /// The find box is open with nothing in it yet.
+    @Published var finding = false
+    var findShown: Bool { finding || !search.isEmpty }
+    /// Clears the search and puts the box away.
+    func endFind() { search = ""; finding = false }
+    /// The networks that carried traffic since the panel opened, in the order
+    /// they were seen. One that falls quiet keeps its line, so the sections
+    /// below do not jump each time it does.
+    @Published var networks: [String] = []
     /// Goes up when the search field should take the keyboard.
     @Published var findRequests = 0
     let keys = PassthroughSubject<PanelKeys, Never>()
@@ -91,6 +100,7 @@ final class PanelController {
         removeClickMonitor()
         if let m = keyMonitor { NSEvent.removeMonitor(m); keyMonitor = nil }
         panelState.selected = nil
+        panelState.networks = []
         removeVisibilityObservers()
         panel?.orderOut(nil)
         panelFeed = nil
@@ -114,6 +124,11 @@ final class PanelController {
     @objc func toggle() {
         if isVisible { close() } else { open() }
     }
+
+    /// Set by `Rehearsal`: the panel stays out of sight and leaves the keyboard
+    /// with whoever has it.
+    var rehearsing = false
+    var window: NSWindow? { panel }
 
     private var isVisible: Bool { panel?.isVisible == true }
 
@@ -151,7 +166,7 @@ final class PanelController {
         // Fades in where it hangs. The window itself never moves, so nothing
         // is laid out for the sake of the effect.
         panel.alphaValue = Motion.reduced ? 1 : 0
-        panel.makeKeyAndOrderFront(nil)
+        if rehearsing { panel.hideBehindDesktop() } else { panel.makeKeyAndOrderFront(nil) }
         panel.makeFirstResponder(nil)
         if !Motion.reduced {
             NSAnimationContext.runAnimationGroup { c in
@@ -165,6 +180,8 @@ final class PanelController {
         // next layout pass.
         panel.fitToContentHeight()
         coordinator.enterOpenTier()
+        // Out of sight, clicks elsewhere and being covered mean nothing.
+        guard !rehearsing else { return }
         installClickMonitor()
         installKeyMonitor()
         installVisibilityObservers(panel: panel)
@@ -355,12 +372,26 @@ final class PanelController {
         }
     }
 
+    /// Letters came before the find box had the keyboard, and are already in it.
+    private var typedAhead = false
+
     /// True when the panel used the key.
-    private func handle(_ e: NSEvent) -> Bool {
+    func handle(_ e: NSEvent) -> Bool {
         guard let panel, e.window === panel else { return false }
         let mods = e.modifierFlags.intersection([.command, .option, .control])
         guard mods.isEmpty || mods == .command else { return false }
-        let typing = panel.firstResponder is NSTextView
+        let field = panel.firstResponder as? NSTextView, typing = field != nil
+        if typedAhead, let field {
+            // Taking the keyboard selects what is there, and the next letter
+            // would replace it.
+            typedAhead = false
+            field.moveToEndOfDocument(nil)
+        } else if !typing, panelState.finding, mods.isEmpty, let c = e.characters?.unicodeScalars.first,
+                  c.value >= 32, c.value != 127, c.value < 0xF700 {
+            panelState.search += e.characters ?? ""
+            typedAhead = true
+            return true
+        }
         guard let key = PanelKeys.action(code: e.keyCode, characters: e.charactersIgnoringModifiers,
                                          command: mods == .command, typing: typing) else { return false }
         // The safeguard's list has no order to choose and no rows to step through.
@@ -368,10 +399,14 @@ final class PanelController {
            [.cpu, .mem, .disk, .net, .power, .up, .down, .nextMatch, .previousMatch, .toggle, .copy].contains(key) { return false }
         switch key {
         case .clear:
-            if !panelState.search.isEmpty { panelState.search = "" }
+            if panelState.findShown { panelState.endFind(); panel.makeFirstResponder(nil) }
             else if !isPinned { close() }
         case .close:  close()
-        case .find:   panelState.findRequests += 1
+        case .find:
+            // Known at once, so the next key counts even before the box is drawn.
+            if settings.listView == .safeguard { settings.listView = .processes }
+            panelState.finding = true
+            panelState.findRequests += 1
         case .cpu:    settings.defaultSort = .cpu
         case .mem:    settings.defaultSort = .mem
         case .disk:   settings.defaultSort = .disk

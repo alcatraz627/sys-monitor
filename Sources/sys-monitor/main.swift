@@ -740,6 +740,9 @@ MainActor.assumeIsolated {
     if let i = CommandLine.arguments.firstIndex(of: "--probe-motion"), i + 1 < CommandLine.arguments.count {
         exit(MotionProbe.run(into: CommandLine.arguments[i + 1]))
     }
+    if let i = CommandLine.arguments.firstIndex(of: "--rehearse"), i + 2 < CommandLine.arguments.count {
+        exit(Rehearsal.run(into: CommandLine.arguments[i + 1], steps: CommandLine.arguments[i + 2]))
+    }
     if CommandLine.arguments.contains("--probe-size-change") {
         NSApplication.shared.setActivationPolicy(.accessory)
         let item = NSStatusBar.system.statusItem(withLength: 40)

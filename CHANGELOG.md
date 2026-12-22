@@ -2,6 +2,19 @@
 
 Newest first. The version is in `VERSION`. `RELEASING.md` has the release steps.
 
+## 1.6.1 (2026-12-22)
+
+### Fixed
+
+- Esc leaves the search first, and closes the panel only when no search is open.
+- Find takes every letter from the first, even on a busy Mac, and Return opens the row that is lit.
+- Rows hold their order while the arrow keys are in use, as they do under the pointer.
+- The sections below NET no longer jump when a VPN falls quiet.
+- A row opened near the bottom of the list scrolls into view.
+- Project names are cut less often, and a long line in an open row wraps.
+- Apps and projects keep a steadier order when sorted by CPU.
+- Esc clears the search in Settings.
+
 ## 1.6.0 (2026-12-22)
 
 ### Changed

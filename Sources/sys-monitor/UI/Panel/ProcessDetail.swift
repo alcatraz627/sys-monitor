@@ -14,6 +14,8 @@ struct ExpandedRow: View {
     private var pid: Int32 { process.pid }
     /// What the safeguard would do with it, asked once when the row opens.
     @State private var verdict: String?
+    /// Its line is kept while the answer is on the way, so the row opens at its full height.
+    @State private var asking = true
     /// Nil when it must not be paused.
     @State private var canPause = false
 
@@ -118,7 +120,7 @@ struct ExpandedRow: View {
             if case let held = ports.ports(of: process), !held.isEmpty {
                 detailLine("network", Ports.says(held), tint: .secondary)
             }
-            if process.canSignal, let v = verdict { detailLine("shield", v, tint: .secondary) }
+            if process.canSignal, let v = verdict ?? (asking && hasVerdict ? " " : nil) { detailLine("shield", v, tint: .secondary) }
             if process.canSignal, let d = details {
                 detailLine("person", identityLine(d), tint: .secondary)
                 if let activity = activityLine(d) {
@@ -132,13 +134,16 @@ struct ExpandedRow: View {
         .task(id: pid) {
             details = ProcessIntrospection.details(for: pid)
             canPause = Pauser.plan(for: process, in: all) != nil
-            guard process.members == 1, Safeguard.tool != nil, !process.isRestricted else { return }
+            guard hasVerdict else { return }
             let id = pid
             verdict = await Task.detached(priority: .utility) {
                 (try? Safeguard.run(["explain", String(id), "--json"]).get()).flatMap(Safeguard.verdict)
             }.value
+            asking = false
         }
     }
+
+    private var hasVerdict: Bool { process.members == 1 && Safeguard.tool != nil && !process.isRestricted }
 
     /// What the row adds up, largest first.
     private var membersList: some View {
@@ -166,14 +171,14 @@ struct ExpandedRow: View {
     /// One info line: a dim leading glyph + text. The glyph gives the
     /// line a recognisable "kind" marker at a fixed left edge.
     private func detailLine(_ icon: String, _ text: String, tint: Color) -> some View {
-        HStack(spacing: 5.pt) {
+        HStack(alignment: .firstTextBaseline, spacing: 5.pt) {
             Image(systemName: icon)
                 .font(.system(size: 9.pt))
                 .foregroundStyle(.tertiary)
                 .frame(width: 11.pt)
             Text(text)
-                .lineLimit(1)
-                .truncationMode(.middle)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
                 .font(DesignTokens.numericFont(size: 10))
                 .foregroundStyle(tint)
         }
@@ -261,13 +266,13 @@ struct ExpandedRow: View {
         scheduleFeedbackRevert()
     }
 
-    /// "alcatraz · 14 threads · up 2h 13m · parent launchd (1)" —
+    /// "pid 412 · node · 14 threads · up 2h 13m · parent launchd (1)" —
     /// whatever fields resolved; missing ones are simply omitted.
     private func identityLine(_ d: ProcessIntrospection.Details) -> String {
         var parts: [String] = ["pid \(pid)"]
         // What the system calls it, for looking it up elsewhere.
         if !process.name.isEmpty, process.name != process.title { parts.append(process.name) }
-        if let u = d.userName { parts.append(u) }
+        if let u = d.userName, u != NSUserName() { parts.append(u) }
         if let t = d.threadCount { parts.append("\(t) thread\(t == 1 ? "" : "s")") }
         if let s = d.startDate { parts.append("up \(Self.uptimeText(since: s))") }
         if let pp = d.parentPid {

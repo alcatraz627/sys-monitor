@@ -25,7 +25,7 @@ Press the magnifying glass, ⌘F or ⌘K.
 | `4120` | That process number |
 | `>5:cpu` | Rows above 5% of a core |
 
-The best match is selected as you type. ↑ and ↓ move, ↩ opens, esc clears.
+The best match is selected as you type. ↑ and ↓ move, ↩ opens, esc leaves the search.
 
 ## Open a row
 

@@ -27,7 +27,7 @@ struct SafeguardView: View {
                         group("Slowed now") { ForEach(model.slowed) { row($0, now: true) } }
                     }
                     if let g = model.status?.grants, !g.isEmpty { given(g) }
-                    past
+                    if model.status != nil || !model.events.isEmpty { past }
                 }
                 .padding(.trailing, 10.pt)
                 .animation(Motion.slow, value: opened)
@@ -154,7 +154,7 @@ struct SafeguardView: View {
         let shown = model.events.filter { ![.restored, .calledOff, .countdown].contains($0.kind) && !model.slowed.contains($0) }
         group("Past day") {
             if shown.isEmpty {
-                Text(model.status == nil ? " " : "Nothing slowed or stopped")
+                Text("Nothing slowed or stopped")
                     .font(DesignTokens.numericFont(size: 11)).foregroundStyle(.tertiary)
             }
             ForEach(shown.prefix(30)) { row($0) }
