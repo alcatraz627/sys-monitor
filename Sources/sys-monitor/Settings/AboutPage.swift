@@ -168,7 +168,7 @@ struct AboutPage: View {
     private var figures: some View {
         let up = ProcessIntrospection.details(for: getpid()).startDate.map { Date().timeIntervalSince($0) } ?? 0
         return HStack(spacing: 10.pt) {
-            figure(String(format: "%.2f%%", OwnCost.averageCPU() * 100), "of one core, since it started", "cpu", DesignTokens.cpuTint)
+            figure(String(format: "%.2f%%", OwnCost.averageCPU() * 100), "of one core", "cpu", DesignTokens.cpuTint)
             figure("\(currentProcessFootprintBytes() / 1_048_576) MB", "of memory", "memorychip", DesignTokens.memTint)
             figure(DayDetail.duration(up), "running", "clock", DesignTokens.netTint)
         }

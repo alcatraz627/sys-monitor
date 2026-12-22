@@ -51,14 +51,17 @@ struct LiveIcon: View {
 
     private func bar(_ v: Double, _ u: CGFloat) -> some View {
         let w = 90 * u, h = 375 * u, r = 18 * u
+        let tall = max(h * min(max(v, 0), 1), w * 0.4)
         return RoundedRectangle(cornerRadius: r).fill(Color.white.opacity(0.07))
-            .overlay(alignment: .bottom) {
-                // The colours belong to the track, so a bar's top says how high it is.
-                LinearGradient(colors: [Self.high, Self.mid, Self.low], startPoint: .top, endPoint: .bottom)
-                    .frame(width: w, height: h)
-                    .mask(alignment: .bottom) { RoundedRectangle(cornerRadius: r).frame(height: max(h * v, w * 0.4)) }
-            }
             .frame(width: w, height: h)
+            .overlay(alignment: .bottom) {
+                // The colours belong to the track and start above a short bar,
+                // so a bar's top says how high it is.
+                RoundedRectangle(cornerRadius: min(r, tall / 2))
+                    .fill(LinearGradient(colors: [Self.high, Self.mid, Self.low],
+                                         startPoint: UnitPoint(x: 0.5, y: 1 - h / tall), endPoint: .bottom))
+                    .frame(width: w, height: tall)
+            }
     }
 
     private func trace(_ u: CGFloat) -> some View {

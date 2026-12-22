@@ -2,6 +2,11 @@
 
 Newest first. The version is in `VERSION`. `RELEASING.md` has the release steps.
 
+## 1.3.1 (2026-12-22)
+
+### Fixed
+- The bars of the live icon in Settings stand on one line. Shorter ones hung below it.
+
 ## 1.3.0 (2026-12-22)
 
 ### Added
