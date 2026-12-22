@@ -59,6 +59,7 @@ A bare `swift build` fails on `@State` with the command line tools' newest SDK.
 | The same for 1.4.1, 1.5.0 and 1.5.0's dearest look, side by side under a load of 70 | 11.8%, 11.8%, 11.8% |
 | 1.4.1 and 1.5.1 side by side; the rows now fit their words to the space | 11.1%, 11.8% |
 | 1.4.1 and 1.6.0 side by side, two rounds | 12.3%, 12.9% then 11.8%, 11.8% |
+| 1.4.1 and 1.6.1 side by side, two rounds; closed | 9.4%, 10.1% then 11.8%, 11.3%; 0.30% |
 | Memory with the panel closed | 68 MB |
 | Settings open, 1.3.0 | 1.2%, 146 MB |
 | Safeguard list open, on top of the panel | about 1.7%, in zrecover's own process |

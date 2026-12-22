@@ -101,6 +101,7 @@ main thread (AppKit + SwiftUI)                 background serial queue
 | `Panel/ProcessList.swift` · `ProcessDetail.swift` | The rows and the arrow keys · an open row and its actions |
 | `Panel/PanelParts.swift` · `PanelHints.swift` · `HoverHelp.swift` · `Format.swift` | Section names and carets · every fixed hint · the hint line · sizes and rates as text |
 | `Buttons.swift` | The icon button, the one pressed twice, and the one with words |
+| `Preview/` | Pictures of every state, of changes as they happen (`MotionProbe`), and the app in use by key and click (`Rehearsal`) |
 | `DaySection.swift` | The top line, the strip of the day, and the chart under it |
 | `SafeguardView.swift` | The panel's Safeguard list |
 | `ProcessRows.swift` | Filter, order and cut the list, once per reading |
