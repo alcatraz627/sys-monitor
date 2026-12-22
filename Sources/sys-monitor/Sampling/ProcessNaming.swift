@@ -16,9 +16,13 @@ public struct ProcessIdentity: Sendable, Equatable {
     public var owner: String
     /// An SF Symbol for a process that has no app icon.
     public var symbol: String
+    /// The repository it works in, or the one the process that started it
+    /// works in. Nil for an app that belongs to no project.
+    public var project: String?
 
     public init(_ title: String, detail: String? = nil, owner: String? = nil,
-                symbol: String = "gearshape") {
+                symbol: String = "gearshape", project: String? = nil) {
+        self.project = project
         self.title = title
         self.detail = detail
         self.owner = owner ?? title
@@ -293,19 +297,37 @@ public enum ProcessNaming {
 /// a time: the panel has its own and the history has its own.
 final class ProcessNamer {
     private var known: [Int32: (name: String, id: ProcessIdentity)] = [:]
-    private var projects: [String: String?] = [:]
+    private var projects: [String: Project?] = [:]
+
+    /// A repository. A second checkout of it counts towards the same one and
+    /// says which it is.
+    struct Project { var name: String; var shown: String }
 
     /// `name` is part of the key because a process number is reused once its
     /// process ends.
     func identity(pid: Int32, name: String) -> ProcessIdentity {
         if let k = known[pid], k.name == name { return k.id }
-        let id = ProcessNaming.identify(.init(
+        let own = Self.workingFolder(of: pid).flatMap(project(for:)), args = Self.arguments(of: pid)
+        var id = ProcessNaming.identify(.init(
             name: name,
-            path: ProcessIntrospection.executablePath(for: pid),
-            args: Self.arguments(of: pid),
-            project: Self.workingFolder(of: pid).flatMap(project(for:))))
+            path: Self.path(ProcessIntrospection.executablePath(for: pid), args),
+            args: args,
+            project: own?.shown))
+        id.project = own?.name ?? inherited(by: pid, depth: 0)
+            // A service started from nowhere still runs somebody's script.
+            ?? args.dropFirst().prefix(3).first { $0.hasPrefix("/") && !$0.contains(" ") }
+                .flatMap { project(for: ($0 as NSString).deletingLastPathComponent)?.name }
         known[pid] = (name, id)
         return id
+    }
+
+    /// The project of the nearest process above this one that has one: a
+    /// helper that runs from the home folder still works for the session that
+    /// started it. An app is started by macOS, so it has none above it.
+    private func inherited(by pid: Int32, depth: Int) -> String? {
+        guard depth < 12, let up = ProcessIntrospection.parent(of: pid), up > 1 else { return nil }
+        if let k = known[up] { return k.id.project }
+        return Self.workingFolder(of: up).flatMap(project(for:))?.name ?? inherited(by: up, depth: depth + 1)
     }
 
     func forget(except live: Set<Int32>) {
@@ -314,17 +336,46 @@ final class ProcessNamer {
     }
 
     /// The repository a folder belongs to, by name, or nil outside one.
-    private func project(for folder: String) -> String? {
+    private func project(for folder: String) -> Project? {
         if let cached = projects[folder] { return cached }
         let home = NSHomeDirectory()
         var dir = folder
-        var found: String?
+        var found: Project?
         while dir.count > 1, dir != home {
-            if access(dir + "/.git", F_OK) == 0 { found = (dir as NSString).lastPathComponent; break }
+            if access(dir + "/.git", F_OK) == 0 {
+                let here = (dir as NSString).lastPathComponent
+                // A folder in the main checkout, a one-line file in another.
+                let link = (try? String(contentsOfFile: dir + "/.git", encoding: .utf8)).flatMap(Self.mainCheckout)
+                let name = link ?? here
+                found = Project(name: name, shown: here.hasPrefix(name) ? here : "\(name)/\(here)")
+                break
+            }
             dir = (dir as NSString).deletingLastPathComponent
         }
         projects[folder] = found
         return found
+    }
+
+    /// Where a process's program is, as a person would find it. Chrome runs from
+    /// a hidden copy of itself so that an update cannot disturb it, and an app
+    /// replaced while it runs has no path; both still say what they were started as.
+    static func programPath(of pid: Int32) -> String? {
+        let real = ProcessIntrospection.executablePath(for: pid)
+        return real == nil || isHiddenCopy(real!) ? path(real, arguments(of: pid)) : real
+    }
+
+    static func path(_ real: String?, _ args: [String]) -> String? {
+        guard real.map(isHiddenCopy) ?? true, let first = args.first, first.hasPrefix("/") else { return real }
+        return first
+    }
+
+    private static func isHiddenCopy(_ path: String) -> Bool { path.contains(".code_sign_clone/") }
+
+    /// The repository a second checkout belongs to, from "gitdir:
+    /// /x/repo/.git/worktrees/name". Nil for anything else, a submodule included.
+    static func mainCheckout(_ gitFile: String) -> String? {
+        guard gitFile.hasPrefix("gitdir: /"), let cut = gitFile.range(of: "/.git/worktrees/") else { return nil }
+        return (String(gitFile[gitFile.index(gitFile.startIndex, offsetBy: 8)..<cut.lowerBound]) as NSString).lastPathComponent
     }
 
     /// A process's arguments, the program first. Empty for a process owned by

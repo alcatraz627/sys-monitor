@@ -4,16 +4,45 @@ import Foundation
 enum PanelFixture {
     static let identities: [ProcessIdentity] = [
         .init("Android emulator", detail: "pixel", symbol: "iphone"),
-        .init("Claude: tidy docs", detail: "sys-monitor", owner: "Claude Code", symbol: "sparkles"),
-        .init("server.js", detail: "node in web-shop", symbol: "curlybraces"),
+        .init("Claude: tidy docs", detail: "sys-monitor", owner: "Claude Code", symbol: "sparkles", project: "sys-monitor"),
+        .init("server.js", detail: "node in web-shop", symbol: "curlybraces", project: "web-shop"),
         .init("WindowServer", detail: "draws every window", symbol: "apple.logo"),
         .init("Spotlight", detail: "writing the search index", symbol: "apple.logo"),
         .init("Chrome tab", detail: "one tab or extension", owner: "Google Chrome", symbol: "globe"),
-        .init("Rust compiler", detail: "tokio", symbol: "hammer"),
-        .init("Claude Code", detail: "web-shop", owner: "Claude Code", symbol: "sparkles"),
+        .init("Rust compiler", detail: "tokio", symbol: "hammer", project: "tokio"),
+        .init("Claude Code", detail: "web-shop", owner: "Claude Code", symbol: "sparkles", project: "web-shop"),
         .init("Chrome", detail: "drawing", owner: "Google Chrome", symbol: "globe"),
-        .init("a-very-long-script-name-that-has-to-truncate.py", detail: "python in web-shop", symbol: "curlybraces"),
+        .init("a-very-long-script-name-that-has-to-truncate.py", detail: "python in web-shop", symbol: "curlybraces", project: "web-shop"),
     ]
+
+    /// A morning in which the safeguard stopped one server, slowed the
+    /// emulator, and is about to stop a second.
+    static func safeguard(now: Date = Date(), soon: Bool = false) -> SafeguardModel.Fixture {
+        let t = Int(now.timeIntervalSince1970)
+        let burners: [Safeguard.Event.Burner] = [.init(name: "Android emulator", cores: 8.5), .init(name: "Rust compiler", cores: 3.1), .init(name: "server.js", cores: 0.8)]
+        let stopped = Safeguard.Event(at: t - 3_000, kind: .stopped, pid: 411, name: "Next.js server", detail: "web-shop", program: "next-server", gb: 8.15,
+                                      rule: "servers", reason: "footprint 8.1 GB >= 8 GB cap", burners: burners)
+        let slowed = Safeguard.Event(at: t - 1_200, kind: .slowed, pid: 412, name: "Android emulator", detail: "pixel", program: "qemu-system-aarch64-headless",
+                                     gb: 5.9, cores: 8.5, reason: "8.5 cores in a freeze, load/ncpu=1.59", burners: burners)
+        let warned = Safeguard.Event(at: t - 9_000, kind: .warned, pid: 413, name: "Test browser", detail: "Playwright", program: "Chromium", gb: 4.4,
+                                     rule: "testing-browser", reason: "footprint 4.4 GB >= 4 GB")
+        let next = Safeguard.Event(at: t - 13, kind: .countdown, pid: 414, name: "server.js", detail: "node in web-shop", program: "server.js", gb: 1.2,
+                                   cores: 6.4, rule: "servers", reason: "machine frozen: load/ncpu=1.72 for 34s, top burner at 6.4 cores; kill in 45s unless it clears")
+        let held: [Safeguard.Held] = [.init(pid: 421, name: "Next.js server", detail: "web-shop", gb: 7.4, limit: 8),
+                                      .init(pid: 422, name: "a-very-long-script-name-that-has-to-truncate.py", detail: "python in field-notes", gb: 5.9, limit: 8),
+                                      .init(pid: 423, name: "Chrome tab", detail: "one tab or extension", gb: 3.1, limit: 12),
+                                      .init(pid: 424, name: "Xcode", gb: 4.6, limit: 24, general: true)]
+        let policy = Safeguard.Policy(profile: "engineering", about: "An engineering Mac",
+                                      numbers: ["warn_proc_gb": 12, "kill_proc_gb": 24, "cpu_demote_cores": 3, "cpu_demote_after_s": 90, "swap_warn_gb": 12,
+                                                "freeze_load_ratio": 1.5, "freeze_warn_s": 45, "grant_max_gb": 48],
+                                      rules: [.init(name: "testing-browser", stopGB: 8, warnGB: 4, firstToGo: true), .init(name: "chrome-tab", stopGB: 12, warnGB: 6, firstToGo: true),
+                                              .init(name: "ollama", stopGB: 20, firstToGo: true), .init(name: "steam", stopGB: 16, warnGB: 10, slowCores: 6, firstToGo: true),
+                                              .init(name: "servers", stopGB: 8, slowCores: 4, firstToGo: true)],
+                                      neverStopped: ["claude", "codex", "ghostty", "WindowServer", "Finder", "Dock", "sshd", "Switchboard", "1Password", "pm2", "tmux"],
+                                      onlySlowed: ["qemu-system-aarch64"], file: "/tmp/config.json")
+        return .init(status: .init(state: .watching, short: soon, grants: [.init(id: "1", who: "Frostpunk", what: "up to 30 GB", until: t + 5_400)], held: held),
+                     policy: policy, events: [slowed, stopped, warned], pending: soon ? [next] : [], slowed: [slowed])
+    }
 
     static func leftovers(now: Date = Date()) -> [Leftover] {
         [("Gradle", "Android build", "hammer", 1_442, 3.0, 1), ("server.js", "node in web-shop", "curlybraces", 763, 52, 4),
@@ -43,7 +72,9 @@ enum PanelFixture {
                       .init(n: "Google Chrome", c: total * 0.2, m: 6100),
                       .init(n: "Android emulator", c: total * 0.12, m: 5600),
                       .init(n: "server.js", c: total * 0.06, m: 420),
-                      .init(n: "WindowServer", c: total * 0.05, m: 400)])
+                      .init(n: "WindowServer", c: total * 0.05, m: 400)],
+                p: [.init(n: "web-shop", c: total * 0.45, m: 7300), .init(n: "tokio", c: total * 0.2, m: 2100),
+                    .init(n: "sys-monitor", c: total * 0.08, m: 900)], free: 210)
         }
         return (minutes, [.init(at: end - 9 * 3600, name: "vitest", why: "held the CPU"),
                           .init(at: end - 31_200, name: "Ollama", why: "used too much memory")])

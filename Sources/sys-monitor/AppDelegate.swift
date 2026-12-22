@@ -181,9 +181,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             .store(in: &cancellables)
 
-        if settings.recordHistory { historyKeeper.start() }
-        settings.$recordHistory.dropFirst()
-            .sink { [historyKeeper] on in on ? historyKeeper.start() : historyKeeper.stop() }
+        // One reading a minute serves the history and the limits on apps.
+        settings.$recordHistory.combineLatest(settings.$appLimits, settings.$alertConfig.map(\.cooldownSeconds).removeDuplicates())
+            .sink { [historyKeeper] on, limits, quiet in
+                historyKeeper.set(records: on, limits: limits, quiet: quiet) { hits in
+                    let events = hits.map { h in
+                        AlertEvent(kind: .limit, title: "\(h.limit.name) passed \(Safeguard.formatGB(h.limit.gb))",
+                                   body: String(format: "It holds %.1f GB of memory.", h.gb), tag: "." + h.limit.id)
+                    }
+                    Task { @MainActor in notifier.post(events) }
+                }
+            }
             .store(in: &cancellables)
 
         // The whole app follows one appearance: panel, menus and Settings.
@@ -273,6 +281,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         DiskUsageScanner.runningScan.terminate()
+        // Nothing stays frozen with no one left to resume it.
+        PauseModel.shared.resumeAll()
         coordinator?.shutdown()
         historyKeeper.stop()
     }

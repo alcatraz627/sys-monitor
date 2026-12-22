@@ -96,6 +96,14 @@ enum ProcessIntrospection {
         )
     }
 
+    /// Who started a process. Answers for other users' processes too.
+    static func parent(of pid: Int32) -> Int32? {
+        var b = proc_bsdshortinfo()
+        let size = Int32(MemoryLayout<proc_bsdshortinfo>.size)
+        guard proc_pidinfo(pid, PROC_PIDT_SHORTBSDINFO, 0, &b, size) == size else { return nil }
+        return Int32(bitPattern: b.pbsi_ppid)
+    }
+
     /// Kernel short name for a pid (the same ~32-byte `proc_name` the
     /// sampler uses) — enough to label a parent process.
     static func name(for pid: Int32) -> String? {
@@ -119,10 +127,12 @@ enum ProcessIntrospection {
             if current.pathExtension == "app" {
                 var isDir: ObjCBool = false
                 if fm.fileExists(atPath: current.path, isDirectory: &isDir), isDir.boolValue {
-                    // Without an icon of its own macOS hands back a blank tile.
+                    // Without an icon of its own macOS hands back a blank tile,
+                    // so a helper takes the icon of the app around it.
                     let info = Bundle(url: current)?.infoDictionary
-                    guard info?["CFBundleIconFile"] != nil || info?["CFBundleIconName"] != nil else { return nil }
-                    return NSWorkspace.shared.icon(forFile: current.path)
+                    if info?["CFBundleIconFile"] != nil || info?["CFBundleIconName"] != nil {
+                        return NSWorkspace.shared.icon(forFile: current.path)
+                    }
                 }
             }
             let parent = current.deletingLastPathComponent()

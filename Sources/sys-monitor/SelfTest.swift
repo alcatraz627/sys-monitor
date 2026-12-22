@@ -329,12 +329,12 @@ func runSelfTest() -> Int32 {
             // The wiring, not the aggregate. The bug was in the row rebuild
             // while every ProcGroup aggregate was already correct, so a guard
             // pointed at ProcGroup stays green through it.
-            let rows = PanelRootView.collapseTrees(tree, enabled: true)
+            let rows = PanelRootView.addUp(tree, by: .apps)
             check("the grouped ROW carries the tree's watts",
                   abs((rows.first?.watts ?? -1) - 0.35) < 1e-9,
                   "got \(rows.first?.watts ?? -1); this is the PWR column reading 0mW")
             check("grouping off leaves the rows alone",
-                  PanelRootView.collapseTrees(tree, enabled: false).count == 3)
+                  PanelRootView.addUp(tree, by: .processes).count == 3)
         }
 
         check("every sort option has a short segment label",
@@ -1391,14 +1391,14 @@ func runSelfTest() -> Int32 {
                                   diskBps: 0, netBps: 0, netMeasured: false),
                        ProcSample(pid: 11, ppid: 10, name: "Helper", cpu: 0, memBytes: 1,
                                   diskBps: 0, netBps: 0, netMeasured: true)]
-        let rows = PanelRootView.collapseTrees(waiting, enabled: true)
+        let rows = PanelRootView.addUp(waiting, by: .apps)
         check("a tree with an unmeasured member reads as unmeasured",
               rows.count == 1 && rows[0].netMeasured == false)
         check("a measured tree stays measured",
-              PanelRootView.collapseTrees(waiting.map {
+              PanelRootView.addUp(waiting.map {
                   ProcSample(pid: $0.pid, ppid: $0.ppid, name: $0.name, cpu: 0, memBytes: 1,
                              diskBps: 0, netBps: 0, netMeasured: true)
-              }, enabled: true)[0].netMeasured)
+              }, by: .apps)[0].netMeasured)
 
         // The Storage line never wears a finished label over an unfinished list.
         func status(_ scanning: Bool, _ folder: String?, _ entries: Bool, _ complete: Bool) -> String {
@@ -1444,6 +1444,11 @@ func runSelfTest() -> Int32 {
         check("an agent's helper is named for what it reaches", mcp.title == "playwright tools", mcp.title)
         let secret = id("python3", "/usr/bin/python3", ["python3", "-c", "login(password='hunter2')"])
         check("inline code is never shown", !"\(secret)".contains("hunter2"), "\(secret)")
+        let clone = "/private/var/folders/x/X/com.google.Chrome.code_sign_clone/c.Y1/Google Chrome.app.bundle/Contents/MacOS/Google Chrome"
+        let app = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+        check("an app that runs from a hidden copy of itself is still that app",
+              ProcessNamer.path(clone, [app]) == app && ProcessNamer.path(nil, [app]) == app && ProcessNamer.path("/bin/zsh", ["-zsh"]) == "/bin/zsh"
+              && id("Google Chrome", ProcessNamer.path(clone, [app])).symbol == "app")
         // The kernel's own layout: count, path, padding, arguments, environment.
         let raw: [UInt8] = [2, 0, 0, 0] + Array("/bin/x\0\0\0a\0b c\0SECRET=1\0".utf8)
         check("the environment after the arguments is never read", ProcessNamer.parseArguments(raw[...]) == ["a", "b c"],
@@ -1511,8 +1516,9 @@ func runSelfTest() -> Int32 {
         check("nor a helper serving a process that still runs", !left(f))
         f.numbers = [777]
         check("a helper whose process has gone is listed", left(f))
-        f = facts(); f.isKeeper = Leftovers.isKeeper("PM2 v7.0.1: God Daemon (/Users/x/.pm2)")
+        f = facts(); f.isKeeper = Leftovers.isKeeper(["PM2 v7.0.1: God Daemon (/Users/x/.pm2)"])
         check("a manager that is meant to stay is not", !left(f))
+        check("nor a guard that keeps a server loaded", Leftovers.isKeeper(["python", "/x/lib/guard.py", "run", "--tool", "hear"]) && !Leftovers.isKeeper(["python", "/x/serve.py"]))
         check("apps, databases and macOS are never candidates",
               !["/Applications/Slack.app/Contents/MacOS/Slack", "/usr/libexec/trustd", "/opt/homebrew/bin/postgres",
                 "/System/Library/CoreServices/Dock.app/Contents/MacOS/Dock"].contains(where: Leftovers.isDevTool))
@@ -1641,6 +1647,164 @@ func runSelfTest() -> Int32 {
         func room(_ free: UInt64, of total: UInt64) -> MetricSeverity { DiskSpaceSample(freeBytes: free * 1_000_000_000, totalBytes: total * 1_000_000_000).severity }
         check("storage colours by room left", room(100, of: 994) == .normal && room(40, of: 994) == .warn && room(9, of: 994) == .critical)
         check("disk sizes count in thousands", formatDisk(100_300_000_000) == "100 GB" && formatDisk(9_700_000_000) == "9.7 GB")
+    }
+
+    print("Projects and ports")
+    do {
+        func p(_ pid: Int32, _ owner: String, _ project: String?, _ mb: UInt64) -> ProcSample {
+            var s = ProcSample(pid: pid, name: owner, cpu: 0.1, memBytes: mb << 20, diskBps: 0, netBps: 0)
+            s.identity = ProcessIdentity(owner, project: project)
+            return s
+        }
+        let all = [p(10, "Claude Code", "shop", 300), p(11, "node", "shop", 500), p(12, "Codex", "blog", 100), p(13, "Music", nil, 50), p(14, "shop", nil, 5)]
+        let rows = PanelRootView.addUp(all, by: .projects)
+        check("a project adds up whatever tools run in it", rows.first { $0.title == "shop" && $0.members == 2 }.map { $0.memBytes == 800 << 20 && $0.identity?.detail == "node, Claude Code" } == true, "\(rows.map(\.title))")
+        check("an app of the same name stays apart, and one with no project is itself",
+              rows.filter { $0.title == "shop" }.count == 2 && rows.contains { $0.title == "Music" } && rows.count == 4)
+        check("a second checkout counts towards its repository, a submodule does not",
+              ProcessNamer.mainCheckout("gitdir: /x/shop/.git/worktrees/wt\n") == "shop" && ProcessNamer.mainCheckout("gitdir: ../.git/modules/lib\n") == nil)
+        check("a port finds its holder, in a project's row too",
+              ProcessRows.filter(all, by: ":3000", ports: [11: [3000]]).map(\.pid) == [11]
+              && ProcessRows.filter(rows, by: ":3000", ports: [11: [3000]]).map(\.title) == ["shop"]
+              && ProcessRows.filter(all, by: ":4000", ports: [11: [3000]]).isEmpty)
+
+        // A real socket, opened here.
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        defer { close(fd) }
+        var a = sockaddr_in()
+        a.sin_family = sa_family_t(AF_INET); a.sin_addr.s_addr = inet_addr("127.0.0.1")
+        let bound = withUnsafePointer(to: &a) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } } == 0
+        var got = sockaddr_in(), len = socklen_t(MemoryLayout<sockaddr_in>.size)
+        _ = withUnsafeMutablePointer(to: &got) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(fd, $0, &len) } }
+        let port = UInt16(bigEndian: got.sin_port)
+        check("a port that only has a number is not listed", bound && !Ports.listening(getpid()).contains(port))
+        listen(fd, 1)
+        check("one that is listened on is", Ports.listening(getpid()).contains(port), "\(port)")
+    }
+
+    print("Pausing")
+    do {
+        func spawn() -> Process {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/bin/sh")
+            p.arguments = ["-c", "sleep 30 & wait"]
+            try? p.run()
+            return p
+        }
+        let a = spawn(), b = spawn()
+        usleep(300_000)
+        func samples() -> [ProcSample] {
+            ((try? ProcessSampler().read()) ?? []).map { r in
+                var s = ProcSample(raw: r, cpu: 0, diskBps: 0, netBps: 0)
+                s.identity = ProcessIdentity(r.name)
+                return s
+            }
+        }
+        let all = samples()
+        let suite = UserDefaults(suiteName: "sysmon.selftest.pause")!
+        suite.removePersistentDomain(forName: "sysmon.selftest.pause")
+        defer { suite.removePersistentDomain(forName: "sysmon.selftest.pause") }
+        let model = PauseModel(defaults: suite)
+        if let row = all.first(where: { $0.pid == a.processIdentifier }), let helper = all.first(where: { $0.ppid == a.processIdentifier })?.pid {
+            check("a process is paused", model.pause(row, in: all) && Pauser.isStopped(row.pid))
+            check("with what it started, and nothing else", Pauser.isStopped(helper) && !Pauser.isStopped(b.processIdentifier))
+            check("a new run of the app finds what is paused", PauseModel(defaults: suite).items.first?.members.count == 2)
+            var wrong = model.items[0]
+            for i in wrong.members.indices { wrong.members[i].started -= 500 }
+            Pauser.resume(wrong)
+            check("a number that passed to another process is left alone", Pauser.isStopped(row.pid))
+            model.resumeAll()
+            usleep(100_000)
+            check("resuming sets both going", !Pauser.isStopped(row.pid) && !Pauser.isStopped(helper) && a.isRunning && model.items.isEmpty)
+            check("and leaves nothing written down", PauseModel(defaults: suite).items.isEmpty)
+        } else { check("a process to pause was started", false) }
+        for p in samples() where [a.processIdentifier, b.processIdentifier].contains(p.ppid) { kill(p.pid, SIGTERM) }
+        a.terminate(); b.terminate()
+
+        // A shell stops before its command and starts after it.
+        func s(_ pid: Int32, _ up: Int32, _ owner: String) -> ProcSample {
+            var x = ProcSample(pid: pid, ppid: up, name: owner, cpu: 0, memBytes: 1, diskBps: 0, netBps: 0)
+            x.identity = ProcessIdentity(owner)
+            return x
+        }
+        let tree = [s(500, 1, "Ghostty"), s(501, 500, "Shells"), s(503, 501, "node"), s(502, 503, "esbuild")]
+        func plan(_ row: ProcSample, me: Int32 = 1, path: String = "/opt/homebrew/bin/node") -> [Int32]? { Pauser.plan(for: row, in: tree, me: me, pathOf: { _ in path }) }
+        check("whatever started a process stops first", plan(tree[2]) == [503, 502])
+        check("a terminal cannot be paused, nor anything this app runs under", plan(tree[0]) == nil && plan(tree[1], me: 502) == nil)
+        check("macOS cannot be paused", plan(tree[2], path: "/System/Library/CoreServices/Dock.app/Contents/MacOS/Dock") == nil)
+    }
+
+    print("Limits and yesterday")
+    do {
+        let chrome = AppLimit(name: "Chrome", project: false, gb: 10)
+        var w = LimitWatch(limits: [chrome], quiet: 300)
+        check("under the limit nothing is said", w.check(["a/Chrome": 9], now: 0).isEmpty)
+        check("a project of the same name does not count", w.check(["p/Chrome": 20], now: 30).isEmpty)
+        check("passing it is said once", w.check(["a/Chrome": 11], now: 60).count == 1 && w.check(["a/Chrome": 12], now: 9_000).isEmpty)
+        check("hovering at the limit does not say it again", w.check(["a/Chrome": 9.5], now: 9_060).isEmpty && w.check(["a/Chrome": 11], now: 9_120).isEmpty)
+        check("falling well below and passing it again does", w.check(["a/Chrome": 5], now: 9_180).isEmpty && w.check(["a/Chrome": 11], now: 9_240).count == 1)
+
+        let cal = Calendar.current, noon = cal.date(bySettingHour: 12, minute: 0, second: 0, of: Date())!
+        func day(_ ago: Int, mb: Int, free: Int, count: Int = 300) -> [HistoryMinute] {
+            let end = Int(cal.date(byAdding: .day, value: -ago, to: noon)!.timeIntervalSince1970)
+            return (0..<count).map { i in
+                HistoryMinute(t: end - i * 60, cpu: 0.1, mem: 0.5, swap: 0, down: 0, up: 0, read: 0, write: 0, bat: nil, queue: 0, hot: nil, span: 60,
+                              who: [.init(n: "Chrome", c: 1, m: mb)], p: nil, free: free)
+            }
+        }
+        check("with no yesterday nothing is said", HistorySummary.sinceYesterday(day(0, mb: 9_000, free: 80), now: noon) == nil)
+        check("two days alike say nothing", HistorySummary.sinceYesterday(day(1, mb: 5_000, free: 80) + day(0, mb: 5_100, free: 82), now: noon) == nil)
+        check("a day that was mostly asleep is not compared", HistorySummary.sinceYesterday(day(1, mb: 1_000, free: 200, count: 70) + day(0, mb: 9_000, free: 80), now: noon) == nil)
+        let said = HistorySummary.sinceYesterday(day(1, mb: 5_120, free: 100) + day(0, mb: 9_216, free: 80), now: noon)
+        check("the largest differences are named", said == "Chrome +4.0 GB, 20 GB less disk free", said ?? "nil")
+        let old = #"{"t":1,"cpu":0.1,"mem":0.5,"swap":0,"down":0,"up":0,"read":0,"write":0,"queue":0,"span":60,"who":[]}"#
+        check("a minute from before 1.4 still reads", (try? JSONDecoder().decode(HistoryMinute.self, from: Data(old.utf8)))?.free == .some(nil))
+    }
+
+    print("Safeguard")
+    do {
+        let at = ZrecoverLog.time("2026-12-21T10:00:00")!, now = Date(timeIntervalSince1970: TimeInterval(at + 20))
+        func line(_ action: String, _ cmd: String, _ reason: String, pid: Int = 77, extra: String = "") -> Safeguard.Event? {
+            Safeguard.event(from: Data(#"{"ts": "2026-12-21T10:00:00", "action": "\#(action)", "pid": \#(pid), "mem_gb": 8.15, "cmd": "\#(cmd)", "reason": "\#(reason)", "ok": true\#(extra)}"#.utf8))
+        }
+        let server = line("kill", "/opt/homebrew/bin/node /x/shop/server.js --token hunter2", "footprint 8.1 GB >= 8 GB cap")
+        check("a stop says why and what would have kept it", server.map(Safeguard.why) == "Used 8.2 GB, over its 8 GB limit"
+              && server.flatMap(Safeguard.remedy) == ["allow", "--match", "server\\.js", "--gb", "13", "--for", "2h"], "\(String(describing: server.flatMap(Safeguard.remedy)))")
+        check("no argument of the process is kept", !"\(String(describing: server))".contains("hunter2"))
+        let busy = line("demote", "claude -p fix the login for bob", "4.2 cores for 90s", extra: #", "cores": 4.2, "burners": [{"pid": 1, "cores": 3.0, "name": "claude --model x -- write about"}, {"pid": 2, "cores": 1.0, "name": "Google Chrome Helper (Rend --type"}]"#)
+        check("nor a prompt, in the names of what else was busy", busy.map { !"\($0)".contains("bob") && !"\($0)".contains("write about") && $0.burners.map(\.name) == ["Claude Code", "Google Chrome Helper (Rend"] } == true, "\(String(describing: busy))")
+        check("an app whose path has spaces keeps its name",
+              line("kill", "/Users/x/Library/Application Support/Steam/Frostpunk.app/Contents/MacOS/Frostpunk -w", "pressure=2 swap=1G")?.name == "Frostpunk")
+        check("a bare interpreter is never given room", line("kill", "/usr/bin/python3 -c print(1)", "footprint 9 GB >= 8 GB cap").map { Safeguard.remedy($0) == nil } == true)
+        let soon = line("kill-countdown", "/opt/homebrew/bin/node /x/server.js", "machine frozen: load/ncpu=1.7 for 34s, top burner at 6.4 cores; kill in 45s unless it clears", extra: #", "cores": 6.4"#)!
+        check("a countdown says how long is left", Safeguard.pending([soon], now: now, alive: { _ in true }).first?.left == 25)
+        check("called off, ended or long past, it is not pending",
+              Safeguard.pending([soon, line("kill-cancelled", "node", "the condition cleared")!], now: now, alive: { _ in true }).isEmpty
+              && Safeguard.pending([soon], now: now, alive: { _ in false }).isEmpty
+              && Safeguard.pending([soon], now: now.addingTimeInterval(300), alive: { _ in true }).isEmpty)
+        let slow = line("demote", "qemu-system-aarch64-headless -avd pixel", "8.5 cores in a freeze")!
+        check("slowed until it is given back", Safeguard.slowed([slow], alive: { _ in true }).count == 1
+              && Safeguard.slowed([slow, line("restore", "qemu", "load/ncpu=1.1")!], alive: { _ in true }).isEmpty)
+
+        let policy = Safeguard.policy(from: Data(#"{"effective": {"kill_proc_gb": 24, "freeze_load_ratio": 1.5, "notify": true, "profile": "engineering", "rules": [{"name": "servers", "match": "node", "kill_proc_gb": 8, "pressure_first": true}], "protected": ["claude"], "slow_only": []}, "path": "/x/config.json"}"#.utf8))
+        check("the policy reads, and a switch is not a number", policy?.number("kill_proc_gb") == 24 && policy?.numbers["notify"] == nil && policy?.rules.first?.stopGB == 8)
+        let status = Safeguard.status(from: Data(#"{"readings": {"pressure": 1, "paused": false, "paused_until": null}, "daemon": {"alive": true, "fresh": true}, "grants": [{"id": "a1", "until": 1900000000, "match": "server\\.js", "gb": 20}], "top_mem": [{"pid": 5, "mem_gb": 6.0, "class": "rule", "rule": "servers", "cmd": "node /x/a.js"}, {"pid": 6, "mem_gb": 20.0, "class": "protected", "cmd": "claude"}, {"pid": 7, "mem_gb": 15.0, "class": "grant", "grant": "a1", "cmd": "node /x/server.js"}, {"pid": 8, "mem_gb": 3.0, "class": "killable", "cmd": "/bin/x"}]}"#.utf8), policy: policy) { _, f in ProcessNaming.identify(f) }
+        check("each process is held to the limit that applies to it, and one that is never stopped is left out",
+              status?.held.map(\.limit) == [8, 20, 24] && status?.held.map(\.pid) == [5, 7, 8] && status?.held.first?.near == true, "\(String(describing: status?.held))")
+        check("room given reads as words", status?.grants.first?.who == "server.js" && status?.grants.first?.what == "up to 20 GB" && status?.state == .watching)
+
+        // "What happened to it", on a log and a folder of crash reports made here.
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("sysmon-why-\(getpid())")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let log = folder.appendingPathComponent("log.jsonl")
+        try? Data((#"{"ts": "2026-12-21T10:00:00", "action": "kill", "pid": 4242, "mem_gb": 8.1, "cmd": "node /x/zz-shop.js", "reason": "footprint 8.1 GB >= 8 GB cap", "ok": true}"# + "\n").utf8).write(to: log)
+        for f in ["zz-shop-2026-12-21-093000.ips", "ExcUserFault_zz-shop-2026-12-21-093100.ips", "notes.txt"] { try? Data().write(to: folder.appendingPathComponent(f)) }
+        let then = Date(timeIntervalSince1970: TimeInterval(at + 3600))
+        let why = Why.ask("zz-shop", now: then, log: log, reports: folder)
+        check("asked by name it finds the stop and the crash", why.events.count == 1 && why.crashes.count == 1 && why.text.contains("stopped by the safeguard") && why.text.contains("crashed"), why.text)
+        check("asked by pid it finds the stop", Why.ask("4242", now: then, log: log, reports: folder).events.count == 1)
+        check("asked about nothing it says so", !Why.ask("zz-nobody", now: then, log: log, reports: folder).found)
     }
 
     print("zrecover")

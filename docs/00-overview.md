@@ -71,7 +71,11 @@ main thread (AppKit + SwiftUI)                 background serial queue
 | `History.swift` · `HistoryStore.swift` | The minute recorder; the files, their totals and the thinning (the widget compiles the second) |
 | `HeatSampler.swift` | How far macOS is slowing the Mac to cool it |
 | `Leftovers.swift` | Which processes a closed session left behind: the signs, the reading, the quit |
-| `ZrecoverLog.swift` | What the owner's safeguard daemon stopped, for the day chart |
+| `ZrecoverLog.swift` | What the safeguard stopped, for the day chart |
+| `Safeguard.swift` | zrecover's log, limits and commands: parsing, wording, the model its two screens share |
+| `Ports.swift` | Which ports a process listens on |
+| `Pauser.swift` | What may be paused and in what order; what is paused now, kept on disk |
+| `Diagnosis.swift` | The text behind the copy button and `--diagnose`; `--why` |
 | `InterfaceNames.swift` | "Wi-Fi" for `en0`, and which interfaces ride on another |
 | `AlertEvaluator.swift` | Pure debounce/cooldown decision core for threshold alerts |
 | `ProcessIntrospection.swift` | One-shot per-process detail (owner, threads, parent, app icon) |
@@ -93,6 +97,7 @@ main thread (AppKit + SwiftUI)                 background serial queue
 |------|------|
 | `PanelRootView.swift` | The panel: every row, the process list and its actions, the footer |
 | `DaySection.swift` | The top line, the strip of the day, and the chart under it |
+| `SafeguardView.swift` | The panel's Safeguard list |
 | `ProcessRows.swift` | Filter, order and cut the list, once per reading |
 | `BarLayers.swift` | Bars moved by Core Animation, so gliding costs the app nothing |
 | `GraphView.swift` · `GraphCursor.swift` | The sparkline renderer; the one moment every graph marks |
@@ -106,11 +111,12 @@ main thread (AppKit + SwiftUI)                 background serial queue
 search), `SettingsParts.swift` (menu bar preview, sliders against the live reading,
 the history page), `Previews.swift` (what a page controls, above its controls),
 `LiveHeader.swift` (the live icon and the waves), `AboutPage.swift` (release notes, links,
-places, the update check).
+places, the update check), `SafeguardPage.swift` (zrecover's policy; the app limits on
+the Alerts page).
 
 ### Entry points
 `main.swift` dispatches: default → the app; `--self-test` → the regression
-suite; `--json` and `--who` → answers for other tools
+suite; `--json`, `--who`, `--why` and `--diagnose` → answers for other tools
 ([19-phone-contract.md](19-phone-contract.md)); `--names` → what every process is
 called; `--probe-settings` → the Settings pages as PNG; `--probe-cpu` and `--still` →
 what the open panel costs, with and without motion; `--probe` → headless sampler readout; `--probe-freq` → frequency
@@ -142,7 +148,13 @@ dev-build self-terminator.
 | Per-interface network split | `NetworkSampler` + `SamplingCoordinator.perInterfaceRates` |
 | Watch-a-process (pin) | `SettingsStore.pinnedPids` + `PanelRootView` ranking |
 | Kill / Focus / Copy / Reveal | `PanelRootView` (ExpandedRow) |
-| Copy-snapshot · open Activity Monitor | `PanelRootView` footer |
+| Copy a diagnosis | `PanelRootView.copyDiagnosis` ← `Diagnosis.make` |
+| Projects | `ProcessNamer` (own folder, else the parent's) → `ProcessIdentity.project` → `ProcGroup.byProject` |
+| Ports | `Ports.all` ← `PortModel` (open panel, every 15 s) |
+| Safeguard | `SafeguardModel`: `ask` runs zrecover, only while its screen is open; `peek` reads the log's end |
+| Pause and resume | `Pauser.plan` → `PauseModel.shared`; `AppDelegate.applicationWillTerminate` resumes |
+| Limits on apps and projects | `SettingsStore.appLimits` → `HistoryKeeper` → `LimitWatch` → `AlertNotifier` |
+| Since yesterday | `HistorySummary.sinceYesterday` → `HistoryModel.change` → `DayDetail` |
 | Global hotkey · top-consumer menu | `GlobalHotkey` · `StatusItemController` |
 | History window, display toggles, reset | `SettingsStore` + `RingBuffer.setWindow` |
 

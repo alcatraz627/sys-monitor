@@ -24,7 +24,7 @@ enum PanelKeys: String, CaseIterable, Identifiable {
         case .disk:     return ("⌘3", "Sort by disk")
         case .net:      return ("⌘4", "Sort by network")
         case .power:    return ("⌘5", "Sort by power")
-        case .byApp:    return ("⌘G", "Add up by app")
+        case .byApp:    return ("⌘G", "Processes, apps, then projects")
         case .day:      return ("⌘D", "Show the day")
         case .settings: return ("⌘,", "Settings")
         }

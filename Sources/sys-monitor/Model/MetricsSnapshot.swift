@@ -116,6 +116,9 @@ public struct ProcSample: Sendable, Equatable {
     /// signal to its pid would reach only one of them.
     public var canSignal: Bool = true
 
+    /// The processes a row stands for once rows are added up.
+    public var memberPids: [Int32] = []
+
     /// The name to show: plain words when known, else what the system says.
     public var title: String { identity?.title ?? (name.isEmpty ? "[pid \(pid)]" : name) }
     /// The app or job this process counts towards.
@@ -179,10 +182,19 @@ public struct ProcGroup: Sendable, Equatable, Identifiable {
     ///
     /// The tree alone is no use on a developer's Mac: everything started from
     /// a terminal hangs under that terminal, so it would be one row.
-    public static func byOwner(_ samples: [ProcSample]) -> [ProcGroup] {
+    public static func byOwner(_ samples: [ProcSample]) -> [ProcGroup] { by(samples) { $0.owner } }
+
+    /// Add samples up by the project they work for. What belongs to none
+    /// counts towards its app, so the rows still cover the whole Mac.
+    public static func byProject(_ samples: [ProcSample]) -> [ProcGroup] {
+        // The marks keep an app and a project of the same name apart.
+        by(samples) { s in s.identity?.project.map { "p/" + $0 } ?? "a/" + s.owner }
+    }
+
+    private static func by(_ samples: [ProcSample], _ key: (ProcSample) -> String) -> [ProcGroup] {
         let unnamed = samples.filter { $0.identity == nil }
         var byName: [String: [ProcSample]] = [:]
-        for s in samples where s.identity != nil { byName[s.owner, default: []].append(s) }
+        for s in samples where s.identity != nil { byName[key(s), default: []].append(s) }
         return byName.values.map { members in
             let pids = Set(members.map(\.pid))
             // The first of them that no other member started.

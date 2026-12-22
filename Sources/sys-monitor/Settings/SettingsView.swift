@@ -80,7 +80,7 @@ struct SettingsView: View {
             Button("") { searchFocused = true }.keyboardShortcut("f")
             Button("") { step(1) }.keyboardShortcut("g")
             Button("") { step(-1) }.keyboardShortcut("g", modifiers: [.command, .shift])
-            ForEach(Array(SettingsPage.allCases.enumerated()), id: \.element) { i, p in
+            ForEach(Array(SettingsPage.shown.enumerated()), id: \.element) { i, p in
                 Button("") { query = ""; page = p }.keyboardShortcut(KeyEquivalent(Character("\(i + 1)")))
             }
         }
@@ -101,7 +101,7 @@ struct SettingsView: View {
             if !query.isEmpty {
                 results
             } else {
-            ForEach(SettingsPage.allCases) { p in
+            ForEach(SettingsPage.shown) { p in
                 SidebarRow(page: p, on: page == p) { page = p }
             }
             }
@@ -122,13 +122,17 @@ struct SettingsView: View {
     /// Size and appearance, within reach from every page.
     private var foot: some View {
         HStack(spacing: 6.pt) {
-            TintTabs(tabs: SettingsStore.Appearance.allCases.map {
-                .init(id: $0, symbol: $0.symbol, hint: "\($0.displayName) appearance")
-            }, selection: $settings.appearance, fontSize: 11, inWindow: true)
+            appearanceTabs
             Spacer(minLength: 0)
             SizePicker(size: $settings.uiSize)
         }
         .padding(.bottom, 12.pt)
+    }
+
+    private var appearanceTabs: some View {
+        TintTabs(tabs: SettingsStore.Appearance.allCases.map {
+            .init(id: $0, symbol: $0.symbol, hint: "\($0.displayName) appearance")
+        }, selection: $settings.appearance, fontSize: 11, inWindow: true)
     }
 
     private var searchField: some View {
@@ -202,6 +206,7 @@ struct SettingsView: View {
         case .panel:    panelPage
         case .history:  HistoryPage(currentID: currentID)
         case .alerts:   alertsPage
+        case .safeguard: SafeguardPage(currentID: currentID)
         case .speed:    speedPage
         case .keyboard: keyboardPage
         case .general:  generalPage
@@ -285,7 +290,12 @@ struct SettingsView: View {
                 ForEach(SettingsStore.ProcSort.allCases, id: \.self) { Text($0.displayName).tag($0) }
             }
             .found("proc-sort", currentID)
-            Toggle("Add up by app", isOn: $settings.groupProcesses).found("group", currentID)
+            LabeledContent("List shows") {
+                TintTabs(tabs: [ListView.processes, .apps, .projects].map {
+                    .init(id: $0, label: $0.displayName, symbol: $0.symbol, hint: $0 == .processes ? "Every process on its own" : "Added up by \($0 == .apps ? "app" : "project")")
+                }, selection: $settings.listView, fontSize: 11, inWindow: true)
+            }
+            .found("group", currentID)
             Toggle("Process numbers", isOn: $settings.showPids).found("pids", currentID)
             Toggle("Count of rows left out", isOn: $settings.showCoverageRow).found("coverage", currentID)
         }
@@ -316,6 +326,7 @@ struct SettingsView: View {
             }
         }
         .disabled(!settings.alertConfig.enabled)
+        LimitList().found("app-limits", currentID)
     }
 
     /// The hold is counted in readings; said here as the time they take.
@@ -359,16 +370,10 @@ struct SettingsView: View {
 
     @ViewBuilder private var generalPage: some View {
         Section("Look") {
-            Picker("Appearance", selection: $settings.appearance) {
-                ForEach(SettingsStore.Appearance.allCases, id: \.self) { Text($0.displayName).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .found("appearance", currentID)
-            Picker("Size", selection: $settings.uiSize) {
-                ForEach(UISize.allCases, id: \.self) { Text($0.displayName).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .found("size", currentID)
+            LabeledContent("Appearance") { appearanceTabs }
+                .found("appearance", currentID)
+            LabeledContent("Size") { SizePicker(size: $settings.uiSize) }
+                .found("size", currentID)
         }
         Section {
             Toggle("Open at login", isOn: $settings.launchAtLogin).found("login", currentID)
@@ -515,7 +520,10 @@ extension SettingsStore.Appearance {
 
 /// The pages of the settings window, in sidebar order.
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case menubar, panel, history, alerts, speed, keyboard, general, about
+    case menubar, panel, history, alerts, safeguard, speed, keyboard, general, about
+
+    /// The safeguard has a page only on a Mac that runs one.
+    static var shown: [SettingsPage] { allCases.filter { $0 != .safeguard || Safeguard.exists } }
 
     var id: String { rawValue }
 
@@ -525,6 +533,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .panel:    return "Panel"
         case .history:  return "History"
         case .alerts:   return "Alerts"
+        case .safeguard: return "Safeguard"
         case .speed:    return "Speed"
         case .keyboard: return "Keyboard"
         case .general:  return "General"
@@ -538,6 +547,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .panel:    return "rectangle.split.1x2"
         case .history:  return "chart.bar.xaxis"
         case .alerts:   return "bell.badge"
+        case .safeguard: return "shield.lefthalf.filled"
         case .speed:    return "speedometer"
         case .keyboard: return "keyboard"
         case .general:  return "gearshape"
@@ -552,6 +562,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .panel:    return .indigo
         case .history:  return .orange
         case .alerts:   return .red
+        case .safeguard: return .green
         case .speed:    return .teal
         case .keyboard: return .gray
         case .general:  return .gray
@@ -582,7 +593,7 @@ struct SettingItem: Identifiable {
         .init(id: "history", title: "Graph length", page: .panel, words: "history window seconds"),
         .init(id: "proc-count", title: "Rows", page: .panel, words: "process list count number"),
         .init(id: "proc-sort", title: "Sorted by", page: .panel, words: "process list order cpu memory"),
-        .init(id: "group", title: "Add up by app", page: .panel, words: "group tree helpers chrome"),
+        .init(id: "group", title: "List shows", page: .panel, words: "group tree helpers chrome add up by app project repository"),
         .init(id: "pids", title: "Process numbers", page: .panel, words: "pid id column"),
         .init(id: "coverage", title: "Count of rows left out", page: .panel, words: "coverage top of"),
         .init(id: "cpu-gate", title: "Busy above", page: .panel, words: "colour severity threshold orange queue"),
@@ -593,6 +604,16 @@ struct SettingItem: Identifiable {
         .init(id: "mem-alert", title: "Memory above", page: .alerts, words: "threshold notification ram"),
         .init(id: "sustain", title: "For at least", page: .alerts, words: "sustained samples"),
         .init(id: "quiet", title: "Then quiet for", page: .alerts, words: "cooldown minutes"),
+        .init(id: "app-limits", title: "Tell me when it passes", page: .alerts, words: "app project memory limit notice gigabytes"),
+        .init(id: "safeguard-state", title: "Pause the safeguard", page: .safeguard, words: "zrecover watching resume stop kill"),
+        .init(id: "safeguard-profile", title: "Profile", page: .safeguard, words: "zrecover engineering creative"),
+        .init(id: "safeguard-warn_proc_gb", title: "Warn above", page: .safeguard, words: "zrecover memory process gigabytes"),
+        .init(id: "safeguard-kill_proc_gb", title: "Stop above", page: .safeguard, words: "zrecover memory process kill gigabytes cap"),
+        .init(id: "safeguard-cpu_demote_cores", title: "Slow above", page: .safeguard, words: "zrecover cpu cores priority"),
+        .init(id: "safeguard-swap_warn_gb", title: "Memory is short above", page: .safeguard, words: "zrecover swap pressure"),
+        .init(id: "safeguard-freeze_load_ratio", title: "Overloaded above", page: .safeguard, words: "zrecover freeze load"),
+        .init(id: "safeguard-rules", title: "Rules for some apps", page: .safeguard, words: "zrecover servers chrome browser models steam"),
+        .init(id: "safeguard-kept", title: "Never stopped", page: .safeguard, words: "zrecover protect protected list"),
         .init(id: "idle-cadence", title: "Menu bar updates every", page: .speed, words: "idle cadence interval cost"),
         .init(id: "open-cadence", title: "Open panel updates every", page: .speed, words: "cadence interval refresh"),
         .init(id: "login", title: "Open at login", page: .general, words: "launch startup start"),
@@ -609,10 +630,10 @@ struct SettingItem: Identifiable {
     static func matching(_ query: String) -> [SettingItem] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         guard !q.isEmpty else { return [] }
-        let pages = SettingsPage.allCases
+        let pages = SettingsPage.shown
             .filter { $0.title.lowercased().contains(q) }
             .map { SettingItem(id: "page-" + $0.rawValue, title: $0.title + " page", page: $0, words: "") }
-        let items = all.filter { ($0.title + " " + $0.words + " " + $0.page.title).lowercased().contains(q) }
+        let items = all.filter { SettingsPage.shown.contains($0.page) && ($0.title + " " + $0.words + " " + $0.page.title).lowercased().contains(q) }
         return pages + items
     }
 }

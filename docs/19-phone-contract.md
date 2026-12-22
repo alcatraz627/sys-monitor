@@ -12,6 +12,9 @@ may call it the same way.
 ~/Applications/sys-monitor.app/Contents/MacOS/sys-monitor --json             # now
 ~/Applications/sys-monitor.app/Contents/MacOS/sys-monitor --json --hours 24  # now, plus history
 ~/Applications/sys-monitor.app/Contents/MacOS/sys-monitor --who 4312         # one process, one line
+~/Applications/sys-monitor.app/Contents/MacOS/sys-monitor --who :3000        # what listens on a port
+~/Applications/sys-monitor.app/Contents/MacOS/sys-monitor --why next-server  # what happened to it
+~/Applications/sys-monitor.app/Contents/MacOS/sys-monitor --diagnose         # what is wrong now, as text
 ```
 
 The app does not have to be running for the first figure set. History exists only
@@ -48,7 +51,8 @@ for the minutes in which it was.
 | `battery_pct`, `battery_charging`, `battery_plugged_in`, `battery_minutes_left` | Null on a Mac with no battery. Minutes are null while macOS is working it out |
 | `uptime_s` | |
 | `apps` | Up to 8, most CPU first: `name`, `cpu_cores`, `mem_gb`, `processes` |
-| `processes` | Up to 12, most CPU first: `pid`, `name`, `detail` or null, `cpu_cores`, `mem_gb` |
+| `processes` | Up to 12, most CPU first: `pid`, `name`, `detail` or null, `cpu_cores`, `mem_gb`, `project` or null, `ports` it listens on (1.4) |
+| `projects` | Up to 8, most memory first: `name`, `cpu_cores`, `mem_gb`, `processes` (1.4) |
 | `history` | Null without `--hours` |
 
 ## History
@@ -60,6 +64,7 @@ for the minutes in which it was.
 | `minutes_hot` | Minutes in which the Mac was slowed by heat |
 | `longest_busy` | `from`, `to`, `who`; null when no queue lasted five minutes |
 | `apps` | Up to 8: `name`, `cpu_minutes`, `mem_peak_gb` |
+| `projects` | The same as `apps`, by project. Recorded from 1.4 on |
 | `points` | Up to 288, oldest first: `t`, `cpu_pct`, `mem_pct`. A long stretch is thinned by keeping the busiest minute of each group, so spikes survive |
 
 Leave a gap in a chart where two points are more than ten minutes apart. The Mac
@@ -67,3 +72,25 @@ was off or the app was not running, and a line across it would be made up.
 
 Size: about 2 KB now, about 14 KB with 24 hours. Time: about 1 s, and 3 to 4 s on
 a Mac with five times more work than cores.
+
+## What happened to a process
+
+`--why <pid|name|:port>` looks back seven days. Exit 0 when anything is known, 1 when
+nothing is. Add `--json` for this shape:
+
+| Key | Meaning |
+|---|---|
+| `found`, `asked` | |
+| `running` | What fits and runs now, a line each |
+| `events` | Up to 8, newest first, from zrecover's log: `at`, `name`, `detail`, `pid`, `what` (`stopped`, `slowed`, `warned`, `stopping soon`), `why`, `limit_rule`, `mem_gb`, `worked`, `busiest_then`, `next_time` (the `zrecover allow` command, or null) |
+| `crashes` | Up to 8: `name`, `at`. From the names of the reports in `~/Library/Logs/DiagnosticReports` |
+| `safeguard_installed` | False on a Mac without zrecover; `events` is then empty |
+
+A port answers only with what holds it now. Which project a port was meant for is the port
+ledger's to say.
+
+## Diagnosis
+
+`--diagnose` prints Markdown; `--diagnose --json` prints the first table above with an hour
+of history, plus `largest`, `left_behind`, `paused`, `safeguard.past_day`, `mac` and
+`app_version`. It takes 2 to 4 s.

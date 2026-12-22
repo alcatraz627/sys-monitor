@@ -36,9 +36,12 @@ struct PanelPreview: View {
     private struct Row: Identifiable { let id: Int; let name: String; let value: String; let share: Double }
 
     private var rows: [Row] {
-        let names = settings.groupProcesses
-            ? ["Claude Code", "Google Chrome", "Android emulator", "server.js", "Spotlight"]
-            : ["Claude: tidy docs", "Chrome tab", "server.js", "Chrome tab", "WindowServer"]
+        let names: [String]
+        switch settings.listView {
+        case .apps:     names = ["Google Chrome", "Android emulator", "Xcode", "server.js", "Spotlight"]
+        case .projects: names = ["web-shop", "Google Chrome", "sys-monitor", "field-notes", "Music"]
+        default:        names = ["Chrome tab", "server.js", "Swift compiler", "Chrome tab", "WindowServer"]
+        }
         let shares = [1, 0.72, 0.5, 0.33, 0.2]
         return zip(names, shares).enumerated().map { i, r in
             Row(id: i, name: r.0, value: Self.value(settings.defaultSort, r.1), share: r.1)

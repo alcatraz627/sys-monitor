@@ -33,7 +33,7 @@ final class AlertNotifier {
             // the prior banner instead of stacking duplicates. nil trigger
             // delivers immediately.
             let req = UNNotificationRequest(
-                identifier: "sysmon.alert.\(e.kind.rawValue)",
+                identifier: "sysmon.alert.\(e.kind.rawValue)\(e.tag)",
                 content: content, trigger: nil)
             center.add(req)
         }

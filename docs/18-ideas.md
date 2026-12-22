@@ -30,33 +30,34 @@ Glances, MacThrottle, LeftOpen, Process Explorer.
 | Tabs that carry their metric's level | "Which of these is worth sorting by?" |
 | Alerts counted over the past day | "Would these limits nag me?" |
 
+## Built in 1.4.0
+
+| Idea | What it answers |
+|---|---|
+| Group by project | "What does this piece of work cost?" |
+| Who is on which port | "What is on 3000?" |
+| The safeguard's list and policy | "Why did my server stop, and how do I keep the next one?" |
+| Diagnosis as text, and `--why` | The same, for an agent or a bug report |
+| Pause and resume | "Get this out of my way for ten minutes" |
+| Limits for one app or project | "Tell me if Chrome passes 12 GB" |
+| Since yesterday | "Is today different?" |
+
+What each of these leaves to Switchboard and zrecover: [20-coherence-spec.md](20-coherence-spec.md).
+
 ## Next, most useful first
 
-1. **What each session costs.** One row for each Claude or terminal session with
-   everything it started added up: "gcc-work: 1.9 GB, 14 processes, 22% of the day".
-   The parent chain and the session's name are already read. On this Mac it would have
-   named the status line helper, 12% of a core all day, as each session's own cost.
-2. **Who is on which port.** "3000: web-shop, up 2 days", in a row's details.
-   `proc_pidfdinfo` on the open row only.
-3. **macOS is doing its chores.** "Time Machine is backing up", "Spotlight is
+1. **macOS is doing its chores.** "Time Machine is backing up", "Spotlight is
    indexing", in the verdict line. `tmutil status` answers the first. The CPU
    of `mds` and `mdworker` answers the second.
-4. **What keeps it awake.** `IOPMCopyAssertionsByProcess`, when the panel opens.
-5. **Unusual for you.** Compare this hour with the same hour on other days. Needs
+2. **What keeps it awake.** `IOPMCopyAssertionsByProcess`, when the panel opens.
+3. **It keeps crashing.** The crash reports are read for `--why` already; one line when a
+   program crashes many times an hour.
+4. **Unusual for you.** Compare this hour with the same hour on other days. Needs
    a week of history before it can say anything.
-6. **Group by project.** A third choice beside Processes and Apps. The working
-   folder of each process is already known.
-7. **Alert log.** Mark each alert on the day chart with the app behind it.
-8. **Pause and resume.** SIGSTOP on a row you want out of the way, SIGCONT when you are
-   back. Needs a mark that cannot be missed, or a paused app looks broken.
-9. **Point at a minute, see its list.** Click the day chart and the process list becomes
+5. **Alert log.** Mark each alert on the day chart with the app behind it.
+6. **Point at a minute, see its list.** Click the day chart and the process list becomes
    that minute's, from the history. Only the top few are kept, so it says so.
-10. **Send this to an agent.** A button that copies the verdict, the culprits and the last
-   hour as text an agent can act on. Names only, never arguments.
-11. **Limits for one app.** "Tell me if Chrome passes 12 GB", from its row.
-12. **What changed today.** One line against yesterday at this hour: "Chrome +3.1 GB, disk
-   -14 GB". Needs a few days of history.
-13. **CPU speed per cluster.** The reader exists (`--probe-freq`). Its alignment
+7. **CPU speed per cluster.** The reader exists (`--probe-freq`). Its alignment
    needs checking against `powermetrics`, which needs root.
 
 ## Flair
@@ -85,7 +86,7 @@ kept 85 MB of glyph images after 200 changes and cost 96 ms of CPU a change, aga
 
 | Tool | Now | Could |
 |---|---|---|
-| zrecover | Its stops show on the day chart | Its watch list in a row's details: "will be stopped at 8 GB" |
+| zrecover | Its list, its policy and its limit in a row's details | A socket it answers on, so asking costs less than 0.25 s of CPU |
 | zap | `--who <pid>` answers with the plain name | Show that line in its preview pane |
-| Switchboard | Same look and speeds | Show `state_text` from `--json` on its overview |
+| Switchboard | Owns services and ports; sys-monitor says what holds one and what it costs | Show `--who :port` beside each service |
 | csync | Serves `--json` to the phone | A push when `state` stays `overloaded`, as the Mac's own alert does |

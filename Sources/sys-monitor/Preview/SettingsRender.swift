@@ -24,7 +24,10 @@ func renderSettings(into dir: String, dark: Bool, size: UISize = .medium) -> Int
     defer { UserDefaults.standard.set(kept, forKey: "settings.page") }
 
     var failed = false
-    for page in SettingsPage.allCases {
+    Safeguard.pretend = true
+    SafeguardModel.fixture = PanelFixture.safeguard()
+    settings.appLimits = [.init(name: "Google Chrome", project: false, gb: 12), .init(name: "web-shop", project: true, gb: 6)]
+    for page in SettingsPage.shown {
         UserDefaults.standard.set(page.rawValue, forKey: "settings.page")
         let host = NSHostingController(rootView: SettingsView().environmentObject(settings).environmentObject(store))
         let w = NSWindow(contentRect: NSRect(origin: NSPoint(x: -20000, y: -20000), size: box),

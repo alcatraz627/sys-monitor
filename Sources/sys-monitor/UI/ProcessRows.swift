@@ -11,7 +11,9 @@ final class ProcessRows {
         var generation: UInt64 = 0
         var sort: SettingsStore.ProcSort = .cpu
         var search = ""
-        var byApp = false
+        var view = ListView.processes
+        /// What each process listens on, for a search like ":3000".
+        var ports: [Int32: [UInt16]] = [:]
         var pins: Set<Int32> = []
         var limit = 10
         /// The order to keep while the pointer is over the list.
@@ -35,8 +37,8 @@ final class ProcessRows {
         if let last, last.request == request { return last.answer }
         smooth(all, generation: request.generation)
 
-        let rows = PanelRootView.collapseTrees(all, enabled: request.byApp)
-        let matching = Self.filter(rows, by: request.search)
+        let rows = PanelRootView.addUp(all, by: request.view)
+        let matching = Self.filter(rows, by: request.search, ports: request.ports)
         var answer = Answer(matching: matching.count)
         if let held = request.held, !held.isEmpty {
             // Same rows, same places, fresh figures. A process that ended
@@ -44,7 +46,7 @@ final class ProcessRows {
             let byPid = Dictionary(rows.map { ($0.pid, $0) }, uniquingKeysWith: { a, _ in a })
             answer.rows = held.compactMap { byPid[$0] }
         } else {
-            let ranked = matching.sorted { before($0, $1, request.sort, byApp: request.byApp) }
+            let ranked = matching.sorted { before($0, $1, request.sort, addedUp: request.view != .processes) }
             let pinned = request.pins.isEmpty ? [] : ranked.filter { request.pins.contains($0.pid) }
             let rest = request.pins.isEmpty ? ranked : ranked.filter { !request.pins.contains($0.pid) }
             answer.rows = pinned + rest.prefix(max(0, request.limit - pinned.count))
@@ -68,9 +70,9 @@ final class ProcessRows {
     /// CPU ranks by a running average, so a process that spikes for one
     /// reading does not jump the queue. The rest are ranked as read: someone
     /// sorting by disk or network is looking for the burst.
-    private func before(_ a: ProcSample, _ b: ProcSample, _ sort: SettingsStore.ProcSort, byApp: Bool) -> Bool {
+    private func before(_ a: ProcSample, _ b: ProcSample, _ sort: SettingsStore.ProcSort, addedUp: Bool) -> Bool {
         let x, y: Double
-        if sort == .cpu, !byApp {
+        if sort == .cpu, !addedUp {
             x = smoothed[a.pid] ?? a.cpu; y = smoothed[b.pid] ?? b.cpu
         } else {
             x = Self.value(a, sort); y = Self.value(b, sort)
@@ -90,15 +92,20 @@ final class ProcessRows {
         smoothed = next
     }
 
-    /// A limit (">5:cpu"), a pid, or words found in any of a process's names.
-    static func filter(_ rows: [ProcSample], by search: String) -> [ProcSample] {
+    /// A limit (">5:cpu"), a port (":3000"), a pid, or words found in any of a
+    /// process's names.
+    static func filter(_ rows: [ProcSample], by search: String, ports: [Int32: [UInt16]] = [:]) -> [ProcSample] {
         let raw = search.trimmingCharacters(in: .whitespaces)
         if raw.isEmpty { return rows }
+        if raw.hasPrefix(":"), raw.dropFirst().allSatisfy(\.isNumber) {
+            let holders = Set(ports.filter { $0.value.contains { String($0).hasPrefix(raw.dropFirst()) } }.keys)
+            return rows.filter { holders.contains($0.pid) || !holders.isDisjoint(with: $0.memberPids) }
+        }
         if let limit = ProcessList.thresholdFilter(raw) { return rows.filter(limit) }
         if raw.allSatisfy(\.isNumber) { return rows.filter { String($0.pid).contains(raw) } }
         let needle = raw.lowercased()
         return rows.filter { p in
-            [p.name, p.title, p.identity?.detail ?? "", p.owner].contains { $0.lowercased().contains(needle) }
+            [p.name, p.title, p.identity?.detail ?? "", p.identity?.project ?? "", p.owner].contains { $0.lowercased().contains(needle) }
         }
     }
 }

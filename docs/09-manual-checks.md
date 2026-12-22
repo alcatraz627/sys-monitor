@@ -147,3 +147,14 @@ Mark a row failed → it's a one-line bug report back to me.
 ---
 *Provenance: the v2 plan's Phase 1–4 checklists left these as "human check
 pending" — the headless-screenshot limitation. This consolidates them.*
+
+## 1.4.0
+
+- [ ] Open a row, pause it with two clicks: its CPU column says "Paused" and a strip under the
+      top line names it. Resume from the strip. Try one that runs in a terminal: the shell
+      does not print "suspended".
+- [ ] Pause something, quit sys-monitor: it runs again.
+- [ ] Safeguard: give the top row more room with "+", see it under Room given, take it back.
+- [ ] Settings > Safeguard: raise "Stop above", Apply asks first. Discard leaves zrecover as it was.
+- [ ] Press the bell on a row, set the limit under what it uses: a notice comes within a minute.
+- [ ] The copy button at the foot of the panel: paste it somewhere and read it.

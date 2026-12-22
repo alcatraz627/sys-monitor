@@ -33,12 +33,9 @@ enum ZrecoverLog {
     static func stop(from line: Data) -> Stop? {
         guard let d = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
               d["action"] as? String == "kill", d["dry_run"] as? Bool != true, d["ok"] as? Bool != false,
-              let ts = d["ts"] as? String, let at = stamp.date(from: ts) else { return nil }
-        let args = (d["cmd"] as? String ?? "").split(separator: " ").map(String.init)
-        let program = args.first ?? "a process"
-        let id = ProcessNaming.identify(.init(name: (program as NSString).lastPathComponent,
-                                              path: program.hasPrefix("/") ? program : nil, args: args))
-        return Stop(at: Int(at.timeIntervalSince1970), name: id.title, why: why(d["reason"] as? String ?? ""))
+              let ts = d["ts"] as? String, let at = time(ts) else { return nil }
+        let id = ProcessNaming.identify(Safeguard.facts(d["cmd"] as? String ?? "a process"))
+        return Stop(at: at, name: id.title, why: why(d["reason"] as? String ?? ""))
     }
 
     /// The daemon's reason in a few words. Its own text is full of figures.
@@ -47,6 +44,8 @@ enum ZrecoverLog {
         if reason.contains("pressure") || reason.contains("swap") { return "memory ran short" }
         return "held the CPU"
     }
+
+    static func time(_ s: String) -> Int? { stamp.date(from: s).map { Int($0.timeIntervalSince1970) } }
 
     /// The daemon writes local time with no zone.
     private static let stamp: DateFormatter = {

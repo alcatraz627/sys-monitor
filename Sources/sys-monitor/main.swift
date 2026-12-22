@@ -415,10 +415,16 @@ MainActor.assumeIsolated {
             /// Where along the day chart the pointer rests, 0 to 1.
             var pointer: Double? = nil
             var emptyDay = false
-            var byApp = false
+            var view = ListView.processes
             /// How many seconds back the graphs are pointed at.
             var cursor: Double? = nil
             var leftovers: [Leftover] = []
+            var guarding = false
+            var soon = false
+            var paused = false
+            var open: Int32? = nil
+            var limits: [AppLimit] = []
+            var change: String? = nil
         }
         let calm = ReclaimRate(stallPagesPerSec: 0, evictPagesPerSec: 0)
         let busy = ReclaimRate(stallPagesPerSec: 640, evictPagesPerSec: 900)
@@ -547,13 +553,23 @@ MainActor.assumeIsolated {
         cases.append(PanelCase(name: "day-empty", snap: snapshot(reclaim: calm, severity: .normal, pressure: .normal),
                                expanded: [.day], sort: .cpu, emptyDay: true))
         cases.append(PanelCase(name: "by-app", snap: snapshot(reclaim: calm, severity: .normal, pressure: .normal),
-                               expanded: [], sort: .cpu, byApp: true))
+                               expanded: [], sort: .cpu, view: .apps))
         cases.append(PanelCase(name: "graphs-pointed", snap: snapshot(reclaim: calm, severity: .normal, pressure: .normal),
                                expanded: [], sort: .net, cursor: 22))
         cases.append(PanelCase(name: "left-behind", snap: snapshot(reclaim: calm, severity: .normal, pressure: .normal),
                                expanded: [.leftovers], sort: .cpu, leftovers: PanelFixture.leftovers()))
         cases.append(PanelCase(name: "left-behind-closed", snap: snapshot(reclaim: calm, severity: .normal, pressure: .normal),
                                expanded: [], sort: .mem, leftovers: PanelFixture.leftovers()))
+        let plain = snapshot(reclaim: calm, severity: .normal, pressure: .normal)
+        cases.append(PanelCase(name: "by-project", snap: plain, expanded: [.day], sort: .mem, view: .projects,
+                               change: "Google Chrome +3.1 GB, 14 GB less disk free"))
+        cases.append(PanelCase(name: "project-open", snap: plain, expanded: [], sort: .mem, view: .projects, open: 102,
+                               limits: [.init(name: "web-shop", project: true, gb: 6)]))
+        cases.append(PanelCase(name: "process-open", snap: plain, expanded: [], sort: .cpu, open: 102))
+        cases.append(PanelCase(name: "safeguard", snap: plain, expanded: [], sort: .cpu, view: .safeguard, guarding: true))
+        cases.append(PanelCase(name: "safeguard-soon", snap: plain, expanded: [], sort: .cpu, view: .safeguard, guarding: true, soon: true))
+        cases.append(PanelCase(name: "safeguard-alarm", snap: plain, expanded: [], sort: .cpu, guarding: true, soon: true))
+        cases.append(PanelCase(name: "paused", snap: plain, expanded: [], sort: .cpu, paused: true))
         // `--case <name>` renders one state, for looking at a change quickly.
         if let ci = CommandLine.arguments.firstIndex(of: "--case"), ci + 1 < CommandLine.arguments.count {
             cases = cases.filter { $0.name.contains(CommandLine.arguments[ci + 1]) }
@@ -572,10 +588,18 @@ MainActor.assumeIsolated {
             }
             settings.uiSize = c.size
             settings.showCoverageRow = c.showCoverageRow
-            settings.groupProcesses = c.byApp
+            settings.listView = c.view
             HistoryModel.fixture = c.emptyDay ? ([], []) : PanelFixture.day()
             DayDetail.previewPointer = c.pointer
             LeftoverModel.fixture = c.leftovers
+            HistoryModel.fixtureChange = c.change
+            PortModel.fixture = [102: [3000, 9229], 107: [51_300]]
+            Safeguard.pretend = c.guarding
+            SafeguardModel.fixture = PanelFixture.safeguard(soon: c.soon)
+            SafeguardView.previewOpen = c.soon ? nil : SafeguardModel.fixture?.events[1].id
+            ProcessList.previewOpen = c.open
+            settings.appLimits = c.limits
+            PauseModel.shared.show(c.paused ? [.init(pid: 102, title: "server.js", members: [.init(pid: 102, started: 0)])] : [])
             let history = HistoryModel()
             history.load()
             let panelState = PanelState()
@@ -606,7 +630,7 @@ MainActor.assumeIsolated {
                                    width: PanelRootView.width, height: 720.pt),
                             display: true)
             window.displayIfNeeded()
-            RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+            RunLoop.main.run(until: Date().addingTimeInterval(c.guarding || c.open != nil ? 1.5 : 0.6))
             if let later = c.then {
                 store.snapshot = later
                 RunLoop.main.run(until: Date().addingTimeInterval(1.0))

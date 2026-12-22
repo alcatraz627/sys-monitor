@@ -31,6 +31,10 @@ public struct HistoryMinute: Codable, Sendable, Equatable {
     public var span: Int
     /// Who used the CPU, busiest first.
     public var who: [HistoryUser]
+    /// The same, added up by project. Absent before 1.4.
+    public var p: [HistoryUser]?
+    /// Room left on the startup disk, in gigabytes. Absent before 1.4.
+    public var free: Int?
 }
 
 /// One app or job's share of a minute.
@@ -127,6 +131,7 @@ struct HistorySummary: Equatable {
     struct Busy: Equatable { var from: Int; var to: Int; var who: String? }
 
     var users: [User] = []
+    var projects: [User] = []
     var averageCPU = 0.0
     var busiest: HistoryMinute?
     var longestBusy: Busy?
@@ -138,22 +143,56 @@ struct HistorySummary: Equatable {
     init(_ all: [HistoryMinute]) {
         minutes = all.reduce(0) { $0 + $1.span } / 60
         hotMinutes = all.reduce(0) { $0 + ($1.hot == 1 ? $1.span : 0) } / 60
-        var sum: [String: User] = [:]
+        var sum: [String: User] = [:], work: [String: User] = [:]
+        func add(_ w: HistoryUser, to all: inout [String: User]) {
+            var u = all[w.n] ?? User(name: w.n, seconds: 0, peakMB: 0)
+            u.seconds += w.c
+            u.peakMB = max(u.peakMB, w.m)
+            all[w.n] = u
+        }
         var weighted = 0.0, seconds = 0.0
         for m in all {
             weighted += m.cpu * Double(m.span)
             seconds += Double(m.span)
             if m.cpu > (busiest?.cpu ?? -1) { busiest = m }
-            for w in m.who {
-                var u = sum[w.n] ?? User(name: w.n, seconds: 0, peakMB: 0)
-                u.seconds += w.c
-                u.peakMB = max(u.peakMB, w.m)
-                sum[w.n] = u
-            }
+            for w in m.who { add(w, to: &sum) }
+            for w in m.p ?? [] { add(w, to: &work) }
         }
         averageCPU = seconds > 0 ? weighted / seconds : 0
         users = sum.values.sorted { ($0.seconds, $1.name) > ($1.seconds, $0.name) }
+        projects = work.values.sorted { ($0.seconds, $1.name) > ($1.seconds, $0.name) }
         longestBusy = Self.longestBusy(all)
+    }
+
+    /// The largest differences between today so far and the same hours
+    /// yesterday, in words. Nil until there is a yesterday, and when the two
+    /// days are much alike.
+    static func sinceYesterday(_ all: [HistoryMinute], now: Date) -> String? {
+        let cal = Calendar.current, midnight = cal.startOfDay(for: now)
+        guard let before = cal.date(byAdding: .day, value: -1, to: midnight),
+              let then = cal.date(byAdding: .day, value: -1, to: now) else { return nil }
+        func part(_ a: Date, _ b: Date) -> [HistoryMinute] {
+            all.filter { $0.t > Int(a.timeIntervalSince1970) && $0.t <= Int(b.timeIntervalSince1970) }
+        }
+        let today = part(midnight, now), old = part(before, then)
+        // An hour of each, and not a Mac that was asleep for most of one.
+        guard today.count >= 60, old.count >= 60, Double(old.count) > Double(today.count) * 0.5,
+              Double(today.count) > Double(old.count) * 0.5 else { return nil }
+        let a = HistorySummary(today), b = HistorySummary(old)
+        let was = Dictionary(b.users.map { ($0.name, $0) }, uniquingKeysWith: { x, _ in x })
+        var out: [(size: Double, text: String)] = []
+        for u in a.users.prefix(12) {
+            // One that did not run yesterday is new, not larger.
+            guard let w = was[u.name] else { continue }
+            let gb = Double(u.peakMB - w.peakMB) / 1024, cpu = u.seconds - w.seconds
+            if abs(gb) >= 1 { out.append((abs(gb), String(format: "%@ %@%.1f GB", u.name, gb > 0 ? "+" : "\u{2212}", abs(gb)))) }
+            else if abs(cpu) >= 1200 { out.append((abs(cpu) / 1200, "\(u.name) \(cpu > 0 ? "+" : "\u{2212}")\(Int(abs(cpu) / 60)) min of CPU")) }
+        }
+        if let x = today.last(where: { $0.free != nil })?.free, let y = old.last(where: { $0.free != nil })?.free, abs(x - y) >= 5 {
+            out.append((Double(abs(x - y)) / 5, "\(abs(x - y)) GB \(x < y ? "less" : "more") disk free"))
+        }
+        guard !out.isEmpty else { return nil }
+        return out.sorted { $0.size > $1.size }.prefix(2).map(\.text).joined(separator: ", ")
     }
 
     /// Busy means more work waiting than cores to run it. Two quiet minutes in

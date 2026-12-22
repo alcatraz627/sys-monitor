@@ -49,10 +49,11 @@ A bare `swift build` fails on `@State` with the command line tools' newest SDK.
 
 | State | Figure (2026-12-22, busy M5 Max, percent of one core) |
 |---|---|
-| Panel closed, 5 s updates | 0.32% |
-| Panel open, `--probe-cpu 22` | 10.7% |
+| Panel closed, 5 s updates, 1.4.0 | 0.30% |
+| Panel open, `--probe-cpu 22`, 1.4.0 | 9.5% |
 | Memory with the panel closed | 68 MB |
 | Settings open, 1.3.0 | 1.2%, 146 MB |
+| Safeguard list open, on top of the panel | about 1.7%, in zrecover's own process |
 | Desktop widget between redraws | 0%, 9.6 MB |
 
 How: `docs/11-perf-audit.md`. A change that raises a figure needs a reason in its
@@ -85,6 +86,11 @@ the self-test fails on one that does not.
   it. The self-test fails on a bare one.
 - A process is called left behind only when every sign in `Sampling/Leftovers.swift` agrees.
   Never loosen one without a test, and never quit one without a click.
+- zrecover alone slows or stops a process for the Mac's sake. This app shows it and passes
+  choices to its command; it has no limit of its own that stops anything.
+- Switchboard owns services and what a port is for. This app says which process holds one.
+- Everything about zrecover, Claude or any other tool is absent, not broken, without it.
+- Nothing stays paused once the app has quit.
 - The network is used for one thing: Check for updates, when pressed.
 - Never `.contentTransition(.numericText())`: it keeps an image of every digit it draws.
 - The owner has whitelisted this repo for agent pushes.

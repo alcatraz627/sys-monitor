@@ -32,7 +32,7 @@ public struct AlertConfig: Sendable, Equatable {
 }
 
 public enum AlertKind: String, Sendable {
-    case cpu, memory
+    case cpu, memory, limit
 }
 
 /// One fired alert — kind plus the human line shown in the notification.
@@ -40,6 +40,8 @@ public struct AlertEvent: Sendable, Equatable {
     public let kind: AlertKind
     public let title: String
     public let body: String
+    /// Tells notices of the same kind apart, so one does not replace another.
+    public var tag = ""
 }
 
 /// The alert decision core, as a pure value type: feed it one reading per
@@ -106,7 +108,7 @@ public struct AlertEvaluator: Sendable {
         case .cpu:
             return AlertEvent(kind: .cpu, title: "High CPU",
                               body: "CPU has been at \(pct)% for a while.")
-        case .memory:
+        case .memory, .limit:
             return AlertEvent(kind: .memory, title: "High memory",
                               body: "Memory has been at \(pct)% for a while.")
         }

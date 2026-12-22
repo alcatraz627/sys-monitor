@@ -37,7 +37,24 @@ final class HistoryKeeper: @unchecked Sendable {
     /// Names kept for each minute. The rest is the difference from the total.
     static let namesKept = 6
 
+    /// Whether the minutes are written down. Off, it still runs while there is
+    /// a limit to watch.
+    private var records = true
+    private var watch = LimitWatch()
+    private var onLimit: (@Sendable ([LimitWatch.Hit]) -> Void)?
+
     init(store: HistoryStore = HistoryStore()) { self.store = store }
+
+    /// What to run for: a history, limits on apps and projects, or neither.
+    func set(records: Bool, limits: [AppLimit], quiet: Double, onLimit: @escaping @Sendable ([LimitWatch.Hit]) -> Void) {
+        queue.async { [self] in
+            self.records = records
+            self.onLimit = onLimit
+            watch.limits = limits
+            watch.quiet = quiet
+        }
+        records || !limits.isEmpty ? start() : stop()
+    }
 
     func start() {
         queue.async { [self] in
@@ -65,7 +82,16 @@ final class HistoryKeeper: @unchecked Sendable {
         guard let now = read() else { before = nil; return }
         defer { before = now.reading }
         guard let before, let minute = Self.minute(from: before, to: now, namer: namer, hot: heat.read() >= .slowed) else { return }
-        store.append(minute)
+        if records { store.append(minute) }
+        guard !watch.limits.isEmpty else { return }
+        var held: [String: Double] = [:]
+        for p in now.procs {
+            let id = namer.identity(pid: p.pid, name: p.name), gb = Double(p.displayMemoryBytes) / 1_073_741_824
+            held["a/" + id.owner, default: 0] += gb
+            if let project = id.project { held["p/" + project, default: 0] += gb }
+        }
+        let hits = watch.check(held, now: monoSeconds())
+        if !hits.isEmpty { onLimit?(hits) }
     }
 
     private struct Now { var reading: Reading; var memory: MemoryRaw; var procs: [ProcRaw] }
@@ -95,6 +121,7 @@ final class HistoryKeeper: @unchecked Sendable {
         var load = [0.0]
         getloadavg(&load, 1)
         let total = Double(max(now.memory.physicalTotalBytes, 1))
+        let who = users(before: a.used, now: now.procs, namer: namer)
         return HistoryMinute(
             t: Int(Date().timeIntervalSince1970),
             cpu: round3(RateMath.cpuUtilization(prev: a.cpu, now: b.cpu)),
@@ -108,11 +135,13 @@ final class HistoryKeeper: @unchecked Sendable {
             queue: round3(load[0] / Double(max(ProcessInfo.processInfo.activeProcessorCount, 1))),
             hot: hot ? 1 : nil,
             span: Int(span.rounded()),
-            who: users(before: a.used, now: now.procs, namer: namer))
+            who: who.apps,
+            p: who.projects.isEmpty ? nil : who.projects,
+            free: DiskSpaceSampler().read().map { Int($0.freeBytes / 1_000_000_000) })
     }
 
     private static func users(before: [Int32: (cpuNs: UInt64, name: String)],
-                              now: [ProcRaw], namer: ProcessNamer) -> [HistoryUser] {
+                              now: [ProcRaw], namer: ProcessNamer) -> (apps: [HistoryUser], projects: [HistoryUser]) {
         var spent: [(raw: ProcRaw, seconds: Double)] = []
         for p in now {
             // A process that was not there a minute ago did all its work since.
@@ -122,9 +151,10 @@ final class HistoryKeeper: @unchecked Sendable {
             if s >= 0.05 { spent.append((p, s)) }
         }
         namer.forget(except: Set(now.map(\.pid)))
-        let rows = spent.map { (owner: namer.identity(pid: $0.raw.pid, name: $0.raw.name).owner,
+        let rows = spent.map { (id: namer.identity(pid: $0.raw.pid, name: $0.raw.name),
                                 seconds: $0.seconds, bytes: $0.raw.displayMemoryBytes) }
-        return totals(rows, keep: namesKept)
+        return (totals(rows.map { ($0.id.owner, $0.seconds, $0.bytes) }, keep: namesKept),
+                totals(rows.compactMap { r in r.id.project.map { ($0, r.seconds, r.bytes) } }, keep: namesKept))
     }
 
     /// Add up what each app used, busiest first.
@@ -141,4 +171,31 @@ final class HistoryKeeper: @unchecked Sendable {
 
     private static func round3(_ v: Double) -> Double { (v * 1000).rounded() / 1000 }
     private static func round2(_ v: Double) -> Double { (v * 100).rounded() / 100 }
+}
+
+/// Notices that an app or project has passed the memory someone set for it.
+/// Told once; it has to fall well below the limit before it is told again.
+struct LimitWatch {
+    struct Hit: Equatable, Sendable { var limit: AppLimit; var gb: Double }
+    var limits: [AppLimit] = []
+    /// No second notice about the same one within this many seconds.
+    var quiet = 300.0
+    private var told: [String: Double] = [:]
+
+    init(limits: [AppLimit] = [], quiet: Double = 300) { self.limits = limits; self.quiet = quiet }
+
+    mutating func check(_ held: [String: Double], now: Double) -> [Hit] {
+        var hits: [Hit] = []
+        for l in limits {
+            let gb = held[l.id] ?? 0
+            if let t = told[l.id] {
+                if gb < l.gb * 0.9, now - t >= quiet { told[l.id] = nil }
+            } else if gb >= l.gb {
+                told[l.id] = now
+                hits.append(Hit(limit: l, gb: gb))
+            }
+        }
+        told = told.filter { t in limits.contains { $0.id == t.key } }
+        return hits
+    }
 }

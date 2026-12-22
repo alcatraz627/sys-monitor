@@ -145,6 +145,15 @@ enum PanelHints {
     static let heatmap = "Load per core over time, grouped by core type"
     static func dayHeader(open: Bool) -> String { open ? "Hide the day" : "Show the day and who used it" }
     static let groupByApp = "Add up by app"
+    static let groupByProject = "Add up by project, whatever tool runs in it"
+    static let safeguard = "What the safeguard is watching, and what it stopped"
+    static let pause = "Pause it: no CPU, but it keeps its memory"
+    static let pauseArmed = "Press again to pause it and what it started"
+    static let resume = "Resume it"
+    static let resumeAll = "Resume everything that is paused"
+    static let tellMe = "Tell me when it passes a memory limit"
+    static let tellMeOff = "Stop telling me about it"
+    static let portColumn = "The port it listens on"
     static let listProcesses = "List every process"
     static let pin = "Pin the panel open"
     static let unpin = "Unpin (outside clicks close the panel again)"
@@ -174,7 +183,7 @@ enum PanelHints {
     static let powerApps = "What the processes drew; this Mac gives no CPU total"
 
     static let sortPicker = "Sort the list by this metric"
-    static let filterField = "Filter by name, pid, or a limit such as >5:cpu"
+    static let filterField = "A name, a port like :3000, or a limit like >5:cpu"
     static let clearFilter = "Clear the filter"
     static let coverage = "Top rows of the current sort"
     static let cpuColumn = "CPU use as a share of one core"
@@ -199,7 +208,7 @@ enum PanelHints {
 
     static let selfCost = "sys-monitor's own CPU and memory use"
     static let openSettings = "Open Settings"
-    static let copySnapshot = "Copy a text snapshot of all readings"
+    static let copySnapshot = "Copy a diagnosis: what is wrong, and what is behind it"
     static let openActivityMonitor = "Open Activity Monitor"
     static let quit = "Quit sys-monitor"
     static let grip = "Drag to change the panel height"
@@ -208,7 +217,8 @@ enum PanelHints {
 
     /// Every fixed phrase, for the self-test that holds them to the shape.
     static func all() -> [String] {
-        [dayHeader(open: true), dayHeader(open: false), groupByApp, listProcesses,
+        [dayHeader(open: true), dayHeader(open: false), groupByApp, listProcesses, groupByProject, safeguard,
+         pause, pauseArmed, resume, resumeAll, tellMe, tellMeOff, portColumn,
          cpuHeader(open: true), cpuHeader(open: false), cpuValue, cpuQueueing,
          cpuGraph(window: 300), coreStrip, heatmap, pin, unpin,
          memHeader(open: true), memHeader(open: false), memValue, memReclaiming,
@@ -275,6 +285,11 @@ struct PanelRootView: View {
     /// The moment pointed at, shared by the graphs. Held, not observed.
     @State private var cursor = GraphCursor()
     @StateObject private var leftovers = LeftoverModel()
+    @StateObject private var ports = PortModel()
+    @StateObject private var safeguard = SafeguardModel()
+    @ObservedObject private var paused = PauseModel.shared
+    @State private var diagnosis = DiagnosisState.idle
+    var onShowSafeguard: (() -> Void)? = nil
     /// Rest the graphs' pointer here, for the render probe.
     var previewCursor: Double? = nil
 
@@ -328,6 +343,7 @@ struct PanelRootView: View {
     private func panelBody() -> some View {
         VStack(alignment: .leading, spacing: 0) {
             daySection
+            pausedStrip
             divider
             cpuSection
             divider
@@ -360,9 +376,10 @@ struct PanelRootView: View {
         .onAppear {
             if let h = previewHint { hoverHelp.enter(UUID(), h) }
             if let c = previewCursor { cursor.point(at: c, from: UUID()) }
-            leftovers.look(at: store.snapshot.processes)
+            look()
         }
-        .onChange(of: store.snapshot.processGeneration) { _ in leftovers.look(at: store.snapshot.processes) }
+        .onChange(of: store.snapshot.processGeneration) { _ in look() }
+        .onChange(of: view) { v in if v == .safeguard { safeguard.ask() } }
         .padding(DesignTokens.Space.s)
         // Opening or closing a section moves everything below it, so the move
         // is animated for the eye to follow.
@@ -371,7 +388,40 @@ struct PanelRootView: View {
         .id(settings.uiSize)
     }
 
+    /// The slower questions, each asked at its own pace.
+    private func look() {
+        let all = store.snapshot.processes
+        leftovers.look(at: all)
+        ports.look(at: all)
+        paused.check()
+        safeguard.peek()
+        if view == .safeguard { safeguard.ask() }
+    }
+
+    /// What the list shows. A Mac without the safeguard has no list for it.
+    private var view: ListView {
+        settings.listView == .safeguard && !Safeguard.exists ? .processes : settings.listView
+    }
+
     // MARK: - Sections
+
+    /// Says what is paused for as long as anything is.
+    @ViewBuilder private var pausedStrip: some View {
+        if !paused.items.isEmpty {
+            HStack(spacing: 6.pt) {
+                Image(systemName: "pause.circle.fill").font(.system(size: 12.pt)).foregroundStyle(.orange)
+                Text(paused.items.count == 1 ? "\(paused.items[0].title) is paused" : "\(paused.items.count) paused")
+                    .font(.system(size: 11.pt, weight: .medium)).lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 0)
+                TextAction(paused.items.count == 1 ? "Resume" : "Resume all", "play.fill") { paused.resumeAll() }
+                    .explain(PanelHints.resumeAll)
+            }
+            .padding(.horizontal, 7.pt).padding(.vertical, 4.pt)
+            .background(RoundedRectangle(cornerRadius: 6.pt).fill(Color.orange.opacity(0.13)))
+            .padding(.top, 4.pt)
+            .transition(Motion.arrive)
+        }
+    }
 
     /// How the Mac is, in a word, with the day behind it.
     private var daySection: some View {
@@ -387,7 +437,7 @@ struct PanelRootView: View {
                 pinButton
             }
             if expanded {
-                DayDetail(history: history)
+                DayDetail(history: history, byProject: view == .projects)
                     .padding(.bottom, DesignTokens.Space.s)
                     .transition(Motion.arrive)
             }
@@ -766,7 +816,7 @@ struct PanelRootView: View {
 
     private var rowRequest: ProcessRows.Request {
         .init(generation: store.snapshot.processGeneration, sort: sortBy, search: panelState.search,
-              byApp: settings.groupProcesses, pins: settings.pinnedPids, limit: settings.processCount,
+              view: view, ports: ports.byPid, pins: settings.pinnedPids, limit: settings.processCount,
               held: hoverFrozenPids)
     }
 
@@ -774,15 +824,13 @@ struct PanelRootView: View {
         let list = rowMaker.answer(rowRequest, from: store.snapshot.processes)
         return VStack(alignment: .leading, spacing: DesignTokens.Space.xs) {
             HStack(spacing: DesignTokens.Space.s) {
-                TintTabs(tabs: [
-                    .init(id: false, label: "Processes", symbol: "list.bullet", tint: ProcessList.tint(sortBy),
-                          hint: PanelHints.listProcesses),
-                    .init(id: true, label: "Apps", symbol: "square.grid.2x2", tint: ProcessList.tint(sortBy),
-                          hint: PanelHints.groupByApp),
-                ], selection: $settings.groupProcesses, tall: 18)
+                TintTabs(tabs: viewTabs, selection: Binding(get: { view }, set: { settings.listView = $0 }), tall: 18)
                 Spacer(minLength: 0)
-                searchField
+                if view != .safeguard { searchField }
             }
+            if view == .safeguard {
+                SafeguardView(model: safeguard) { (onShowSafeguard ?? onShowSettings)() }
+            } else {
             // Each tab carries its own metric's level, so the row is a small
             // reading of the Mac as well as a way to sort.
             TintTabs(tabs: availableSorts.map { s in
@@ -796,7 +844,8 @@ struct PanelRootView: View {
                 expandedPids: $expandedPids,
                 triedLookup: $triedLookup,
                 pidPath: $pidPath,
-                pidIcon: $pidIcon
+                pidIcon: $pidIcon,
+                ports: ports
             )
             .onHover { hovering in
                 if hovering {
@@ -813,12 +862,13 @@ struct PanelRootView: View {
                 }
             }
             coverageRow(list)
+            }
         }
         // The marker sits at the foot of the section, over the empty end of the
         // coverage line, so it never covers a row and the filter box in the
         // header keeps its width.
         .overlay(alignment: .bottomTrailing) {
-            if slowRefresh {
+            if slowRefresh, view != .safeguard {
                 HStack(spacing: 4.pt) {
                     ProgressView().controlSize(.mini).frame(width: 12.pt, height: 12.pt)
                     Text("Reading")
@@ -850,6 +900,23 @@ struct PanelRootView: View {
             // search box and nothing happens until they move away.
             hoverFrozenPids = nil
         }
+    }
+
+    private var viewTabs: [TintTab<ListView>] {
+        let tint = ProcessList.tint(sortBy)
+        var tabs: [TintTab<ListView>] = [
+            .init(id: .processes, label: "Processes", tint: tint, hint: PanelHints.listProcesses),
+            .init(id: .apps, label: "Apps", tint: tint, hint: PanelHints.groupByApp),
+            .init(id: .projects, label: "Projects", tint: tint, hint: PanelHints.groupByProject),
+        ]
+        if Safeguard.exists {
+            // It lights up by itself only when something is about to be stopped.
+            let soon = safeguard.pending.first
+            tabs.append(.init(id: .safeguard, symbol: soon == nil ? "shield.lefthalf.filled" : "exclamationmark.shield.fill",
+                              tint: soon == nil ? .green : .red, alarm: soon != nil,
+                              hint: soon.map { "\($0.event.name) is about to be stopped" } ?? PanelHints.safeguard))
+        }
+        return tabs
     }
 
     private var processesMeasuring: Bool {
@@ -1121,9 +1188,10 @@ struct PanelRootView: View {
     private var footer: some View {
         HStack(spacing: DesignTokens.Space.s) {
             footerButton("gearshape", help: PanelHints.openSettings) { onShowSettings() }
-            footerButton("doc.on.doc", help: PanelHints.copySnapshot) {
-                copyStatsSnapshot()
+            footerButton(diagnosis.symbol, tint: diagnosis == .copied ? .green : .secondary, help: diagnosis.says) {
+                copyDiagnosis()
             }
+            .disabled(diagnosis == .reading)
             footerButton("waveform.path.ecg", help: PanelHints.openActivityMonitor) {
                 openActivityMonitor()
             }
@@ -1175,59 +1243,26 @@ struct PanelRootView: View {
         NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: path), configuration: config) { _, _ in }
     }
 
-    /// Copy every current reading to the pasteboard as plain text — for
-    /// pasting into a bug report or a note. Uses the formatted (human)
-    /// values, the same ones on screen, at the current throughput unit.
-    private func copyStatsSnapshot() {
-        let pb = NSPasteboard.general
-        pb.clearContents()
-        pb.setString(buildStatsText(), forType: .string)
+    /// Copy what is wrong with the Mac and what is behind it, as text for a bug
+    /// report, a colleague or an agent. The same text `--diagnose` prints.
+    private func copyDiagnosis() {
+        diagnosis = .reading
+        Task { @MainActor in
+            let text = await Task.detached(priority: .userInitiated) { Diagnosis.make()?.markdown }.value
+            if let text {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(text, forType: .string)
+            }
+            diagnosis = text == nil ? .idle : .copied
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            diagnosis = .idle
+        }
     }
 
-    private func buildStatsText() -> String {
-        let s = store.snapshot
-        let unit = settings.throughputUnit
-        var lines = ["sys-monitor snapshot"]
-        if case .ok(let c) = s.cpu { lines.append("CPU      \(Int((c.overall * 100).rounded()))%") }
-        if case .ok(let m) = s.memory, m.totalBytes > 0 {
-            let pct = Int((Double(m.usedBytes) / Double(m.totalBytes) * 100).rounded())
-            lines.append("MEM      \(pct)%  (\(formatBytes(Double(m.usedBytes))) / \(formatBytes(Double(m.totalBytes))))")
-        }
-        if case .ok(let n) = s.net {
-            lines.append("NET      ↓\(formatBps(n.inPerSec, unit: unit).trimmingCharacters(in: .whitespaces)) ↑\(formatBps(n.outPerSec, unit: unit).trimmingCharacters(in: .whitespaces))")
-        }
-        if case .ok(let dk) = s.disk {
-            lines.append("DISK     ↓\(formatBps(dk.inPerSec, unit: unit).trimmingCharacters(in: .whitespaces)) ↑\(formatBps(dk.outPerSec, unit: unit).trimmingCharacters(in: .whitespaces))")
-        }
-        if let d = s.diskSpace {
-            lines.append("STORAGE  \(formatDisk(d.freeBytes)) free of \(formatDisk(d.totalBytes))")
-        }
-        if case .ok(let p) = s.power {
-            let cpu = p.cpuWatts.map { String(format: "cpu %.2fW", $0) }
-                ?? p.appWatts.map { String(format: "apps %.2fW", $0) } ?? "cpu not measured"
-            lines.append("POWER    " + cpu + String(format: " gpu %.2fW ane %.2fW", p.gpuWatts, p.aneWatts))
-        }
-        if let b = s.battery {
-            let state = b.charging ? " charging" : (b.onAC ? " on AC" : "")
-            lines.append("BATTERY  \(b.percent)%\(state)")
-        }
-        if let l = s.loadAverage {
-            lines.append(String(format: "LOAD     %.2f %.2f %.2f  up %@",
-                                l.one, l.five, l.fifteen, Self.uptimeShort(l.uptimeSeconds)))
-        }
-        if case .ok(let procs) = s.processes {
-            let top = procs.sorted { $0.cpu > $1.cpu }.prefix(5)
-            if !top.isEmpty {
-                lines.append("Top processes (CPU):")
-                for p in top {
-                    let name = p.title.count > 28
-                        ? String(p.title.prefix(27)) + "…"
-                        : p.title.padding(toLength: 28, withPad: " ", startingAt: 0)
-                    lines.append("  \(name) \(String(format: "%5.1f%%", p.cpu * 100))  \(formatBytes(Double(p.memBytes)))")
-                }
-            }
-        }
-        return lines.joined(separator: "\n")
+    private enum DiagnosisState {
+        case idle, reading, copied
+        var symbol: String { self == .idle ? "doc.on.doc" : self == .reading ? "ellipsis" : "checkmark" }
+        var says: String { self == .idle ? PanelHints.copySnapshot : self == .reading ? "Reading the Mac" : "Copied" }
     }
 
     /// The monitor's own footprint — how much CPU/memory sys-monitor itself
@@ -1479,18 +1514,28 @@ struct PanelRootView: View {
     /// `ProcGroup`'s aggregates instead proves nothing about this: the watts
     /// bug lived here, in the rebuild, while every aggregate was correct, and
     /// a guard aimed at the helper stayed green through it.
-    static func collapseTrees(_ procs: [ProcSample], enabled: Bool) -> [ProcSample] {
-        guard enabled else { return procs }
-        return ProcGroup.byOwner(procs).map { g in
+    static func addUp(_ procs: [ProcSample], by view: ListView) -> [ProcSample] {
+        guard view == .apps || view == .projects else { return procs }
+        return (view == .projects ? ProcGroup.byProject(procs) : ProcGroup.byOwner(procs)).map { g in
             var row = ProcSample(pid: g.root.pid, ppid: g.root.ppid,
                        name: g.name, cpu: g.cpu, memBytes: g.memBytes,
                        diskBps: g.diskBps, netBps: g.netBps, watts: g.watts,
                        netMeasured: g.netMeasured)
             row.members = g.count
             row.canSignal = g.singleRoot
-            // The row is the app, so it says the app's name.
-            if let id = g.root.identity {
-                row.identity = ProcessIdentity(id.owner, detail: g.count == 1 ? id.detail : nil, symbol: id.symbol)
+            row.memberPids = g.members.map(\.pid)
+            // The row is the app or project, so it says that name.
+            if view == .projects, let project = g.root.identity?.project {
+                var apps: [String: UInt64] = [:]
+                for m in g.members where m.owner != "Shells" { apps[m.owner, default: 0] += m.memBytes }
+                let most = apps.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.prefix(2).map(\.key)
+                row.identity = ProcessIdentity(project, detail: most.isEmpty ? nil : most.joined(separator: ", "),
+                                               symbol: "folder.fill")
+                row.identity?.project = project
+            } else if let id = g.root.identity {
+                // Its largest process shows best what kind of thing it is.
+                let most = g.members.max { $0.memBytes < $1.memBytes }?.identity?.symbol
+                row.identity = ProcessIdentity(id.owner, detail: g.count == 1 ? id.detail : nil, symbol: most ?? id.symbol)
             }
             row.isRestricted = g.members.allSatisfy(\.isRestricted)
             return row
@@ -2054,6 +2099,8 @@ private struct ProcessSkeleton: View {
 }
 
 struct ProcessList: View {
+    /// Opens this row, for a render.
+    static var previewOpen: Int32?
     @EnvironmentObject var settings: SettingsStore
     let metric: Metric<[ProcSample]>
     let list: ProcessRows.Answer
@@ -2062,6 +2109,8 @@ struct ProcessList: View {
     @Binding var triedLookup: Set<Int32>
     @Binding var pidPath: [Int32: String]
     @Binding var pidIcon: [Int32: NSImage]
+    @ObservedObject var ports: PortModel
+    @ObservedObject private var paused = PauseModel.shared
     /// The last list that had rows, shown dimmed while a fresh one is measured.
     @State private var lastRanked: [ProcSample] = []
     @State private var hovered: Int32?
@@ -2126,7 +2175,10 @@ struct ProcessList: View {
                 listView(list.rows).padding(.trailing, 10.pt)
             }
         }
-        .onAppear { if !list.rows.isEmpty { lastRanked = list.rows } }
+        .onAppear {
+            if !list.rows.isEmpty { lastRanked = list.rows }
+            if let p = Self.previewOpen { expandedPids.insert(p) }
+        }
         .onChange(of: list.rows) { rows in
             if !rows.isEmpty { lastRanked = rows }
         }
@@ -2146,6 +2198,8 @@ struct ProcessList: View {
         .frame(maxWidth: .infinity, minHeight: 200.pt)
     }
 
+    private var everyone: [ProcSample] { if case .ok(let all) = metric { return all } else { return [] } }
+
     private func listView(_ rows: [ProcSample]) -> some View {
         LazyVStack(spacing: 1.pt) {
             ForEach(rows, id: \.pid) { p in
@@ -2153,7 +2207,7 @@ struct ProcessList: View {
                 VStack(spacing: 0) {
                     rowView(for: p)
                     if expanded {
-                        ExpandedRow(process: p, path: pidPath[p.pid])
+                        ExpandedRow(process: p, path: pidPath[p.pid], all: everyone, ports: ports)
                             .transition(Motion.arrive)
                     }
                 }
@@ -2182,7 +2236,8 @@ struct ProcessList: View {
     }
 
     private func rowView(for p: ProcSample) -> some View {
-        HStack(spacing: DesignTokens.Space.s) {
+        let frozen = paused.isPaused(p), port = Ports.chosen(ports.ports(of: p))
+        return HStack(spacing: DesignTokens.Space.s) {
             // Disclosure caret rotates when expanded. The whole row is the
             // tap target — a tiny caret is too small a hit area.
             Image(systemName: "chevron.right")
@@ -2192,7 +2247,7 @@ struct ProcessList: View {
                 .frame(width: 10.pt)
             // The app's icon, or a small mark for the kind of thing it is.
             Group {
-                if let icon = pidIcon[p.pid] {
+                if let icon = pidIcon[p.pid], p.identity?.symbol != "folder.fill" {
                     Image(nsImage: icon).resizable().interpolation(.high)
                 } else {
                     Image(systemName: p.identity?.symbol ?? "gearshape")
@@ -2219,17 +2274,26 @@ struct ProcessList: View {
                     .padding(.horizontal, 4.pt)
                     .padding(.vertical, 1.pt)
                     .background(Capsule().fill(Color.primary.opacity(0.10)))
+                    .fixedSize()
                     .explain(PanelHints.groupBadge(n))
+            }
+            if let port {
+                Text(":\(String(port))")
+                    .font(DesignTokens.numericFont(size: 9)).foregroundStyle(DesignTokens.netTint)
+                    .padding(.horizontal, 4.pt).padding(.vertical, 1.pt)
+                    .background(Capsule().fill(DesignTokens.netTint.opacity(0.13)))
+                    .fixedSize()
+                    .explain(Ports.says(ports.ports(of: p)))
             }
             Spacer(minLength: 0)
             // Third column tracks the sort: %CPU normally, or the I/O
             // rate when ranked by disk/network — there's no width for a
             // fourth column at 360 pt, and the value you sorted by is the
             // one you want to read.
-            Text(thirdColumnText(p))
+            Text(frozen ? "Paused" : thirdColumnText(p))
                 .frame(width: 50.pt, alignment: .trailing)
-                .foregroundStyle(sortBy != .mem ? .primary : .secondary)
-                .explain(thirdColumnHint(p))
+                .foregroundStyle(frozen ? Color.orange : sortBy != .mem ? .primary : .secondary)
+                .explain(frozen ? "Paused here. It still holds its memory" : thirdColumnHint(p))
             Text(formatBytes(Double(p.memBytes)))
                 .frame(width: 50.pt, alignment: .trailing)
                 .foregroundStyle(sortBy == .mem ? .primary : .secondary)
@@ -2262,7 +2326,7 @@ struct ProcessList: View {
             // The path and icon, once per process.
             if !triedLookup.contains(p.pid) {
                 triedLookup.insert(p.pid)
-                let path = ProcessIntrospection.executablePath(for: p.pid)
+                let path = ProcessNamer.programPath(of: p.pid)
                 if let path {
                     pidPath[p.pid] = path
                     if let icon = ProcessIntrospection.appIcon(for: path) {
@@ -2362,7 +2426,14 @@ private struct ExpandedRow: View {
     @EnvironmentObject var settings: SettingsStore
     let process: ProcSample
     let path: String?
+    let all: [ProcSample]
+    @ObservedObject var ports: PortModel
+    @ObservedObject private var paused = PauseModel.shared
     private var pid: Int32 { process.pid }
+    /// What the safeguard would do with it, asked once when the row opens.
+    @State private var verdict: String?
+    /// Nil when it must not be paused.
+    @State private var canPause = false
 
     /// Which signal the user is one click away from sending; nil when no
     /// confirm is pending. Two-step inline confirm instead of a modal —
@@ -2383,6 +2454,9 @@ private struct ExpandedRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4.pt) {
+            if process.members > 1 { membersList }
+            // A project has no one program, so it has no path to show.
+            if process.canSignal || killFeedback != nil {
             // Kill feedback temporarily replaces the path line rather
             // than appending below it: the path is the least useful info
             // in the seconds after a kill attempt, and swapping in place
@@ -2406,6 +2480,7 @@ private struct ExpandedRow: View {
                         .foregroundStyle(.tertiary)
                     pathText
                 }
+            }
             }
             HStack(spacing: 6.pt) {
                 // Pin/unpin: keep this process at the top of the list
@@ -2444,7 +2519,18 @@ private struct ExpandedRow: View {
                                tint: .red, help: PanelHints.forceQuit,
                                confirmHelp: PanelHints.forceQuitArmed)
                 }
-                if let p = path {
+                if paused.isPaused(process) {
+                    iconButton("play.fill", tint: .green, help: PanelHints.resume) { paused.resume(process) }
+                } else if canPause {
+                    ConfirmAction("pause.fill", .orange, PanelHints.pause, armed: PanelHints.pauseArmed) {
+                        if !paused.pause(process, in: all) {
+                            killFeedback = "could not be paused"
+                            scheduleFeedbackRevert()
+                        }
+                    }
+                }
+                LimitButton(process: process)
+                if let p = path, process.canSignal {
                     iconButton("doc.on.doc", tint: .secondary, help: PanelHints.copyPath) {
                         let pb = NSPasteboard.general
                         pb.clearContents(); pb.setString(p, forType: .string)
@@ -2459,7 +2545,11 @@ private struct ExpandedRow: View {
             // chunks them by kind (gestalt: a consistent leading edge of
             // similar marks reads as a scannable column). Distinct gray
             // levels separate the three kinds without adding colour noise.
-            if let d = details {
+            if case let held = ports.ports(of: process), !held.isEmpty {
+                detailLine("network", Ports.says(held), tint: .secondary)
+            }
+            if process.canSignal, let v = verdict { detailLine("shield", v, tint: .secondary) }
+            if process.canSignal, let d = details {
                 detailLine("person", identityLine(d), tint: .secondary)
                 if let activity = activityLine(d) {
                     detailLine("gauge.medium", activity, tint: .secondary)
@@ -2471,7 +2561,36 @@ private struct ExpandedRow: View {
         .padding(.trailing, DesignTokens.Space.s)
         .task(id: pid) {
             details = ProcessIntrospection.details(for: pid)
+            canPause = Pauser.plan(for: process, in: all) != nil
+            guard process.members == 1, Safeguard.tool != nil, !process.isRestricted else { return }
+            let id = pid
+            verdict = await Task.detached(priority: .utility) {
+                (try? Safeguard.run(["explain", String(id), "--json"]).get()).flatMap(Safeguard.verdict)
+            }.value
         }
+    }
+
+    /// What the row adds up, largest first.
+    private var membersList: some View {
+        let ids = Set(process.memberPids)
+        let mine = all.filter { ids.contains($0.pid) }.sorted { ($0.memBytes, $1.pid) > ($1.memBytes, $0.pid) }
+        return VStack(spacing: 1.pt) {
+            ForEach(mine.prefix(7), id: \.pid) { m in
+                HStack(spacing: 5.pt) {
+                    Text(m.title).lineLimit(1).truncationMode(.middle).layoutPriority(1)
+                    if let d = m.identity?.detail, m.title.count < 22 { Text(d).foregroundStyle(.tertiary).lineLimit(1) }
+                    Spacer(minLength: 2.pt)
+                    Text(String(format: "%.1f%%", m.cpu * 100)).foregroundStyle(.secondary).frame(width: 46.pt, alignment: .trailing)
+                    Text(formatBytes(Double(m.memBytes))).foregroundStyle(.secondary).frame(width: 50.pt, alignment: .trailing)
+                }
+                .explain([m.title, m.identity?.detail, "pid \(m.pid)"].compactMap { $0 }.joined(separator: ", "))
+            }
+            if mine.count > 7 {
+                Text("and \(mine.count - 7) smaller").foregroundStyle(.tertiary).frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .font(DesignTokens.numericFont(size: 10))
+        .padding(.bottom, 2.pt)
     }
 
     /// One info line: a dim leading glyph + text. The glyph gives the
@@ -2581,7 +2700,7 @@ private struct ExpandedRow: View {
         // was unreadable at expand time gets no protection beyond the 3 s
         // confirm window (pids ascend, so reuse inside it is negligible).
         if let cached = path,
-           let current = ProcessIntrospection.executablePath(for: pid),
+           let current = ProcessNamer.programPath(of: pid),
            current != cached {
             killFeedback = "process changed, nothing sent"
             scheduleFeedbackRevert()
@@ -2591,10 +2710,14 @@ private struct ExpandedRow: View {
            let app = NSRunningApplication(processIdentifier: pid),
            app.activationPolicy == .regular {
             _ = app.terminate()
+            if paused.isPaused(process) { paused.resume(process) }
             killFeedback = "asked to quit"
             scheduleFeedbackRevert()
             return
         }
+        let frozen = paused.isPaused(process)
+        // A paused process cannot act on being asked, so it is let go as well.
+        defer { if frozen { paused.resume(process) } }
         if kill(pid, sig) == 0 {
             killFeedback = sig == SIGKILL ? "killed" : "terminated"
         } else if errno == EPERM {
@@ -2663,6 +2786,45 @@ private struct ExpandedRow: View {
         }
     }
 
+}
+
+/// "Tell me when it passes 12 GB", for the app or project a row belongs to.
+private struct LimitButton: View {
+    @EnvironmentObject var settings: SettingsStore
+    let process: ProcSample
+
+    private var key: (name: String, project: Bool) {
+        if process.identity?.symbol == "folder.fill", let p = process.identity?.project { return (p, true) }
+        return (process.owner, false)
+    }
+    private var at: Int? { settings.appLimits.firstIndex { $0.name == key.name && $0.project == key.project } }
+
+    var body: some View {
+        if let at {
+            HStack(spacing: 3.pt) {
+                IconAction("bell.fill", .accentColor, PanelHints.tellMeOff) { settings.appLimits.remove(at: at) }
+                step("minus", -1, at)
+                Text(Safeguard.formatGB(settings.appLimits[at].gb)).font(DesignTokens.numericFont(size: 10)).frame(minWidth: 34.pt)
+                step("plus", 1, at)
+            }
+            .explain("Tell me when \(key.name) passes \(Safeguard.formatGB(settings.appLimits[at].gb))")
+        } else {
+            IconAction("bell", .secondary, PanelHints.tellMe) {
+                // A quarter above what it uses now, so it does not go off at once.
+                let gb = max(1, (Double(process.memBytes) / 1_073_741_824 * 1.25).rounded(.up))
+                settings.appLimits.append(AppLimit(name: key.name, project: key.project, gb: gb))
+            }
+        }
+    }
+
+    private func step(_ symbol: String, _ by: Double, _ at: Int) -> some View {
+        Button { settings.appLimits[at].gb = min(max(settings.appLimits[at].gb + by, 1), 512) } label: {
+            Image(systemName: symbol).font(.system(size: 9.pt, weight: .bold)).foregroundStyle(.secondary)
+                .frame(width: 15.pt, height: 18.pt).contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityLabel(by > 0 ? "Higher limit" : "Lower limit")
+    }
 }
 
 // MARK: - Process metrics

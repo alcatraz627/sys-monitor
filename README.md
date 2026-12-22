@@ -97,10 +97,13 @@ Intel build.
 | **The day** | The top line opens into a chart of 6 hours, 24 hours or 7 days with the apps that used the most CPU time. Point at a spike to see who was on top. Kept 14 days, on this Mac only, about half a megabyte a day. |
 | **Plain names** | The script, project and job behind `node`, `python` and `Helper (Renderer)`. What macOS services do. Coding agents by session name. |
 | **Sections** | Each opens for detail. CPU has a map of every core over time. Memory has its five pools. Network and disk have the processes behind the number, and storage has your largest folders. |
-| **Processes and apps** | Sort by CPU, memory, disk, network or power. Filter by name, number or limit (`>5:cpu`, `<300:mem`). Pin one to the top. Open a row for its path and to quit, focus or reveal it. The Apps view adds up everything that belongs together. |
+| **Processes, apps, projects** | Sort by CPU, memory, disk, network or power. Find by name, port (`:3000`) or limit (`>5:cpu`). The Apps and Projects views add up everything that belongs together. Open a row for its path, its ports and what is in it, and to quit, pause, focus or reveal it. |
+| **Left behind** | Servers and build tools that closed sessions left running, with the memory they hold. |
+| **Diagnosis** | One button copies what is wrong and what is behind it, as text for a bug report, a colleague or an agent. `--diagnose` prints it, and `--why next-server` says what happened to a process that is gone. |
+| **Safeguard** | On a Mac that runs zrecover: what it is watching, what it stopped and why, and its limits as settings. Absent without it. |
 | **Colours that mean trouble** | CPU turns warm when work is queueing, not when it is busy. Memory turns warm when macOS is reclaiming it, not at a percentage. Storage goes by the room left. |
 | **Desktop widget** | The past day in three sizes, for the desktop or Notification Centre. macOS redraws it a few times an hour. |
-| **Alerts** | A notification when CPU or memory stays high, off until you switch it on. |
+| **Alerts** | A notification when CPU or memory stays high, off until you switch it on, or when an app or project passes a memory limit you set. |
 | **Settings** | A live preview of the menu bar item, limits set against the current reading, light or dark, update speed with what the app itself costs, and search with ⌘F. |
 | **Keyboard** | ⌥⌘M, or another key you choose, opens the panel from any app. Arrows, Return, ⌘F and ⌘1 to ⌘5 work inside it. |
 
@@ -134,7 +137,7 @@ turns off its own feature and nothing else.
 ## Performance
 
 On a busy 18-core Mac with 1,400 processes, in percent of one core: 0.32% with the panel
-closed and 10.7% with it open. Memory is 68 MB.
+closed and 9.5% with it open. Memory is 68 MB.
 [`docs/11-perf-audit.md`](docs/11-perf-audit.md) says what those include and how to measure
 them.
 

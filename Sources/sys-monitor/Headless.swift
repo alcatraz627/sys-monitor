@@ -5,13 +5,35 @@ import Foundation
 ///
 ///   --json [--hours N]   the machine now, plus N hours of history (--dump is the
 ///                        same, under the name every Mac app here answers to)
-///   --who <pid>          what one process is, on one line
+///   --who <pid|:port>    what one process is, or what holds a port, on one line
+///   --why <pid|name|:port> [--json]   what happened to it: stopped, crashed, running
+///   --diagnose [--json]  what is wrong now and what is behind it, as text
 ///   --names              what every process is, for checking the naming rules
 ///
 /// The format is written down in docs/19-phone-contract.md. Process arguments never
 /// appear in it: only app, script and project names do.
 enum Headless {
     static func run(_ args: [String]) -> Int32? {
+        if args.contains("--diagnose") {
+            let d = Diagnosis.make()
+            guard let text = args.contains("--json") ? d?.json : d?.markdown else {
+                FileHandle.standardError.write(Data("sys-monitor could not read this Mac's counters.\n".utf8))
+                return 1
+            }
+            print(text)
+            return 0
+        }
+        if args.contains("--why") {
+            guard let what = value("--why", in: args), !what.isEmpty, !what.hasPrefix("--") else {
+                FileHandle.standardError.write(Data("usage: sys-monitor --why <pid|name|:port> [--json]\n".utf8))
+                return 2
+            }
+            let w = Why.ask(what)
+            if args.contains("--json"), let d = try? JSONSerialization.data(withJSONObject: w.facts, options: [.sortedKeys, .withoutEscapingSlashes]) {
+                print(String(decoding: d, as: UTF8.self))
+            } else { print(w.text) }
+            return w.found ? 0 : 1
+        }
         if args.contains("--json") || args.contains("--dump") {
             let hours = value("--hours", in: args).flatMap(Double.init) ?? 0
             guard let answer = json(hours: min(max(hours, 0), 24 * Double(HistoryStore.daysKept))) else {
@@ -22,8 +44,11 @@ enum Headless {
             return 0
         }
         if args.contains("--who") {
+            if let v = value("--who", in: args), v.hasPrefix(":"), let port = UInt16(v.dropFirst()) {
+                return whoHolds(port)
+            }
             guard let pid = value("--who", in: args).flatMap(Int32.init) else {
-                FileHandle.standardError.write(Data("usage: sys-monitor --who <pid>\n".utf8))
+                FileHandle.standardError.write(Data("usage: sys-monitor --who <pid|:port>\n".utf8))
                 return 2
             }
             guard kill(pid, 0) == 0 || errno == EPERM else {
@@ -36,6 +61,22 @@ enum Headless {
         }
         if args.contains("--names") { names(); return 0 }
         return nil
+    }
+
+    /// What listens on a port: name, what it does, pid, CPU and memory. Other
+    /// tools show it beside the service they know.
+    private static func whoHolds(_ port: UInt16) -> Int32 {
+        let holders = ((try? ProcessSampler().read()) ?? []).filter { Ports.listening($0.pid).contains(port) }
+        guard !holders.isEmpty else {
+            FileHandle.standardError.write(Data("nothing of yours listens on \(port)\n".utf8))
+            return 1
+        }
+        let namer = ProcessNamer()
+        for p in holders {
+            let id = namer.identity(pid: p.pid, name: p.name)
+            print([id.title, id.detail, "pid \(p.pid)", "\(p.displayMemoryBytes >> 20) MB"].compactMap { $0 }.joined(separator: " \u{00B7} "))
+        }
+        return 0
     }
 
     private static func value(_ flag: String, in args: [String]) -> String? {
@@ -51,7 +92,7 @@ enum Headless {
     /// The whole answer, or nil when the Mac's own counters cannot be read.
     /// Every key is always present; a figure that was not read is null.
     static func json(hours: Double) -> String? {
-        guard let s = snapshot(hours: hours),
+        guard let s = read(hours: hours)?.json,
               let data = try? JSONSerialization.data(withJSONObject: s, options: [.sortedKeys, .withoutEscapingSlashes])
         else { return nil }
         return String(decoding: data, as: UTF8.self)
@@ -67,7 +108,15 @@ enum Headless {
         NSDecimalNumber(string: String(format: "%.\(places)f", v.isFinite ? v : 0))
     }
 
-    private static func snapshot(hours: Double) -> [String: Any]? {
+    /// One process as the format writes it.
+    static func row(_ p: ProcSample) -> [String: Any] {
+        ["pid": Int(p.pid), "name": p.title, "detail": orNull(p.identity?.detail), "project": orNull(p.identity?.project),
+         "cpu_cores": number(p.cpu, 2), "mem_gb": number(Double(p.memBytes) / 1_073_741_824, 2),
+         "ports": (p.isRestricted ? [] : Ports.listening(p.pid)).map { Int($0) }]
+    }
+
+    /// The machine now, as the format writes it and as the panel holds it.
+    static func read(hours: Double) -> (json: [String: Any], samples: [ProcSample])? {
         let cpu = CPUSampler(), memory = MemorySampler(), net = NetworkSampler(), disk = DiskSampler()
         let processes = ProcessSampler(), restricted = RestrictedProcessReader()
         func procs() -> [ProcRaw] {
@@ -101,12 +150,16 @@ enum Headless {
         }
         var before: [Int32: UInt64] = [:]
         for p in p0 { before[p.pid] = p.cpuTimeNs }
+        let namer = ProcessNamer()
         let samples = p1.compactMap { p -> ProcSample? in
             guard let b = before[p.pid], p.cpuTimeNs >= b else { return nil }
-            return ProcSample(raw: p, cpu: Double(p.cpuTimeNs - b) / 1e9 / max(tp1 - tp0, 0.1), diskBps: 0, netBps: 0)
+            var s = ProcSample(raw: p, cpu: Double(p.cpuTimeNs - b) / 1e9 / max(tp1 - tp0, 0.1), diskBps: 0, netBps: 0)
+            s.identity = namer.identity(pid: p.pid, name: p.name)
+            return s
         }
-        let namer = ProcessNamer()
-        let apps = AppUse.total(samples) { namer.identity(pid: $0.pid, name: $0.name).owner }
+        let apps = AppUse.total(samples) { $0.owner }
+        let projects = AppUse.total(samples.filter { $0.identity?.project != nil }) { $0.identity?.project ?? "" }
+            .sorted { ($0.bytes, $1.name) > ($1.bytes, $0.name) }
 
         let load = RateMath.cpuUtilization(prev: c0, now: c1)
         let cores = ProcessInfo.processInfo.activeProcessorCount
@@ -124,7 +177,7 @@ enum Headless {
             memory: mem.severity, utilisation: load, users: apps, heat: heat)
         let space = DiskSpaceSampler().read(), battery = BatterySampler().read()
 
-        return [
+        return ([
             "version": 1,
             "at": Int(Date().timeIntervalSince1970),
             "state": verdict.level.rawValue,
@@ -152,13 +205,12 @@ enum Headless {
             "apps": apps.prefix(8).map {
                 ["name": $0.name, "cpu_cores": number($0.cores, 2), "mem_gb": gb($0.bytes), "processes": $0.processes]
             },
-            "processes": samples.sorted { $0.cpu > $1.cpu }.prefix(12).map { p -> [String: Any] in
-                let id = namer.identity(pid: p.pid, name: p.name)
-                return ["pid": Int(p.pid), "name": id.title, "detail": orNull(id.detail),
-                        "cpu_cores": number(p.cpu, 2), "mem_gb": number(Double(p.memBytes) / 1_073_741_824, 2)]
+            "projects": projects.prefix(8).map {
+                ["name": $0.name, "cpu_cores": number($0.cores, 2), "mem_gb": gb($0.bytes), "processes": $0.processes]
             },
+            "processes": samples.sorted { $0.cpu > $1.cpu }.prefix(12).map(row),
             "history": hours > 0 ? history(hours: hours) : NSNull(),
-        ]
+        ], samples)
     }
 
     private static func history(hours: Double) -> [String: Any] {
@@ -170,6 +222,9 @@ enum Headless {
             "minutes_hot": s.hotMinutes,
             "cpu_avg_pct": all.isEmpty ? NSNull() : number(s.averageCPU * 100, 0),
             "apps": s.users.prefix(8).map {
+                ["name": $0.name, "cpu_minutes": number($0.seconds / 60, 1), "mem_peak_gb": number(Double($0.peakMB) / 1024, 1)]
+            },
+            "projects": s.projects.prefix(8).map {
                 ["name": $0.name, "cpu_minutes": number($0.seconds / 60, 1), "mem_peak_gb": number(Double($0.peakMB) / 1024, 1)]
             },
             "longest_busy": orNull(s.longestBusy.map {

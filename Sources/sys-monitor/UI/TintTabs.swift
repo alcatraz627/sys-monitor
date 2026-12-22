@@ -8,6 +8,8 @@ struct TintTab<ID: Hashable>: Identifiable {
     var tint: Color = .accentColor
     /// How high this tab's own metric is now, 0 to 1, drawn along its foot.
     var level: Double?
+    /// Keeps its colour while it is not the chosen one, to be noticed.
+    var alarm = false
     /// Said on hover, and by VoiceOver.
     var hint: String
 }
@@ -47,7 +49,7 @@ struct TintTabs<ID: Hashable>: View {
                 if let s = tab.symbol {
                     Image(systemName: s)
                         .font(.system(size: (fontSize - 0.5).pt, weight: .semibold))
-                        .foregroundStyle(on || over ? tab.tint : Color.secondary)
+                        .foregroundStyle(on || over || tab.alarm ? tab.tint : Color.secondary)
                 }
                 if !tab.label.isEmpty {
                     Text(tab.label)

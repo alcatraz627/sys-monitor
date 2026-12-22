@@ -2,6 +2,34 @@
 
 Newest first. The version is in `VERSION`. `RELEASING.md` has the release steps.
 
+## 1.4.0 (2026-12-22)
+
+### Added
+- Projects: the list adds up everything that runs in a repository, whatever tool started
+  it, and opens to show what is in it. The day view follows, so a project's day has a cost.
+- Ports: a process that listens on one carries it, `:3000` in the find box finds it, and
+  `--who :3000` names it.
+- Safeguard, on a Mac that runs zrecover: a list of what is closest to a limit, what is
+  slowed, what is about to be stopped and what was, each with why. Give something more
+  room, or pause the safeguard, from there. Settings has its limits, rules and lists.
+- `--why <pid, name or port>` says what happened to a process: stopped and by which limit,
+  crashed, or still running, and the command that gives it room next time.
+- Diagnosis: the copy button now copies what is wrong and what is behind it, as text for a
+  bug report, a colleague or an agent. `--diagnose` prints the same.
+- Pause a process, with everything it started, and resume it. What is paused is said at
+  the top of the panel, and quitting sys-monitor resumes it.
+- A notice when an app or a project passes a memory limit you set, from its row or in
+  Settings > Alerts.
+- The day view says how today differs from the same hours yesterday, when it does.
+
+### Changed
+- Appearance and size use the same controls in Settings > General as at the foot of the
+  sidebar.
+- A second checkout of a repository counts towards that repository.
+
+### Fixed
+- A server kept loaded on purpose by a guard is no longer listed as left behind.
+
 ## 1.3.1 (2026-12-22)
 
 ### Fixed

@@ -68,8 +68,11 @@ enum Leftovers {
     }
 
     /// Programs whose job is to stay after the terminal closes.
-    static func isKeeper(_ firstArgument: String) -> Bool {
-        firstArgument.hasPrefix("PM2 ")
+    static func isKeeper(_ args: [String]) -> Bool {
+        guard let first = args.first else { return false }
+        if first.hasPrefix("PM2 ") { return true }
+        // A guard keeps a model or a server loaded on purpose, and ends it itself.
+        return args.dropFirst().prefix(2).contains { ["guard.py", "mem-guard.py", "supervisord"].contains(($0 as NSString).lastPathComponent) }
     }
 
     /// Whole numbers in the arguments, "--monitor-pid=55927" included. The
@@ -90,7 +93,7 @@ enum Leftovers {
             guard let path = ProcessIntrospection.executablePath(for: p.pid), isDevTool(path),
                   let b = basics(p.pid), now.timeIntervalSince(b.started) >= oldEnough else { return nil }
             let args = ProcessNamer.arguments(of: p.pid)
-            return (p, Facts(pid: p.pid, path: path, title: p.title, isKeeper: isKeeper(args.first ?? ""),
+            return (p, Facts(pid: p.pid, path: path, title: p.title, isKeeper: isKeeper(args),
                              hasTerminal: b.terminal, started: b.started, numbers: numbers(in: args)))
         }
         // Asking launchd starts a program, so only when there is a suspect.

@@ -16,9 +16,12 @@ final class HistoryModel: ObservableObject {
     @Published private(set) var from = Date().addingTimeInterval(-86_400)
     @Published private(set) var to = Date()
     @Published private(set) var loaded = false
+    /// How today differs from the same hours yesterday, when it does.
+    @Published private(set) var change: String?
     @Published var range: Range = .day { didSet { if range != oldValue { load() } } }
 
     /// Set by a render, which must not read this Mac's own history.
+    static var fixtureChange: String?
     static var fixture: (minutes: [HistoryMinute], stops: [ZrecoverLog.Stop])?
 
     private var request = 0
@@ -26,15 +29,17 @@ final class HistoryModel: ObservableObject {
     func load(now: Date = Date()) {
         request += 1
         let mine = request, start = now.addingTimeInterval(-range.rawValue * 3600)
-        if let f = Self.fixture { show(f.minutes, f.stops, start, now); return }
+        if let f = Self.fixture { show(f.minutes, f.stops, start, now, Self.fixtureChange); return }
         Task.detached(priority: .userInitiated) {
             let all = HistoryStore().load(since: start, now: now)
             let stops = ZrecoverLog.stops(since: start)
-            await MainActor.run { if self.request == mine { self.show(all, stops, start, now) } }
+            let change = HistorySummary.sinceYesterday(HistoryStore().load(since: now.addingTimeInterval(-2 * 86_400), now: now), now: now)
+            await MainActor.run { if self.request == mine { self.show(all, stops, start, now, change) } }
         }
     }
 
-    private func show(_ all: [HistoryMinute], _ stops: [ZrecoverLog.Stop], _ start: Date, _ now: Date) {
+    private func show(_ all: [HistoryMinute], _ stops: [ZrecoverLog.Stop], _ start: Date, _ now: Date, _ change: String?) {
+        self.change = change
         minutes = all
         summary = HistorySummary(all)
         self.stops = stops
@@ -150,6 +155,8 @@ struct DayRibbon: View {
 /// The history opened up: the chart to point at, and who used the time.
 struct DayDetail: View {
     @ObservedObject var history: HistoryModel
+    /// Follows the list below: added up by app, or by project.
+    var byProject = false
     @State private var pointer: Double?
     @State private var lit: String?
 
@@ -169,7 +176,8 @@ struct DayDetail: View {
                 }, selection: $history.range, fontSize: 9, tall: 15)
             }
             chart
-            if history.summary.users.isEmpty {
+            if let change = history.change { changed(change) }
+            if rows.isEmpty {
                 Text(history.loaded ? "The first minutes are being recorded" : " ")
                     .font(DesignTokens.numericFont(size: 10)).foregroundStyle(.tertiary)
             } else {
@@ -203,7 +211,7 @@ struct DayDetail: View {
     private var chart: some View {
         GeometryReader { geo in
             DayChart(minutes: history.minutes, from: history.from, to: history.to,
-                     stops: history.stops, highlight: lit)
+                     stops: history.stops, highlight: lit, byProject: byProject)
                 .overlay(alignment: .topLeading) {
                     if let x = pointer {
                         Rectangle().fill(Color.primary.opacity(0.55))
@@ -226,8 +234,19 @@ struct DayDetail: View {
         .accessibilityValue(readout)
     }
 
+    private var rows: [HistorySummary.User] { byProject ? history.summary.projects : history.summary.users }
+
+    private func changed(_ text: String) -> some View {
+        HStack(spacing: 4.pt) {
+            Image(systemName: "arrow.up.arrow.down").font(.system(size: 9.pt)).foregroundStyle(DesignTokens.cpuTint)
+            Text("Since yesterday: \(text)").lineLimit(2).fixedSize(horizontal: false, vertical: true)
+        }
+        .font(DesignTokens.numericFont(size: 10)).foregroundStyle(.secondary)
+        .explain("Today so far against the same hours yesterday")
+    }
+
     private var users: some View {
-        let top = Array(history.summary.users.prefix(5)), most = max(top.first?.seconds ?? 1, 1)
+        let top = Array(rows.prefix(5)), most = max(top.first?.seconds ?? 1, 1)
         return VStack(spacing: 1.pt) {
             ForEach(top) { u in
                 HStack(spacing: DesignTokens.Space.s) {
@@ -290,6 +309,7 @@ struct DayChart: View {
     let to: Date
     var stops: [ZrecoverLog.Stop] = []
     var highlight: String?
+    var byProject = false
 
     var body: some View {
         Canvas { ctx, size in
@@ -330,7 +350,7 @@ struct DayChart: View {
                 ctx.stroke(shape(\.mem, run, close: false), with: .color(DesignTokens.memTint.opacity(0.7 * dim)), lineWidth: 1)
                 if let highlight {
                     ctx.fill(shape({ m in
-                        (m.who.first { $0.n == highlight }?.c ?? 0) / Double(max(m.span, 1)) / cores
+                        ((byProject ? m.p ?? [] : m.who).first { $0.n == highlight }?.c ?? 0) / Double(max(m.span, 1)) / cores
                     }, run, close: true), with: .color(DesignTokens.cpuTint.opacity(0.95)))
                 }
             }

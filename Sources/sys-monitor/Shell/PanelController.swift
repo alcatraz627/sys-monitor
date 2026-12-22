@@ -360,7 +360,7 @@ final class PanelController {
         case .disk:   settings.defaultSort = .disk
         case .net:    settings.defaultSort = .net
         case .power:  settings.defaultSort = .pwr
-        case .byApp:  settings.groupProcesses.toggle()
+        case .byApp:  settings.listView = settings.listView == .processes ? .apps : settings.listView == .apps ? .projects : .processes
         case .day:    settings.toggleSection(.day)
         case .up, .down, .toggle, .copy: panelState.keys.send(key)
         case .open, .settings: return false

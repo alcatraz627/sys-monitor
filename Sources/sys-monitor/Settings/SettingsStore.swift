@@ -9,6 +9,38 @@ import Combine
 // values; @Published lets observers (AppDelegate + the SwiftUI panel)
 // react live without a save/apply step.
 
+/// What the panel's list shows: each process, what they add up to by app or by
+/// project, or what the safeguard is watching.
+public enum ListView: String, CaseIterable, Sendable {
+    case processes, apps, projects, safeguard
+    public var displayName: String {
+        switch self {
+        case .processes: return "Processes"
+        case .apps:      return "Apps"
+        case .projects:  return "Projects"
+        case .safeguard: return "Safeguard"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .processes: return "list.bullet"
+        case .apps:      return "square.grid.2x2"
+        case .projects:  return "folder"
+        case .safeguard: return "shield.lefthalf.filled"
+        }
+    }
+}
+
+/// Tell the owner when everything an app or project runs passes this much
+/// memory. A notice only: nothing is stopped by it.
+public struct AppLimit: Codable, Equatable, Sendable, Identifiable {
+    public var name: String
+    /// True when the name is a project and not an app.
+    public var project: Bool
+    public var gb: Double
+    public var id: String { (project ? "p/" : "a/") + name }
+}
+
 @MainActor
 public final class SettingsStore: ObservableObject {
 
@@ -94,6 +126,8 @@ public final class SettingsStore: ObservableObject {
     private static let kKept       = "keptLeftovers"
     private static let kCompactGlyph = "compactGlyph"
     private static let kGroupProcs = "groupProcesses"
+    private static let kListView   = "listView"
+    private static let kLimits     = "appLimits"
     private static let kAdaptToDisplay = "adaptGlyphToDisplay"
     private static let kNarrowCells = "narrowBarCells"
     private static let kPerCore    = "showPerCoreStrip"
@@ -185,15 +219,16 @@ public final class SettingsStore: ObservableObject {
         didSet { defaults.set(keptLeftovers.sorted(), forKey: Self.kKept) }
     }
 
-    /// Panel display toggles — each gates an existing render path. All
-    /// default on; turning one off declutters the panel.
-    /// Show one row per process tree instead of one per process. Chrome is
-    /// 3804 MB across 42 processes whose largest single row reads 489 MB, so
-    /// a flat list understates whatever is actually using the machine.
-    /// Default off: the flat list is the reviewed behaviour and is still the
-    /// right view when hunting one runaway pid.
-    @Published public var groupProcesses: Bool {
-        didSet { defaults.set(groupProcesses, forKey: Self.kGroupProcs) }
+    /// What the panel's list shows. A flat list understates an app: Chrome is
+    /// 3804 MB across 42 processes whose largest single row reads 489 MB. It
+    /// is still the default, and the right view when hunting one runaway.
+    @Published public var listView: ListView {
+        didSet { defaults.set(listView.rawValue, forKey: Self.kListView) }
+    }
+
+    /// Apps and projects to be told about, by memory.
+    @Published public var appLimits: [AppLimit] {
+        didSet { defaults.set(try? JSONEncoder().encode(appLimits), forKey: Self.kLimits) }
     }
 
     /// Use the narrow profile when the glyph is on a cramped menu bar. On
@@ -337,7 +372,11 @@ public final class SettingsStore: ObservableObject {
         UISize.current = size.factor
         self.keptLeftovers = Set((defaults.object(forKey: Self.kKept) as? [String]) ?? [])
         self.compactGlyph = (defaults.object(forKey: Self.kCompactGlyph) as? Bool) ?? false
-        self.groupProcesses = (defaults.object(forKey: Self.kGroupProcs) as? Bool) ?? false
+        // Before 1.4 this was a switch between processes and apps.
+        self.listView = ListView(rawValue: defaults.string(forKey: Self.kListView) ?? "")
+            ?? (defaults.bool(forKey: Self.kGroupProcs) ? .apps : .processes)
+        self.appLimits = defaults.data(forKey: Self.kLimits)
+            .flatMap { try? JSONDecoder().decode([AppLimit].self, from: $0) } ?? []
         self.adaptGlyphToDisplay = (defaults.object(forKey: Self.kAdaptToDisplay) as? Bool) ?? true
         if let raw = defaults.object(forKey: Self.kNarrowCells) as? [String] {
             let decoded = raw.compactMap(BarCell.init(rawValue:))
@@ -430,7 +469,8 @@ public final class SettingsStore: ObservableObject {
         uiSize = .medium
         keptLeftovers = []
         compactGlyph = false
-        groupProcesses = false
+        listView = .processes
+        appLimits = []
         adaptGlyphToDisplay = true
         narrowBarCells = Self.defaultNarrowBarCells
         showPerCoreStrip = true
