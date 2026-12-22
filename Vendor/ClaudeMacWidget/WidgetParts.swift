@@ -1,3 +1,4 @@
+import AppIntents
 import AppKit
 import SwiftUI
 import WidgetKit
@@ -13,8 +14,11 @@ import WidgetKit
 enum WidgetFiles {
     static let support = AppCost.folder.deletingLastPathComponent().deletingLastPathComponent()
 
-    /// What the app last published with `WidgetHost`, and when.
-    static func state<T: Decodable>(_ app: String, as type: T.Type = T.self) -> (value: T, at: Date)? {
+    /// What the app last published with `WidgetHost`, and when. Name the app's
+    /// bundle id where the state is only true while the app runs: without the
+    /// app there is then no state, and never an old one shown as if it held.
+    static func state<T: Decodable>(_ app: String, as type: T.Type = T.self, while bundle: String? = nil) -> (value: T, at: Date)? {
+        if let bundle, NSRunningApplication.runningApplications(withBundleIdentifier: bundle).isEmpty { return nil }
         let file = support.appendingPathComponent("\(app)/widget/state.json")
         guard let data = try? Data(contentsOf: file), let value = try? JSONDecoder().decode(T.self, from: data),
               let at = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date else { return nil }
@@ -23,6 +27,37 @@ enum WidgetFiles {
 
     /// What the app and its widgets cost, or nil without sys-monitor.
     static func cost(of bundle: String) -> AppCost? { AppCost.Sheet.read(freshFor: 1200)?[bundle] }
+}
+
+/// A button's way to the app: a word with nothing attached, heard by
+/// `WidgetHost.on`. Any program on the Mac can say the same word, so a button
+/// may only do what any program could do anyway without asking macOS.
+enum WidgetWord {
+    static func send(_ word: String, to app: String) async {
+        DistributedNotificationCenter.default().postNotificationName(
+            .init("\(app).widget.\(word)"), object: nil, userInfo: nil, deliverImmediately: true)
+        // Time for the app to act and write before macOS draws the widget again.
+        try? await Task.sleep(nanoseconds: 1_200_000_000)
+    }
+}
+
+/// A small button that runs one of the widget's intents.
+struct WidgetButton<I: AppIntent>: View {
+    let intent: I, symbol: String, says: String
+    var title: String?
+
+    var body: some View {
+        Button(intent: intent) {
+            HStack(spacing: 4) {
+                Image(systemName: symbol).font(.system(size: 10, weight: .semibold))
+                if let title { Text(title).font(.system(size: 10.5, weight: .medium)).lineLimit(1) }
+            }
+            .padding(.horizontal, 7).frame(minWidth: 22, minHeight: 20)
+            .background(Capsule().fill(Color.primary.opacity(0.09)))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(says)
+    }
 }
 
 /// The first line: the state in a word, and the time it was true, so an old

@@ -21,7 +21,7 @@ public final class WidgetHost {
     private let file: URL
     private var last: Data?, headline: String?
     private var drawnAt = Date.distantPast, waiting: DispatchWorkItem?
-    private var heard: [NSObjectProtocol] = []
+    private var heard: [NSObjectProtocol] = [], gone: NSObjectProtocol?
 
     /// `folder` is the app's own folder under Application Support.
     public init(folder: String) {
@@ -32,6 +32,10 @@ public final class WidgetHost {
 
     /// Call once, when the app has started.
     public func start() {
+        // Drawn once more as the app leaves, so a widget can say it is not running.
+        gone = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { _ in
+            WidgetCenter.shared.reloadAllTimelines()
+        }
         let old = Self.outdated()
         guard !old.isEmpty else { return }
         old.forEach { kill($0, SIGTERM) }

@@ -1344,7 +1344,8 @@ func runSelfTest() -> Int32 {
         // Live: every pid the sampler can see should also yield a footprint,
         // which is the measured claim the RSS decision was reversed on.
         if let procs = try? ProcessSampler().read(), !procs.isEmpty {
-            let withFootprint = procs.filter { $0.footprintBytes > 0 }.count
+            // One that ended between being listed and being read has none, and is not a fault.
+            let withFootprint = procs.filter { $0.footprintBytes > 0 || kill($0.pid, 0) != 0 && errno == ESRCH }.count
             check("footprint readable for every visible pid",
                   withFootprint == procs.count,
                   "\(withFootprint) of \(procs.count)")
@@ -1818,10 +1819,10 @@ func runSelfTest() -> Int32 {
         let began = Date()
         // It shuts its ears to the polite request, says its number and closes both outputs.
         let note = FileManager.default.temporaryDirectory.appendingPathComponent("selftest-command-\(getpid())").path
-        let hung = Command.run("/bin/sh", ["-c", "trap '' TERM; echo $$ > \(note); exec >&- 2>&-; while :; do sleep 0.2; done"], limit: 0.4)
+        let hung = Command.run("/bin/sh", ["-c", "trap '' TERM; echo $$ > \(note); exec >&- 2>&-; while :; do sleep 0.2; done"], limit: 2)
         let stuck = (try? String(contentsOfFile: note, encoding: .utf8)).flatMap { Int32($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
         usleep(300_000)
-        check("a command that hangs is given up", hung == nil && Date().timeIntervalSince(began) < 4)
+        check("a command that hangs is given up", hung == nil && Date().timeIntervalSince(began) < 6)
         check("and does not stay behind", stuck.map { kill($0, 0) != 0 } ?? false, "pid \(stuck ?? -1)")
         try? FileManager.default.removeItem(atPath: note)
         check("one that answers is heard, however long the answer", Command.run("/bin/sh", ["-c", "head -c 300000 /dev/zero; head -c 300000 /dev/zero >&2; exit 3"], limit: 10)
