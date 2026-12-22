@@ -95,7 +95,12 @@ main thread (AppKit + SwiftUI)                 background serial queue
 ### `UI/` — SwiftUI
 | File | Role |
 |------|------|
-| `PanelRootView.swift` | The panel: every row, the process list and its actions, the footer |
+| `Panel/PanelRootView.swift` | What the panel holds and in what order. Each part below is an extension of it |
+| `Panel/PanelDay` · `PanelCPU` · `PanelMemory` · `PanelTraffic` · `PanelStorage` · `PanelEnergy` · `PanelLeftBehind` · `PanelFooter` | One section each, with the views only it uses |
+| `Panel/PanelLists.swift` | Which list, the find box, the order, and what fills them |
+| `Panel/ProcessList.swift` · `ProcessDetail.swift` | The rows and the arrow keys · an open row and its actions |
+| `Panel/PanelParts.swift` · `PanelHints.swift` · `HoverHelp.swift` · `Format.swift` | Section names and carets · every fixed hint · the hint line · sizes and rates as text |
+| `Buttons.swift` | The icon button, the one pressed twice, and the one with words |
 | `DaySection.swift` | The top line, the strip of the day, and the chart under it |
 | `SafeguardView.swift` | The panel's Safeguard list |
 | `ProcessRows.swift` | Filter, order and cut the list, once per reading |
@@ -146,21 +151,21 @@ dev-build self-terminator.
 | Memory severity: reclaim evidence, not percent used | `RateMath.memorySeverity` ← `MemorySampler.toSample`; the wording in `PanelRootView.reclaimPhrase` |
 | Expand / collapse per metric section | `SettingsStore.PanelSection` + `expandedSections` → `PanelRootView` (`CoreHeatmap`, `MemoryPoolsView`, `ThroughputCell.topConsumers`) |
 | Per-process watts | `ProcRaw.energyNanojoules` (`ri_energy_nj`) → `SamplingCoordinator.prevProcEnergy` → `ProcSample.watts` |
-| Per-core strip + the expanded heatmap | `PanelRootView.CoreStrip` (collapsed) · `CoreHeatmap` over `MetricsSnapshot.perCoreHistory` |
+| Per-core strip + the expanded heatmap | `CoreStrip` in `PanelCPU` (collapsed) · `CoreHeatmap` over `MetricsSnapshot.perCoreHistory` |
 | Threshold alerts | `AlertEvaluator` (logic) + `AlertNotifier` (I/O) + coordinator hook |
 | Power / battery / storage / load rows | `PowerMonitor` · `BatterySampler` · `DiskSpaceSampler` · `LoadSampler` → `PanelRootView` |
-| Largest folders under Storage | `DiskUsageScanner` → `PanelRootView.storageUsage` |
+| Largest folders under Storage | `DiskUsageScanner` → `storageUsage` in `PanelStorage` |
 | System processes in the list | `RestrictedProcessReader` · `SystemFootprintReader` → `SamplingCoordinator.readProcesses` |
 | Culprit line under CPU and MEM | `PanelRootView.culpritLine` ← `AppUse.total` |
 | The day: strip, chart, who used it | `HistoryKeeper` → `HistoryStore` → `HistoryModel` → `DaySection` |
-| Left behind by closed sessions | `Leftovers.find` ← `LeftoverModel` (open panel, every 30 s) → `PanelRootView.leftoverSection` |
+| Left behind by closed sessions | `Leftovers.find` ← `LeftoverModel` (open panel, every 30 s) → `PanelLeftBehind` |
 | Size | `UISize` ← `SettingsStore.uiSize`; `PanelController.resized` |
 | Panel fed only while open | `PanelController.panelStore` |
 | Desktop and Notification Centre widget | `Widget/`, built by `build.sh --install` and `release.sh` |
 | Per-interface network split | `NetworkSampler` + `SamplingCoordinator.perInterfaceRates` |
-| Watch-a-process (pin) | `SettingsStore.pinnedPids` + `PanelRootView` ranking |
-| Kill / Focus / Copy / Reveal | `PanelRootView` (ExpandedRow) |
-| Copy a diagnosis | `PanelRootView.copyDiagnosis` ← `Diagnosis.make` |
+| Watch-a-process (pin) | `SettingsStore.pinnedPids` + `ProcessRows` ranking |
+| Kill / Focus / Copy / Reveal | `ProcessDetail` (`ExpandedRow`) |
+| Copy a diagnosis | `copyDiagnosis` in `PanelFooter` ← `Diagnosis.make` |
 | Projects | `ProcessNamer` (own folder, else the parent's) → `ProcessIdentity.project` → `ProcGroup.byProject` |
 | Ports | `Ports.all` ← `PortModel` (open panel, every 15 s) |
 | Safeguard | `SafeguardModel`: `ask` runs zrecover, only while its screen is open; `peek` reads the log's end |

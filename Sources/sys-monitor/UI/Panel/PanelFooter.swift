@@ -10,7 +10,7 @@ extension PanelRootView {
             Text(String(format: "load %.2f %.2f %.2f · up %@",
                         l.one, l.five, l.fifteen, Self.uptimeShort(l.uptimeSeconds)))
                 .font(DesignTokens.numericFont(size: 10))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(Color.secondary.opacity(0.85))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .explain(PanelHints.load(cores: ProcessInfo.processInfo.activeProcessorCount))
         }

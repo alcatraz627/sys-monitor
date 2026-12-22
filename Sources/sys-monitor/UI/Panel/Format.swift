@@ -16,15 +16,13 @@ func formatBps(_ bps: Double, unit: ThroughputUnit) -> String {
 func formatDisk(_ bytes: UInt64) -> String {
     let b = Double(bytes)
     if b >= 1e12 { return String(format: "%.2f TB", b / 1e12) }
-    if b >= 1e9  { return String(format: b >= 1e11 ? "%.0f GB" : "%.1f GB", b / 1e9) }
+    if b >= 1e9  { return SizeText.gb(b / 1e9) }
     if b >= 1e6  { return String(format: "%.0f MB", b / 1e6) }
     return String(format: "%.0f KB", b / 1e3)
 }
 
 func formatBytes(_ bytes: Double) -> String {
-    // Three figures at most, so it fits its column.
-    if bytes >= 10 * 1_073_741_824 { return String(format: "%.1f GB", bytes / 1_073_741_824) }
-    if bytes >= 1_073_741_824 { return String(format: "%.2f GB", bytes / 1_073_741_824) }
+    if bytes >= 1_073_741_824 { return SizeText.gb(bytes / 1_073_741_824) }
     if bytes >= 1_048_576     { return String(format: "%.0f MB", bytes / 1_048_576) }
     if bytes >= 1_024         { return String(format: "%.0f KB", bytes / 1_024) }
     return String(format: "%.0f B", bytes)

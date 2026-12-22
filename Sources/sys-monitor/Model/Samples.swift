@@ -163,3 +163,22 @@ public extension BatterySample {
         return percent <= 10 ? .critical : percent <= 20 ? .warn : .normal
     }
 }
+
+/// How a size in gigabytes is written, in the app, the widget and the notices.
+public enum SizeText {
+    /// "6.55 GB", "39.3 GB", "240 GB": three figures, so it fits its column.
+    public static func gb(_ gb: Double) -> String { figures(gb) + " GB" }
+
+    /// "7.4 of 8 GB", for a part of a known whole.
+    public static func of(_ used: Double, _ total: Double) -> String {
+        String(format: "%.1f of ", used) + limit(total)
+    }
+
+    /// A limit someone set: "8 GB", or "2.5 GB" when it is not a whole number.
+    public static func limit(_ gb: Double) -> String { gb == gb.rounded() ? "\(Int(gb)) GB" : String(format: "%.1f GB", gb) }
+
+    private static func figures(_ v: Double) -> String {
+        let a = abs(v)
+        return String(format: a >= 99.95 ? "%.0f" : a >= 9.995 ? "%.1f" : "%.2f", v)
+    }
+}

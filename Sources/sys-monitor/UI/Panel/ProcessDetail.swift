@@ -17,11 +17,6 @@ struct ExpandedRow: View {
     /// Nil when it must not be paused.
     @State private var canPause = false
 
-    /// Which signal the user is one click away from sending; nil when no
-    /// confirm is pending. Two-step inline confirm instead of a modal —
-    /// a modal on a nonactivating panel is awkward, and the morphing
-    /// button keeps the destructive action under the same cursor.
-    @State private var confirmingSignal: Int32?
     /// One-line outcome of the last signal attempt ("asked to quit",
     /// "no permission — command copied", …).
     @State private var killFeedback: String?
@@ -68,9 +63,7 @@ struct ExpandedRow: View {
                 // Pin/unpin: keep this process at the top of the list
                 // regardless of its rank ("watch this one").
                 let pinned = settings.pinnedPids.contains(pid)
-                iconButton(pinned ? "pin.fill" : "pin",
-                           tint: pinned ? .accentColor : .secondary,
-                           help: pinned ? PanelHints.unpinRow : PanelHints.pinRow) {
+                IconAction(pinned ? "pin.fill" : "pin", pinned ? .accentColor : .secondary, pinned ? PanelHints.unpinRow : PanelHints.pinRow) {
                     settings.togglePin(pid)
                 }
                 // Icon-only, semantically tinted — the colour and glyph
@@ -83,8 +76,7 @@ struct ExpandedRow: View {
                 // FB-1 freeze (UniversalControl). Same `.regular` gate the
                 // kill path uses for `terminate()`.
                 if NSRunningApplication(processIdentifier: pid)?.activationPolicy == .regular {
-                    iconButton("arrow.up.forward.app", tint: .accentColor,
-                               help: PanelHints.bringToFront) {
+                    IconAction("arrow.up.forward.app", .accentColor, PanelHints.bringToFront) {
                         NSRunningApplication(processIdentifier: pid)?
                             .activate(options: [.activateAllWindows])
                     }
@@ -94,15 +86,11 @@ struct ExpandedRow: View {
                 // shell command. Fixed frames so arming never shifts a
                 // neighbour under the cursor.
                 if process.canSignal {
-                killIconButton(sig: SIGTERM, armed: "stop.circle", fired: "stop.circle.fill",
-                               tint: .orange, help: PanelHints.terminate,
-                               confirmHelp: PanelHints.terminateArmed)
-                killIconButton(sig: SIGKILL, armed: "bolt.circle", fired: "bolt.circle.fill",
-                               tint: .red, help: PanelHints.forceQuit,
-                               confirmHelp: PanelHints.forceQuitArmed)
+                    ConfirmAction("stop.circle", .orange, PanelHints.terminate, armed: PanelHints.terminateArmed) { performKill(SIGTERM) }
+                    ConfirmAction("bolt.circle", .red, PanelHints.forceQuit, armed: PanelHints.forceQuitArmed) { performKill(SIGKILL) }
                 }
                 if paused.isPaused(process) {
-                    iconButton("play.fill", tint: .green, help: PanelHints.resume) { paused.resume(process) }
+                    IconAction("play.fill", .green, PanelHints.resume) { paused.resume(process) }
                 } else if canPause {
                     ConfirmAction("pause.fill", .orange, PanelHints.pause, armed: PanelHints.pauseArmed) {
                         if !paused.pause(process, in: all) {
@@ -113,11 +101,11 @@ struct ExpandedRow: View {
                 }
                 LimitButton(process: process)
                 if let p = path, process.canSignal {
-                    iconButton("doc.on.doc", tint: .secondary, help: PanelHints.copyPath) {
+                    IconAction("doc.on.doc", .secondary, PanelHints.copyPath) {
                         let pb = NSPasteboard.general
                         pb.clearContents(); pb.setString(p, forType: .string)
                     }
-                    iconButton("magnifyingglass", tint: .secondary, help: PanelHints.reveal) {
+                    IconAction("magnifyingglass", .secondary, PanelHints.reveal) {
                         NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: p)])
                     }
                 }
@@ -193,50 +181,6 @@ struct ExpandedRow: View {
         .explain(text)
     }
 
-    /// Square icon action button: tinted glyph, faint same-tint chip,
-    /// words deferred to the hover status line. No persistent text.
-    private func iconButton(_ icon: String, tint: Color, help: String,
-                            action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: 12.pt, weight: .medium))
-                .foregroundStyle(tint)
-                .frame(width: 22.pt, height: 20.pt)
-                .background(RoundedRectangle(cornerRadius: 4.pt).fill(tint.opacity(0.12)))
-        }
-        .buttonStyle(PressStyle())
-        .accessibilityLabel(help)
-        .explain(help)
-    }
-
-    /// Kill variant with the two-step arm/fire interaction folded into
-    /// the glyph: idle shows the outline icon, armed shows the filled
-    /// icon on a stronger chip. Same fixed frame in both states.
-    private func killIconButton(sig: Int32, armed: String, fired: String,
-                                tint: Color, help: String, confirmHelp: String) -> some View {
-        let confirming = confirmingSignal == sig
-        return Button(action: {
-            if confirming { confirmingSignal = nil; performKill(sig) }
-            else {
-                confirmingSignal = sig; killFeedback = nil
-                Task { @MainActor in
-                    try? await Task.sleep(nanoseconds: 3_000_000_000)
-                    if confirmingSignal == sig { confirmingSignal = nil }
-                }
-            }
-        }) {
-            Image(systemName: confirming ? fired : armed)
-                .font(.system(size: 12.pt, weight: confirming ? .bold : .medium))
-                .foregroundStyle(confirming ? .white : tint)
-                .frame(width: 22.pt, height: 20.pt)
-                .background(RoundedRectangle(cornerRadius: 4.pt)
-                    .fill(confirming ? tint.opacity(0.85) : tint.opacity(0.12)))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(confirming ? confirmHelp : help)
-        .explain(confirming ? confirmHelp : help)
-    }
-
     /// Path rendered as two segments: directory (head-truncated) + basename
     /// (always visible). Lets the user see the binary name at the right
     /// even when the folder context elides.
@@ -254,6 +198,9 @@ struct ExpandedRow: View {
                     .font(font)
                     .foregroundStyle(.tertiary)
                 Text(basename)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .layoutPriority(1)
                     .font(font)
                     .foregroundStyle(.secondary)
             }
@@ -386,10 +333,10 @@ struct LimitButton: View {
             HStack(spacing: 3.pt) {
                 IconAction("bell.fill", .accentColor, PanelHints.tellMeOff) { settings.appLimits.remove(at: at) }
                 step("minus", -1, at)
-                Text(Safeguard.formatGB(settings.appLimits[at].gb)).font(DesignTokens.numericFont(size: 10)).frame(minWidth: 34.pt)
+                Text(SizeText.limit(settings.appLimits[at].gb)).font(DesignTokens.numericFont(size: 10)).frame(minWidth: 34.pt)
                 step("plus", 1, at)
             }
-            .explain("Tell me when \(key.name) passes \(Safeguard.formatGB(settings.appLimits[at].gb))")
+            .explain("Tell me when \(key.name) passes \(SizeText.limit(settings.appLimits[at].gb))")
         } else {
             IconAction("bell", .secondary, PanelHints.tellMe) {
                 // A quarter above what it uses now, so it does not go off at once.

@@ -93,6 +93,8 @@ enum PanelHints {
     static let sortPicker = "Sort the list by this metric"
     static let filterField = "A name, a port like :3000, or a limit like >5:cpu"
     static let clearFilter = "Clear the filter"
+    static let openFind = "Find by name, port or limit (\u{2318}F)"
+    static let closeFind = "Close find"
     static let coverage = "Top rows of the current sort"
     static let cpuColumn = "CPU use as a share of one core"
     static let diskColumn = "Disk read and write per second"
@@ -121,7 +123,7 @@ enum PanelHints {
     static let quit = "Quit sys-monitor"
     static let grip = "Drag to change the panel height"
     static func load(cores: Int) -> String { "Load over 1, 5 and 15 minutes (\(cores) cores), and uptime" }
-    static func storage(used: String, total: String) -> String { "\(used) used of \(total) on the boot volume" }
+    static func storage(used: String, total: String) -> String { "\(used.replacingOccurrences(of: " GB", with: "")) of \(total) used on the startup disk" }
 
     /// Every fixed phrase, for the self-test that holds them to the shape.
     static func all() -> [String] {
@@ -133,7 +135,7 @@ enum PanelHints {
          memGraph(window: 300), memPools, swap, reclaim, pressure, measuring,
          throughputHeader(open: true), throughputHeader(open: false),
          netFigures, diskFigures, activityGraph(window: 300), consumers, interfaces,
-         power, powerWaiting, sortPicker, filterField, clearFilter, coverage,
+         power, powerWaiting, sortPicker, filterField, clearFilter, openFind, closeFind, coverage,
          cpuColumn, diskColumn, netColumn, powerColumn, memColumn, pidColumn,
          restrictedColumn, netPending, groupBadge(99), pinRow, unpinRow, bringToFront,
          terminate, terminateArmed, forceQuit, forceQuitArmed, copyPath, reveal,

@@ -125,6 +125,8 @@ struct ProcessList: View {
                             .transition(Motion.arrive)
                     }
                 }
+                // What is still opening stays inside its card.
+                .clipShape(RoundedRectangle(cornerRadius: 6.pt))
                 // Selected row + its detail panel read as ONE region: a
                 // single rounded card tinted above the list, with a hair
                 // outline. No internal divider — common region alone does
@@ -169,11 +171,13 @@ struct ProcessList: View {
                 }
             }
             .frame(width: 14.pt, height: 14.pt)
+            // A long name leaves room for the project it belongs to.
             ProcessRows.text(p.title, panelState.search)
                 .lineLimit(1)
                 .truncationMode(.tail)
+                .frame(maxWidth: p.title.count >= 18 && p.identity?.detail != nil ? 118.pt : nil, alignment: .leading)
                 .layoutPriority(1)
-            if let detail = p.identity?.detail, p.title.count < 24 {
+            if let detail = p.identity?.detail {
                 RowDetail(text: ProcessRows.text(detail, panelState.search))
             }
             // How many processes this row stands for.

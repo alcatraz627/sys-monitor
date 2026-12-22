@@ -190,7 +190,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .sink { [historyKeeper] on, limits, quiet in
                 historyKeeper.set(records: on, limits: limits, quiet: quiet) { hits in
                     let events = hits.map { h in
-                        AlertEvent(kind: .limit, title: "\(h.limit.name) passed \(Safeguard.formatGB(h.limit.gb))",
+                        AlertEvent(kind: .limit, title: "\(h.limit.name) passed \(SizeText.limit(h.limit.gb))",
                                    body: String(format: "It holds %.1f GB of memory.", h.gb), tag: "." + h.limit.id)
                     }
                     Task { @MainActor in notifier.post(events) }

@@ -256,6 +256,7 @@ MainActor.assumeIsolated {
     if let i = CommandLine.arguments.firstIndex(of: "--probe-glyph") {
         let dir = (i + 1 < CommandLine.arguments.count && !CommandLine.arguments[i + 1].hasPrefix("--"))
             ? CommandLine.arguments[i + 1] : NSTemporaryDirectory()
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         var snap = MetricsSnapshot.initial()
         snap.cpu = .ok(CPUSample(overall: 0.26, perCore: []))
         snap.memory = .ok(MemorySample(usedBytes: 32 << 30, totalBytes: 64 << 30,
@@ -265,12 +266,19 @@ MainActor.assumeIsolated {
         snap.net = .ok(Throughput(inPerSec: 1_572_864, outPerSec: 138_240))
         snap.disk = .ok(Throughput(inPerSec: 361_472, outPerSec: 12_582_912))
 
-        let profiles: [(String, [BarCell], GlyphDensity)] = [
-            ("full-standard", [.cpu, .mem, .net, .disk], .standard),
-            ("full-compact",  [.cpu, .mem, .net, .disk], .compact),
-            ("narrow",        SettingsStore.defaultNarrowBarCells, .compact),
+        var warned = snap
+        warned.memory = .ok(MemorySample(usedBytes: 46 << 30, totalBytes: 64 << 30,
+                                         swapUsedBytes: 0, pressure: .normal,
+                                         severity: .warn, reclaim: nil,
+                                         pools: MemoryPools(appBytes: 0, wiredBytes: 0, compressedBytes: 0, cachedFilesBytes: 0, freeBytes: 0)))
+
+        let profiles: [(String, [BarCell], GlyphDensity, MetricsSnapshot)] = [
+            ("full-standard", [.cpu, .mem, .net, .disk], .standard, snap),
+            ("full-compact",  [.cpu, .mem, .net, .disk], .compact, snap),
+            ("narrow",        SettingsStore.defaultNarrowBarCells, .compact, snap),
+            ("warning",       [.cpu, .mem, .net, .disk], .standard, warned),
         ]
-        for (name, cells, density) in profiles {
+        for (name, cells, density, snap) in profiles {
             let r = GlyphRenderer(cells: cells, activityArrows: true,
                                   throughputUnit: .bytesPerSec,
                                   thresholds: .defaults, density: density)

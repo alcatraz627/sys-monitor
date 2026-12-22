@@ -2,6 +2,22 @@
 
 Newest first. The version is in `VERSION`. `RELEASING.md` has the release steps.
 
+## 1.6.0 (2026-12-22)
+
+### Changed
+
+- The menu bar warns in orange, as the panel does. It was yellow.
+- Sizes are written one way: "6.55 GB", or "7.4 of 8 GB" for a part of a whole.
+- Find opens from the magnifying glass beside the lists, or with ⌘F, so the list has a row more.
+- A long process name leaves room for the project it belongs to.
+- The load line and the count of rows are easier to read.
+
+### Fixed
+
+- The words after a name move with their row when another row opens.
+- An opening row stays inside its card, and a long program name keeps to one line.
+- Icon buttons answer the pointer, and say what they do in Settings too.
+
 ## 1.5.1 (2026-12-22)
 
 ### Changed

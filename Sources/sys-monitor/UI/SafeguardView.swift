@@ -186,13 +186,12 @@ private struct EventLine: View {
 
     var body: some View {
         HStack(spacing: 6.pt) {
-            Image(systemName: "chevron.right").font(.system(size: 8.pt, weight: .medium)).foregroundStyle(.tertiary)
-                .rotationEffect(.degrees(open ? 90 : 0)).frame(width: 9.pt)
+            SectionCaret(expanded: open)
             Image(systemName: symbol).font(.system(size: 10.pt, weight: .medium)).foregroundStyle(tint).frame(width: 13.pt)
             Text(event.name).lineLimit(1).truncationMode(.middle).layoutPriority(1)
             Text(word.lowercased()).foregroundStyle(.secondary).fixedSize()
             Spacer(minLength: 2.pt)
-            Text(event.cores.map { String(format: "%.1f cores", $0) } ?? Safeguard.formatGB((event.gb * 10).rounded() / 10)).foregroundStyle(.secondary).fixedSize()
+            Text(event.cores.map { String(format: "%.1f cores", $0) } ?? SizeText.gb(event.gb)).foregroundStyle(.secondary).fixedSize()
             Text(DayDetail.clock(event.at, days: false)).foregroundStyle(.tertiary).fixedSize().frame(minWidth: 40.pt, alignment: .trailing)
         }
         .font(DesignTokens.numericFont(size: 11))
@@ -267,7 +266,7 @@ struct HeldRow: View {
             Text(held.name).lineLimit(1).truncationMode(.middle).layoutPriority(1)
             if let d = held.detail { RowDetail(text: Text(d)) }
             Spacer(minLength: 2.pt)
-            Text(String(format: "%.1f of %@", held.gb, Safeguard.formatGB(held.limit))).fixedSize()
+            Text(SizeText.of(held.gb, held.limit)).fixedSize()
                 .foregroundStyle(held.near ? tint : .secondary)
             if let give, held.near || over {
                 IconAction("plus", .secondary, "Give it half as much again for 2 hours", give)
@@ -282,67 +281,6 @@ struct HeldRow: View {
         }
         .contentShape(Rectangle())
         .onHover { over = $0 }
-        .explain("Stopped above \(Safeguard.formatGB(held.limit)), now at \(Int((held.share * 100).rounded()))%")
-    }
-}
-
-// MARK: - Small buttons
-
-/// A square button with a symbol, its words in the hint line.
-struct IconAction: View {
-    let symbol: String, tint: Color, hint: String, run: () -> Void
-    init(_ symbol: String, _ tint: Color, _ hint: String, _ run: @escaping () -> Void) {
-        self.symbol = symbol; self.tint = tint; self.hint = hint; self.run = run
-    }
-    var body: some View {
-        Button(action: run) {
-            Image(systemName: symbol).font(.system(size: 10.pt, weight: .semibold)).foregroundStyle(tint)
-                .frame(width: 22.pt, height: 20.pt)
-                .background(RoundedRectangle(cornerRadius: 4.pt).fill(tint.opacity(0.12)))
-        }
-        .buttonStyle(PressStyle()).explain(hint).accessibilityLabel(hint)
-    }
-}
-
-/// The same, pressed twice within three seconds.
-struct ConfirmAction: View {
-    let symbol: String, tint: Color, hint: String, armedHint: String, run: () -> Void
-    @State private var armed = false
-    init(_ symbol: String, _ tint: Color, _ hint: String, armed: String, _ run: @escaping () -> Void) {
-        self.symbol = symbol; self.tint = tint; self.hint = hint; self.armedHint = armed; self.run = run
-    }
-    var body: some View {
-        Button {
-            guard armed else {
-                armed = true
-                Task { @MainActor in
-                    try? await Task.sleep(nanoseconds: 3_000_000_000)
-                    armed = false
-                }
-                return
-            }
-            armed = false
-            run()
-        } label: {
-            Image(systemName: symbol).font(.system(size: 10.pt, weight: .semibold)).foregroundStyle(armed ? .white : tint)
-                .frame(width: 22.pt, height: 20.pt)
-                .background(RoundedRectangle(cornerRadius: 4.pt).fill(tint.opacity(armed ? 0.85 : 0.12)))
-        }
-        .buttonStyle(PressStyle()).explain(armed ? armedHint : hint).accessibilityLabel(armed ? armedHint : hint)
-    }
-}
-
-/// A small button with words, for a choice worth reading.
-struct TextAction: View {
-    let title: String, symbol: String, run: () -> Void
-    @State private var over = false
-    init(_ title: String, _ symbol: String, _ run: @escaping () -> Void) { self.title = title; self.symbol = symbol; self.run = run }
-    var body: some View {
-        Button(action: run) {
-            Label(title, systemImage: symbol).font(.system(size: 10.5.pt, weight: .medium)).lineLimit(1)
-                .padding(.horizontal, 8.pt).frame(height: 20.pt)
-                .background(RoundedRectangle(cornerRadius: 5.pt).fill(Color.accentColor.opacity(over ? 0.28 : 0.16)))
-        }
-        .buttonStyle(PressStyle()).onHover { over = $0 }
+        .explain("Stopped above \(SizeText.limit(held.limit)), now at \(Int((held.share * 100).rounded()))%")
     }
 }

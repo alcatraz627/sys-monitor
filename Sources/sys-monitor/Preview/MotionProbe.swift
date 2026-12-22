@@ -52,12 +52,17 @@ enum MotionProbe {
 
         let history = HistoryModel()
         history.load()
+        let state = PanelState()
         let panel = host(PanelRootView(history: history, onShowSettings: {}).environmentObject(store)
-            .environmentObject(settings).environmentObject(PanelState()), NSSize(width: 360, height: 900))
+            .environmentObject(settings).environmentObject(state), NSSize(width: 360, height: 900))
         check("panel-list-tab", panel) { settings.listView = .apps }
         check("panel-to-safeguard", panel) { settings.listView = .safeguard }
         check("panel-from-safeguard", panel) { settings.listView = .processes }
         check("panel-sort-tab", panel) { settings.defaultSort = .mem }
+        state.keys.send(.down)
+        check("panel-open-row", panel) { state.keys.send(.toggle) }
+        check("panel-close-row", panel) { state.keys.send(.toggle) }
+        check("panel-find", panel) { state.findRequests += 1 }
         check("panel-open-section", panel) { settings.toggleSection(.mem) }
         check("panel-close-section", panel) { settings.toggleSection(.mem) }
         check("panel-core-look", panel) { settings.coreLook = .columns }

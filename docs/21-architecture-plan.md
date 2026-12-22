@@ -8,14 +8,11 @@ By a reviewer that did not write the code. Line numbers are from commit `d679ac2
 
 Done in 1.5.0: B1 to B11, B13 to B15, and step 2. For B8 the widget's word follows the shared
 rule; the red bars of the day still go by the queue alone, in the widget and the panel alike.
-Open: B12 (the owner's choice), B16, and steps 3 to 10.
 
-Code read at HEAD `d679ac2`; every line number is from there. Paths are
-under `Sources/sys-monitor/` unless they start with `/`. The uncommitted "looks" work was read only
-to see what this plan must not collide with.
+Done in 1.6.0: B12 (orange), step 3 (the panel is `UI/Panel/`, a file a section), the icon
+buttons and carets of step 7, and one way to write a size (`SizeText`).
 
-How findings were confirmed: **run** means executed, **read** means traced in the code and not run.
-The installed app's `--self-test` ended in `ALL PASS`. No build was made and no app was opened.
+Open: B16, and steps 4 to 6 and 8 to 10. Paths and line numbers below are from before the split.
 
 ## Verdict
 

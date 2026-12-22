@@ -123,7 +123,7 @@ struct Why {
         func alive() -> [ProcRaw] { (try? ProcessSampler().read()) ?? [] }
         func line(_ p: ProcRaw) -> String {
             let id = namer.identity(pid: p.pid, name: p.name)
-            return [id.title, id.detail, "pid \(p.pid)", String(format: "%.1f GB", Double(p.displayMemoryBytes) / 1_073_741_824)].compactMap { $0 }.joined(separator: ", ")
+            return [id.title, id.detail, "pid \(p.pid)", SizeText.gb(Double(p.displayMemoryBytes) / 1_073_741_824)].compactMap { $0 }.joined(separator: ", ")
         }
         if what.hasPrefix(":"), let port = UInt16(what.dropFirst()) {
             w.running = alive().filter { Ports.listening($0.pid).contains(port) }.map(line)

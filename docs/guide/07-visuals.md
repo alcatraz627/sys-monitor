@@ -58,6 +58,8 @@ is closed. Bars slide on the graphics side, so motion costs the app almost nothi
   name. A choice of a figure is the figure alone.
 - A setting's name has an icon, from `SettingLabel`. A section of the panel has its metric's.
 - A change of page, list or section moves. `--probe-motion` photographs each one on its way.
+- An icon button is `IconAction`, or `ConfirmAction` when it is pressed twice.
+- Gigabytes come from `SizeText`: "6.55 GB", or "7.4 of 8 GB" for a part of a whole.
 - A size is written `12.pt`, so it follows the size setting.
 - An animation comes from `UI/Motion.swift`.
 - A colour for a metric comes from `UI/DesignTokens.swift`.

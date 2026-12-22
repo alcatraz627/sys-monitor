@@ -1708,7 +1708,9 @@ func runSelfTest() -> Int32 {
         }
         func room(_ free: UInt64, of total: UInt64) -> MetricSeverity { DiskSpaceSample(freeBytes: free * 1_000_000_000, totalBytes: total * 1_000_000_000).severity }
         check("storage colours by room left", room(100, of: 994) == .normal && room(40, of: 994) == .warn && room(9, of: 994) == .critical)
-        check("disk sizes count in thousands", formatDisk(100_300_000_000) == "100 GB" && formatDisk(9_700_000_000) == "9.7 GB")
+        check("disk sizes count in thousands", formatDisk(100_300_000_000) == "100 GB" && formatDisk(9_700_000_000) == "9.70 GB")
+        check("a size is written one way, and a part of a whole another", SizeText.gb(6.553) == "6.55 GB" && SizeText.gb(39.34) == "39.3 GB" && SizeText.gb(9.996) == "10.0 GB"
+              && SizeText.gb(240.2) == "240 GB" && SizeText.of(7.42, 8) == "7.4 of 8 GB")
     }
 
     print("Projects and ports")
@@ -1818,7 +1820,7 @@ func runSelfTest() -> Int32 {
         check("two days alike say nothing", HistorySummary.sinceYesterday(day(1, mb: 5_000, free: 80) + day(0, mb: 5_100, free: 82), now: noon) == nil)
         check("a day that was mostly asleep is not compared", HistorySummary.sinceYesterday(day(1, mb: 1_000, free: 200, count: 70) + day(0, mb: 9_000, free: 80), now: noon) == nil)
         let said = HistorySummary.sinceYesterday(day(1, mb: 5_120, free: 100) + day(0, mb: 9_216, free: 80), now: noon)
-        check("the largest differences are named", said == "Chrome +4.0 GB, 20 GB less disk free", said ?? "nil")
+        check("the largest differences are named", said == "Chrome +4.00 GB, 20 GB less disk free", said ?? "nil")
         let old = #"{"t":1,"cpu":0.1,"mem":0.5,"swap":0,"down":0,"up":0,"read":0,"write":0,"queue":0,"span":60,"who":[]}"#
         check("a minute from before 1.4 still reads", (try? JSONDecoder().decode(HistoryMinute.self, from: Data(old.utf8)))?.free == .some(nil))
     }
@@ -1830,7 +1832,7 @@ func runSelfTest() -> Int32 {
             Safeguard.event(from: Data(#"{"ts": "2026-12-21T10:00:00", "action": "\#(action)", "pid": \#(pid), "mem_gb": 8.15, "cmd": "\#(cmd)", "reason": "\#(reason)", "ok": true\#(extra)}"#.utf8))
         }
         let server = line("kill", "/opt/homebrew/bin/node /x/shop/server.js --token hunter2", "footprint 8.1 GB >= 8 GB cap")
-        check("a stop says why and what would have kept it", server.map(Safeguard.why) == "Used 8.2 GB, over its 8 GB limit"
+        check("a stop says why and what would have kept it", server.map(Safeguard.why) == "Used 8.15 GB, over its 8 GB limit"
               && server.flatMap(Safeguard.remedy) == ["allow", "--match", "server\\.js", "--gb", "13", "--for", "2h"], "\(String(describing: server.flatMap(Safeguard.remedy)))")
         check("no argument of the process is kept", !"\(String(describing: server))".contains("hunter2"))
         let busy = line("demote", "claude -p fix the login for bob", "4.2 cores for 90s", extra: #", "cores": 4.2, "burners": [{"pid": 1, "cores": 3.0, "name": "claude --model x -- write about"}, {"pid": 2, "cores": 1.0, "name": "Google Chrome Helper (Rend --type"}]"#)

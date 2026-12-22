@@ -13,7 +13,7 @@ that it must not add to the load it measures.
 | Shared kit | `Vendor/ClaudeMacKit` (copy of `../claude-mac-kit`; edit the kit, run its `scripts/kit-sync.sh`) | App menu, Dock presence, translucent backdrop |
 | Sampling | `Sources/sys-monitor/Sampling/` | Counters, process names, the minute history |
 | Model | `Sources/sys-monitor/Model/` | Snapshots, the verdict, the stores the UI reads |
-| UI | `Sources/sys-monitor/UI/`, `Settings/` | The SwiftUI panel and settings. `UISize.swift` scales both |
+| UI | `Sources/sys-monitor/UI/`, `Settings/` | The SwiftUI panel, a file a section in `UI/Panel/`, and settings. `UISize.swift` scales both |
 | Self-test | `Sources/sys-monitor/SelfTest.swift` | The decision and parsing checks, run by `--self-test` |
 | Widget | `Widget/` | The desktop widget, built into the installed copy and the release only |
 | Guide | `docs/guide/` | What Settings > Docs shows, a tab a file. Change it with the feature |
@@ -55,6 +55,7 @@ A bare `swift build` fails on `@State` with the command line tools' newest SDK.
 | Panel open, `--probe-cpu 22`, 1.4.0 | 9.5% |
 | The same for 1.4.1, 1.5.0 and 1.5.0's dearest look, side by side under a load of 70 | 11.8%, 11.8%, 11.8% |
 | 1.4.1 and 1.5.1 side by side; the rows now fit their words to the space | 11.1%, 11.8% |
+| 1.4.1 and 1.6.0 side by side, two rounds | 12.3%, 12.9% then 11.8%, 11.8% |
 | Memory with the panel closed | 68 MB |
 | Settings open, 1.3.0 | 1.2%, 146 MB |
 | Safeguard list open, on top of the panel | about 1.7%, in zrecover's own process |

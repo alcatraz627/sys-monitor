@@ -163,7 +163,7 @@ struct SafeguardPage: View {
                             Image(systemName: "arrow.up.to.line").font(.system(size: 10.pt)).help("Stopped before others when memory is short")
                         }
                         if let c = r.slowCores { Text("slow above \(Int(c)) cores") }
-                        if let gb = r.stopGB { Text("stop above \(Safeguard.formatGB(gb))") }
+                        if let gb = r.stopGB { Text("stop above \(SizeText.limit(gb))") }
                     }
                     .foregroundStyle(.secondary)
                 }
@@ -227,7 +227,7 @@ struct SafeguardPage: View {
         guard let p = model.policy else { return [] }
         var out = (Self.single + Self.whole).compactMap { l -> String? in
             guard let n = numbers[l.id], l.id == "freeze_warn_s" ? false : n > p.number(l.id) else { return nil }
-            return "\(l.title): \(Safeguard.formatGB(p.number(l.id)).replacingOccurrences(of: " GB", with: "")) to \(Safeguard.formatGB(n).replacingOccurrences(of: " GB", with: "")) \(l.unit)"
+            return "\(l.title): \(SizeText.limit(p.number(l.id)).replacingOccurrences(of: " GB", with: "")) to \(SizeText.limit(n).replacingOccurrences(of: " GB", with: "")) \(l.unit)"
         }
         if let profile { out.append("Profile: \(profile), with its own rules and lists") }
         return out
@@ -284,7 +284,7 @@ struct LimitList: View {
             ForEach(settings.appLimits) { l in
                 LabeledContent {
                     HStack(spacing: 6.pt) {
-                        Text(Safeguard.formatGB(l.gb)).monospacedDigit().foregroundStyle(.secondary)
+                        Text(SizeText.limit(l.gb)).monospacedDigit().foregroundStyle(.secondary)
                         Stepper(l.name, value: Binding(get: { l.gb }, set: { n in
                             if let i = settings.appLimits.firstIndex(where: { $0.id == l.id }) { settings.appLimits[i].gb = n }
                         }), in: 1...512, step: 1).labelsHidden()

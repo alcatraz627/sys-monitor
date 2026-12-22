@@ -16,6 +16,8 @@ symbol: list.bullet
 
 ## Find
 
+Press the magnifying glass, ⌘F or ⌘K.
+
 | Type | To find |
 |---|---|
 | `chrome tab` | Rows where every word appears in a name or a project |

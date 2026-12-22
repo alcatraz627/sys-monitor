@@ -51,7 +51,12 @@ struct HoverHelpModifier: ViewModifier {
     @State private var hovering = false
     let text: String
 
-    func body(content: Content) -> some View {
+    @ViewBuilder func body(content: Content) -> some View {
+        // A window has no hint line, and there a tooltip does appear.
+        if help == nil { content.help(text) } else { hinted(content) }
+    }
+
+    private func hinted(_ content: Content) -> some View {
         content
             .onHover { inside in
                 hovering = inside
@@ -68,8 +73,8 @@ struct HoverHelpModifier: ViewModifier {
 }
 
 extension View {
-    /// Say `text` in the panel's hint line while the pointer is over this view.
-    /// The panel form of a tooltip: never `.help()`, which never appears here.
+    /// Says `text` while the pointer is over this view: in the panel's hint line,
+    /// where a tooltip never appears, and as a tooltip in a window.
     func explain(_ text: String) -> some View {
         modifier(HoverHelpModifier(text: text))
     }
@@ -86,7 +91,7 @@ struct HintLine: View {
             .lineLimit(1)
             .truncationMode(.middle)
             .font(DesignTokens.numericFont(size: 10))
-            .foregroundStyle(help.text == nil ? Color.secondary.opacity(0.6) : Color.secondary)
+            .foregroundStyle(help.text == nil ? Color.secondary.opacity(0.85) : Color.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
             .frame(height: 13.pt)
             .accessibilityHidden(true)

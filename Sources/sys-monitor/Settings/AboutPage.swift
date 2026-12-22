@@ -3,7 +3,8 @@ import SwiftUI
 
 /// Where the app lives and what it is, asked of the running copy.
 enum AppFacts {
-    static var version: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "" }
+    /// A bare build has no bundle to ask.
+    static var version: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0 (dev)" }
     static let repo = URL(string: "https://github.com/alcatraz627/sys-monitor")!
 
     static var places: [(name: String, symbol: String, url: URL)] {
@@ -217,8 +218,7 @@ struct AboutPage: View {
                             }
                             Spacer()
                             Text(r.date).foregroundStyle(.secondary).monospacedDigit()
-                            Image(systemName: "chevron.right").font(.system(size: 10.pt, weight: .semibold))
-                                .foregroundStyle(.tertiary).rotationEffect(.degrees(shown ? 90 : 0))
+                            SectionCaret(expanded: shown)
                         }
                         .contentShape(Rectangle())
                     }
@@ -264,25 +264,17 @@ struct AboutPage: View {
                         .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
                         .help(p.url.path)
                     Spacer(minLength: 4.pt)
-                    icon(copied == p.name ? "checkmark" : "doc.on.doc", "Copy the path") {
+                    IconAction(copied == p.name ? "checkmark" : "doc.on.doc", .secondary, "Copy the path") {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(p.url.path, forType: .string)
                         copied = p.name
                         Task { try? await Task.sleep(nanoseconds: 1_500_000_000); if copied == p.name { copied = nil } }
                     }
-                    icon("magnifyingglass", "Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([p.url]) }
+                    IconAction("magnifyingglass", .secondary, "Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([p.url]) }
                 }
                 .padding(.vertical, 6.pt)
             }
         }
-    }
-
-    private func icon(_ symbol: String, _ help: String, _ run: @escaping () -> Void) -> some View {
-        Button(action: run) {
-            Image(systemName: symbol).font(.system(size: 11.pt)).frame(width: 22.pt, height: 20.pt)
-                .background(RoundedRectangle(cornerRadius: 5.pt).fill(Color.primary.opacity(0.07)))
-        }
-        .buttonStyle(PressStyle()).help(help).accessibilityLabel(help)
     }
 
     private var machine: some View {

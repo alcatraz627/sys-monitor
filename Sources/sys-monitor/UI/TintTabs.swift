@@ -21,9 +21,9 @@ struct TintTab<ID: Hashable>: Identifiable {
 struct TintTabs<ID: Hashable>: View {
     let tabs: [TintTab<ID>]
     @Binding var selection: ID
-    /// Share the width equally, or take only what the labels need.
+    /// Spread over the width there is, or take only what the labels need.
     var fills = false
-    /// The panel says hints in its foot line; a window shows a tooltip.
+    /// A window's text is a size larger than the panel's.
     var inWindow = false
 
     /// The icon over the name, for a page's own row of many tabs.
@@ -64,6 +64,8 @@ struct TintTabs<ID: Hashable>: View {
                 }
             }
             .lineLimit(1)
+            // A name is never cut: what room is over is shared, not the whole.
+            .fixedSize(horizontal: true, vertical: false)
             .padding(.horizontal, stacked ? 2.pt : 7.pt)
             .frame(maxWidth: fills ? .infinity : nil)
             .frame(height: height)
@@ -92,16 +94,8 @@ struct TintTabs<ID: Hashable>: View {
         }
         .buttonStyle(PressStyle())
         .onHover { inside in if inside { hovered = tab.id } else if over { hovered = nil } }
-        .modifier(Hint(text: tab.hint, inWindow: inWindow))
+        .explain(tab.hint)
         .accessibilityLabel(tab.hint)
         .accessibilityAddTraits(on ? .isSelected : [])
-    }
-
-    private struct Hint: ViewModifier {
-        let text: String
-        let inWindow: Bool
-        func body(content: Content) -> some View {
-            if inWindow { content.help(text) } else { content.explain(text) }
-        }
     }
 }

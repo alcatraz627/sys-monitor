@@ -187,10 +187,10 @@ enum Safeguard {
         }
         let cores = e.cores.map { String(format: "%.1f cores", $0) } ?? "the CPU"
         if r.hasPrefix("footprint") {
-            let used = String(format: "%.1f GB", e.gb), limit = number(">= [0-9.]+")
+            let used = SizeText.gb(e.gb), limit = number(">= [0-9.]+")
             return limit.map { "Used \(used), over its \($0) GB \(e.kind == .warned ? "warning" : "limit")" } ?? "Used \(used)"
         }
-        if r.contains("pressure=") { return String(format: "The Mac ran short of memory and it held %.1f GB", e.gb) }
+        if r.contains("pressure=") { return "The Mac ran short of memory and it held \(SizeText.gb(e.gb))" }
         if r.contains("machine frozen") { return "The Mac was overloaded and it used the most, \(cores)" }
         if r.contains("still hot") { return "Kept using \(cores) after it was slowed" }
         if r.contains("in a freeze") { return "Used \(cores) while the Mac was overloaded" }
@@ -361,11 +361,10 @@ enum Safeguard {
         case "slow-only": return "The safeguard may slow this, never stop it"
         default:
             guard let l = r["limits"] as? [String: Any], let gb = (l["kill_proc_gb"] as? NSNumber)?.doubleValue else { return nil }
-            return "The safeguard stops this above \(formatGB(gb))" + (kind == "grant" ? ", for now" : "")
+            return "The safeguard stops this above \(SizeText.limit(gb))" + (kind == "grant" ? ", for now" : "")
         }
     }
 
-    static func formatGB(_ gb: Double) -> String { gb == gb.rounded() ? "\(Int(gb)) GB" : String(format: "%.1f GB", gb) }
 
     /// Rule names are the safeguard's own; these say what each covers.
     static func ruleTitle(_ name: String) -> String {

@@ -77,25 +77,14 @@ struct PanelRootView: View {
     @State var gripHover = false
     @State var storageLit = false
     @FocusState var searching: Bool
+    /// The find box is open with nothing in it yet.
+    @State var finding = false
     @Environment(\.colorScheme) var scheme
 
     /// True once a process reading has been pending for over half a second.
     @State var slowRefresh = false
 
     var body: some View {
-        // The WINDOW is authoritative for size; the content divides by the zoom
-        // and scales back up to fill it. Measuring the content instead left
-        // naturalHeight at 0, so the height frame fell to nil and the panel
-        // reported its unscaled height at every zoom: --probe-zoom-grid showed
-        // width tracking 0.5 to 2.0 exactly while height sat at 499 throughout.
-        //
-        // minWidth/minHeight exist because a bare GeometryReader reports a zero
-        // ideal and NSHostingController then shrinks the window to nothing.
-        // Zoom is OFF. It was built on scaleEffect, which is a layer transform
-        // and does not change the size a view reports, so it could not be both
-        // proportional across steps and able to grow the window on expand. It
-        // also dropped the corner radius, blurred text on Retina, and forced a
-        // late resize. Re-enable only via metric scaling: docs/15-zoom.md.
         panelBody()
         .background(
             // Vibrant material so the dropdown has the standard menu-bar

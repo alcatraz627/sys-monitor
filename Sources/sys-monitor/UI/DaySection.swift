@@ -297,7 +297,7 @@ struct DayDetail: View {
     }
 
     static func megabytes(_ mb: Int) -> String {
-        mb >= 1024 ? String(format: "%.1f GB", Double(mb) / 1024) : "\(mb) MB"
+        mb >= 1024 ? SizeText.gb(Double(mb) / 1024) : "\(mb) MB"
     }
 }
 

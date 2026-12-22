@@ -185,7 +185,7 @@ struct HistorySummary: Equatable {
             // One that did not run yesterday is new, not larger.
             guard let w = was[u.name] else { continue }
             let gb = Double(u.peakMB - w.peakMB) / 1024, cpu = u.seconds - w.seconds
-            if abs(gb) >= 1 { out.append((abs(gb), String(format: "%@ %@%.1f GB", u.name, gb > 0 ? "+" : "\u{2212}", abs(gb)))) }
+            if abs(gb) >= 1 { out.append((abs(gb), "\(u.name) \(gb > 0 ? "+" : "\u{2212}")\(SizeText.gb(abs(gb)))")) }
             else if abs(cpu) >= 1200 { out.append((abs(cpu) / 1200, "\(u.name) \(cpu > 0 ? "+" : "\u{2212}")\(Int(abs(cpu) / 60)) min of CPU")) }
         }
         if let x = today.last(where: { $0.free != nil })?.free, let y = old.last(where: { $0.free != nil })?.free, abs(x - y) >= 5 {

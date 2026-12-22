@@ -162,7 +162,7 @@ struct SysMonitorWidgetView: View {
                    tint: .teal, name: "Memory used")
         }
         if let d = reading.storage {
-            Figure(symbol: "internaldrive", value: "\(d.freeBytes / 1_000_000_000) GB",
+            Figure(symbol: "internaldrive", value: SizeText.gb(Double(d.freeBytes) / 1e9),
                    tint: d.severity == .normal ? .blue : d.severity == .warn ? .orange : .red, name: "Free storage")
         }
         if family == .systemLarge, let b = reading.battery {

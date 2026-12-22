@@ -51,7 +51,6 @@ struct LeftoverRow: View {
     let keep: () -> Void
     let quit: () -> Void
     @State private var over = false
-    @State private var armed = false
 
     var body: some View {
         HStack(spacing: 6.pt) {
@@ -64,20 +63,8 @@ struct LeftoverRow: View {
             } else {
                 Text(Self.age(item.started)).foregroundStyle(.tertiary).fixedSize().layoutPriority(2)
                 Text(formatBytes(Double(item.bytes))).frame(width: 50.pt, alignment: .trailing)
-                action("eye.slash", .secondary, PanelHints.keepLeftover, keep)
-                action(armed ? "xmark.circle.fill" : "xmark.circle", armed ? .red : .orange,
-                       armed ? PanelHints.quitLeftoverArmed : PanelHints.quitLeftover) {
-                    guard armed else {
-                        armed = true
-                        Task { @MainActor in
-                            try? await Task.sleep(nanoseconds: 3_000_000_000)
-                            armed = false
-                        }
-                        return
-                    }
-                    armed = false
-                    quit()
-                }
+                IconAction("eye.slash", .secondary, PanelHints.keepLeftover, quiet: true, keep)
+                ConfirmAction("xmark.circle", .orange, PanelHints.quitLeftover, armed: PanelHints.quitLeftoverArmed, quiet: true, quit)
             }
         }
         .font(DesignTokens.numericFont(size: 11))
@@ -88,16 +75,6 @@ struct LeftoverRow: View {
         .contentShape(Rectangle())
         .onHover { over = $0 }
         .explain("\(item.title): no session, idle, \(item.members.count == 1 ? "1 process" : "\(item.members.count) processes")")
-    }
-
-    private func action(_ symbol: String, _ tint: Color, _ hint: String, _ run: @escaping () -> Void) -> some View {
-        Button(action: run) {
-            Image(systemName: symbol).font(.system(size: 11.pt, weight: .medium)).foregroundStyle(tint)
-                .frame(width: 22.pt, height: 20.pt).contentShape(Rectangle())
-        }
-        .buttonStyle(PressStyle())
-        .explain(hint)
-        .accessibilityLabel(hint)
     }
 
     static func age(_ start: Date, now: Date = Date()) -> String {

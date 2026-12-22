@@ -51,7 +51,7 @@ struct PanelPreview: View {
     private static func value(_ sort: SettingsStore.ProcSort, _ share: Double) -> String {
         switch sort {
         case .cpu:  return "\(Int(share * 160))%"
-        case .mem:  return String(format: "%.1f GB", share * 2.4)
+        case .mem:  return SizeText.gb(share * 2.4)
         case .disk: return String(format: "%.0f MB/s", share * 48)
         case .net:  return String(format: "%.1f MB/s", share * 3.8)
         case .pwr:  return String(format: "%.1f W", share * 6.2)

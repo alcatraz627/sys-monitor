@@ -65,11 +65,7 @@ struct SectionCaret: View {
 struct RowDetail: View {
     let text: Text
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            text
-            text.frame(minWidth: 40.pt, idealWidth: 40.pt, maxWidth: .infinity, alignment: .leading)
-            Color.clear.frame(width: 0, height: 0)
-        }
+        Readable(least: 40.pt) { text }.clipped()
         .font(DesignTokens.numericFont(size: 9))
         .foregroundStyle(.secondary)
         .lineLimit(1)
@@ -100,4 +96,21 @@ struct VisualEffectBackground: NSViewRepresentable {
         return v
     }
     func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
+}
+
+/// Gives its one view the room there is, or none when that is too little to
+/// read. A layout and not a choice between views, so what it holds stays the
+/// same view and moves with its row.
+struct Readable: Layout {
+    let least: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let v = subviews.first else { return .zero }
+        let whole = v.sizeThatFits(.unspecified), room = proposal.width ?? whole.width
+        return CGSize(width: whole.width <= room ? whole.width : room >= least ? room : 0, height: whole.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+    }
 }

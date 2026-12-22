@@ -557,7 +557,7 @@ public struct GlyphRenderer {
         let color: NSColor = {
             switch severity {
             case .normal:   return .systemGreen
-            case .warn:     return .systemYellow
+            case .warn:     return .systemOrange
             case .critical: return .systemRed
             }
         }()

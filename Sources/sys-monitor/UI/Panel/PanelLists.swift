@@ -5,51 +5,23 @@ extension PanelRootView {
     var processSection: some View {
         let list = rowMaker.answer(rowRequest, from: store.snapshot.processes)
         return VStack(alignment: .leading, spacing: DesignTokens.Space.xs) {
-            TintTabs(tabs: viewTabs, selection: Binding(get: { view }, set: { settings.listView = $0 }), fills: true)
-            // One gives way to the other in the same place.
-            ZStack(alignment: .top) {
-            if view == .safeguard {
-                SafeguardView(model: safeguard) { (onShowSafeguard ?? onShowSettings)() }
-                    .transition(Motion.swap)
-            } else {
-            VStack(alignment: .leading, spacing: DesignTokens.Space.xs) {
-            searchField
-            // Each tab carries its own metric's level, so the row is a small
-            // reading of the Mac as well as a way to sort.
-            TintTabs(tabs: availableSorts.map { s in
-                .init(id: s, label: s.segmentLabel, symbol: s.symbol, tint: ProcessList.tint(s),
-                      level: level(of: s), hint: sortHint(s))
-            }, selection: Binding(get: { sortBy }, set: { setSortBy($0) }), fills: true)
-            ProcessList(
-                metric: store.snapshot.processes,
-                list: list,
-                sortBy: sortBy,
-                expandedPids: $expandedPids,
-                triedLookup: $triedLookup,
-                pidPath: $pidPath,
-                pidIcon: $pidIcon,
-                ports: ports
-            )
-            .onHover { hovering in
-                if hovering {
-                    // Never freeze an EMPTY order. The panel opens under
-                    // the cursor, so hover usually begins while processes
-                    // are still measuring — freezing [] would pin the
-                    // list empty for the whole hover. Stay live until
-                    // there's a real order to freeze; the cost is one
-                    // unfrozen reorder under the cursor when data lands.
-                    let pids = list.rows.map(\.pid)
-                    hoverFrozenPids = pids.isEmpty ? nil : pids
-                } else {
-                    hoverFrozenPids = nil
+            HStack(spacing: DesignTokens.Space.xs) {
+                TintTabs(tabs: viewTabs, selection: Binding(get: { view }, set: { settings.listView = $0 }), fills: true)
+                IconAction("magnifyingglass", findShown ? .accentColor : .secondary, findShown ? PanelHints.closeFind : PanelHints.openFind) {
+                    if findShown { panelState.search = ""; finding = false } else { openFind() }
                 }
             }
-            coverageRow(list)
-            }
-            .transition(Motion.swap)
-            }
+            // One gives way to the other in the same place.
+            ZStack(alignment: .top) {
+                if view == .safeguard {
+                    SafeguardView(model: safeguard) { (onShowSafeguard ?? onShowSettings)() }
+                        .transition(Motion.swap)
+                } else {
+                    rowsBelow(list).transition(Motion.swap)
+                }
             }
             .animation(Motion.slow, value: view == .safeguard)
+            .animation(Motion.slow, value: findShown)
         }
         // The marker sits at the foot of the section, over the empty end of the
         // coverage line, so it never covers a row and the filter box in the
@@ -87,8 +59,43 @@ extension PanelRootView {
             // search box and nothing happens until they move away.
             hoverFrozenPids = nil
         }
+        .onChange(of: panelState.findRequests) { _ in openFind() }
         .onChange(of: sortBy) { _ in hoverFrozenPids = nil }
         .onChange(of: view) { _ in hoverFrozenPids = nil }
+    }
+
+    /// The find box when it is open, the order, the rows, and how many there are.
+    private func rowsBelow(_ list: ProcessRows.Answer) -> some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Space.xs) {
+            if findShown { searchField.transition(Motion.arrive) }
+            // Each tab carries its own metric's level, so the row is a small
+            // reading of the Mac as well as a way to sort.
+            TintTabs(tabs: availableSorts.map { s in
+                .init(id: s, label: s.segmentLabel, symbol: s.symbol, tint: ProcessList.tint(s),
+                      level: level(of: s), hint: sortHint(s))
+            }, selection: Binding(get: { sortBy }, set: { setSortBy($0) }), fills: true)
+            ProcessList(metric: store.snapshot.processes, list: list, sortBy: sortBy,
+                        expandedPids: $expandedPids, triedLookup: $triedLookup,
+                        pidPath: $pidPath, pidIcon: $pidIcon, ports: ports)
+                .onHover { over in
+                    // The panel often opens under the pointer, before there is
+                    // an order to hold. Holding an empty one would keep the
+                    // list empty for as long as the pointer stays.
+                    let pids = over ? list.rows.map(\.pid) : []
+                    hoverFrozenPids = pids.isEmpty ? nil : pids
+                }
+            coverageRow(list)
+        }
+    }
+
+    var findShown: Bool { finding || !panelState.search.isEmpty }
+
+    /// Shows the find box and puts the keyboard in it, from any list.
+    func openFind() {
+        if view == .safeguard { settings.listView = .processes }
+        finding = true
+        // It has to be there before it can take the keyboard.
+        DispatchQueue.main.async { searching = true }
     }
 
     var viewTabs: [TintTab<ListView>] {
@@ -117,7 +124,8 @@ extension PanelRootView {
                 .textFieldStyle(.plain)
                 .font(DesignTokens.numericFont(size: 11))
                 .focused($searching)
-                .onChange(of: panelState.findRequests) { _ in searching = true }
+                // Left empty, it goes away again.
+                .onChange(of: searching) { on in if !on, panelState.search.isEmpty { finding = false } }
                 .explain(PanelHints.filterField)
                 .accessibilityLabel("Filter processes")
             if !panelState.search.isEmpty {
@@ -157,7 +165,7 @@ extension PanelRootView {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .font(DesignTokens.numericFont(size: 10))
-            .foregroundStyle(.tertiary)
+            .foregroundStyle(.secondary)
             .padding(.top, 2.pt)
             .overlay(alignment: .top) {
                 Rectangle().fill(Color.secondary.opacity(0.15)).frame(height: 0.5)

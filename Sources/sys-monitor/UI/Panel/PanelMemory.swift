@@ -136,7 +136,7 @@ extension PanelRootView {
             // ramp (keyed on the fraction) a visible numeric anchor.
             let pct = s.totalBytes > 0
                 ? Double(s.usedBytes) / Double(s.totalBytes) * 100 : 0
-            return String(format: "%.0f%% · %.1f / %.0f GB", pct, usedGB, totalGB)
+            return String(format: "%.0f%% · ", pct) + SizeText.of(usedGB, totalGB.rounded())
         case .measuring, .unavailable: return "—"
         }
     }
@@ -144,7 +144,7 @@ extension PanelRootView {
     var swapText: String {
         if case .ok(let s) = store.snapshot.memory {
             let gb = Double(s.swapUsedBytes) / 1_073_741_824
-            return String(format: "%.2f GB", gb)
+            return SizeText.gb(gb)
         }
         return "—"
     }
