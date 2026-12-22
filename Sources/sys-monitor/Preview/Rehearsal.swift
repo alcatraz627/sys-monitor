@@ -27,6 +27,8 @@ enum Rehearsal {
         controller.onShowSettings = { print("  -> Settings opens") }
         controller.onShowKeys = { print("  -> the list of keys opens") }
         controller.show()
+        // `blank` first: open with the first reading still to come, as on a loaded Mac.
+        if steps.hasPrefix("blank") { sampler.shutdown() }
         wait(4)
         // The real choices of page and search are put back afterwards.
         let kept = ["settings.page", "settings.docs", "settings.search", DockPresence.switcherKey].map { ($0, UserDefaults.standard.object(forKey: $0)) }
@@ -45,6 +47,15 @@ enum Rehearsal {
                 wait(1)
             case "room":  (controller.window as? DropPanel)?.room = Double(rest).map { CGFloat($0) }; controller.close(); controller.show(); wait(1.5)
             case "wait":  wait(Double(rest) ?? 1)
+            case "blank": break
+            case "close": controller.close()
+            case "rows": settings.processCount = Int(rest) ?? 10
+            case "textsize": settings.uiSize = UISize(rawValue: rest) ?? .medium; controller.close(); controller.show(); wait(1)
+            case "tight": controller.panelState.tight = true
+            case "cost":
+                let from = cpuSeconds(), s = Double(rest) ?? 5
+                wait(s)
+                print(String(format: "  -> %.2f%% of a core", (cpuSeconds() - from) / s * 100))
             case "type":  for c in rest { press(controller, String(c), []); wait(0.05) }
             // Pressed with no time to redraw in between, as on a busy Mac.
             case "burst":
@@ -87,6 +98,12 @@ enum Rehearsal {
 
     private static var other: NSWindow?
     private static func target(_ c: PanelController) -> NSWindow? { other ?? c.window }
+
+    private static func cpuSeconds() -> Double {
+        var u = rusage()
+        getrusage(RUSAGE_SELF, &u)
+        return Double(u.ru_utime.tv_sec + u.ru_stime.tv_sec) + Double(u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1e6
+    }
 
     private static func wait(_ s: Double) { RunLoop.main.run(until: Date().addingTimeInterval(s)) }
 

@@ -87,7 +87,7 @@ struct ProcessList: View {
                 // the height is held empty and rows are drawn only if the wait
                 // outlasts a second.
                 if lastRanked.isEmpty {
-                    ProcessSkeleton()
+                    if panelState.seen { ProcessSkeleton() } else { Color.clear.frame(minHeight: 200.pt) }
                 } else {
                     listView(lastRanked).padding(.trailing, 10.pt)
                         .opacity(0.55)

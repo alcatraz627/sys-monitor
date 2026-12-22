@@ -16,6 +16,9 @@ final class PanelState: ObservableObject {
     @Published var isPinned = false
     /// The row the keyboard is on, by pid.
     @Published var selected: Int32?
+    /// Someone can see the panel. A loop drawn by SwiftUI runs on in a window that
+    /// is closed or covered, so anything that loops is drawn only while this is true.
+    @Published var seen = false
     /// The sections alone are taller than this screen, so they scroll.
     @Published var tight = false
     /// The search text, held here so Escape can clear it before it closes.
@@ -75,7 +78,7 @@ final class PanelController {
     /// panel lay itself out and redraw on every tick, which measured about
     /// 13% of a core in bursts for a window nobody could see.
     private let panelStore = MetricsStore()
-    private var panelFeed: AnyCancellable?
+    private var panelFeed: AnyCancellable? { didSet { panelState.seen = panelFeed != nil } }
     private var sectionFeed: AnyCancellable?
     private let history = HistoryModel()
     /// Reads the newest minute into the day view. Runs only while open.

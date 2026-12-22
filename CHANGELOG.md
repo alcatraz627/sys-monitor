@@ -2,6 +2,14 @@
 
 Newest first. The version is in `VERSION`. `RELEASING.md` has the release steps.
 
+## 1.7.3 (2026-12-23)
+
+### Fixed
+- Closed, the app could use 7 to 14% of a core instead of 0.3%. It happened when the panel was
+  closed before its first reading arrived: the waiting rows went on pulsing out of sight.
+- With many rows and sections open on one screen, an empty stretch sat between the sections
+  and the list. The list has that room now, and the sections scroll only when they must.
+
 ## 1.7.2 (2026-12-23)
 
 ### Fixed

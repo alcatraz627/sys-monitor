@@ -15,6 +15,8 @@ struct PanelRootView: View {
     /// only the order freezes: each row's CPU/MEM values keep updating
     /// from the live snapshot, so a spike that starts mid-hover is still
     /// visible. When the hover ends, we drop back to the live ranking.
+    /// How tall the sections are when nothing holds them back.
+    @State private var sectionsHeight: CGFloat = .infinity
     @State var hoverFrozenPids: [Int32]?
 
     /// Pids of process rows the user has clicked to expand for detail
@@ -106,10 +108,16 @@ struct PanelRootView: View {
         VStack(alignment: .leading, spacing: 0) {
             if panelState.tight {
                 // Not every section fits this screen, so they scroll and the
-                // list keeps its place under them.
-                ScrollView { VStack(alignment: .leading, spacing: 0) { sections } }
+                // list keeps its place under them. What they leave goes to the list.
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) { sections }
+                        .background(GeometryReader { g in Color.clear.preference(key: SectionsHeight.self, value: g.size.height) })
+                }
+                .onPreferenceChange(SectionsHeight.self) { sectionsHeight = $0 }
+                .frame(maxHeight: sectionsHeight)
+                .layoutPriority(1)
                 divider
-                processSection.frame(height: 270.pt)
+                processSection.frame(minHeight: 270.pt)
             } else {
                 sections
                 divider
@@ -218,4 +226,9 @@ struct PanelRootView: View {
             .frame(height: 0.5)
             .padding(.vertical, DesignTokens.Space.xs)
     }
+}
+
+private struct SectionsHeight: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
