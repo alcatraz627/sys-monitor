@@ -16,7 +16,7 @@ one should read lower. That has not been measured.
 | Memory, panel closed again | 276 MB after 3 days | **68 MB** after 10 minutes |
 | History on disk | none | about 0.5 MB a day, 14 days kept |
 | Desktop widget between redraws | none | **0%**, no wakeups, 9.6 MB |
-| Desktop widget, one redraw | none | under 0.1 s of CPU, at most 96 a day |
+| Desktop widget, one redraw | none | 0.08 s of CPU with 9 hours of history, about 0.12 s expected with two full days; at most 96 a day |
 
 The 1.2.0 memory figure is young. After 7 hours it read 87 MB, so read it again
 after a few days before trusting it.
