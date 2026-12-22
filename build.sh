@@ -33,6 +33,9 @@ if [[ -x ../claude-mac-kit/scripts/kit-sync.sh ]]; then
         echo "[build] WARN: Vendor/ClaudeMacKit differs from ../claude-mac-kit; run ../claude-mac-kit/scripts/kit-sync.sh"
 fi
 
+# The newest SDK cannot build SwiftUI with the command line tools alone.
+source tools/sdk.sh
+
 APP_NAME="sys-monitor"
 APP_DIR="${APP_NAME}.app"
 EXEC_NAME="${APP_NAME}"
