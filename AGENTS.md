@@ -97,6 +97,8 @@ the self-test fails on one that does not.
 - No sandbox, no root, no entitlements in the app. The widget is sandboxed, as macOS
   requires, and may read only the app's own folder. Its button asks for a fresh reading and
   its links open a place; neither ever acts, because anything on the Mac can send the same.
+- The panel hangs on the screen the pointer is on, and never outgrows it: `DropPanel.ceiling`, then
+  `PanelState.tight`. `--rehearse <dir> "room 640; shot tight"` shows it on a short screen.
 - Every measurement in `UI/` and `Settings/` is written `12.pt`, so the size setting reaches
   it. The self-test fails on a bare one.
 - A process is called left behind only when every sign in `Sampling/Leftovers.swift` agrees.

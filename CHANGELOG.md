@@ -2,6 +2,20 @@
 
 Newest first. The version is in `VERSION`. `RELEASING.md` has the release steps.
 
+## 1.7.1 (2026-12-23)
+
+### Fixed
+- The Left behind widget said "Nothing left behind" whatever was running. It now lists what
+  the panel lists.
+- A click on a widget opens the panel on the screen the widget is on. With two screens it
+  opened on whichever was in use.
+- With several sections open the panel could be taller than a laptop's screen, cut at both
+  ends. The sections scroll there now, and the list, the hints and the buttons stay in place.
+- "What your apps cost" is only your own apps. Claude Code and other companies' apps that sit
+  in your home folder were counted too.
+- The first second after opening could show thousands of watts.
+- Settings opens with no ring round its first control.
+
 ## 1.7.0 (2026-12-23)
 
 ### Added

@@ -154,7 +154,11 @@ final class PowerMonitor: @unchecked Sendable {
             else if name == "GPU Energy" { gpu += watts }
             else if name == "ANE Energy" || name == "ANE" { ane += watts }
         }
-        return PowerSample(cpuWatts: cpu > 0 ? cpu : nil, gpuWatts: gpu, aneWatts: ane)
+        // A counter can jump between two samples (47 kW was seen just after
+        // opening). No Mac draws this much, so the reading is dropped.
+        let most = 500.0
+        guard gpu < most, ane < most else { return nil }
+        return PowerSample(cpuWatts: cpu > 0 && cpu < most ? cpu : nil, gpuWatts: gpu, aneWatts: ane)
     }
 
     /// Joules-per-unit divisor for the channel's energy unit label.

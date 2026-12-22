@@ -98,9 +98,9 @@ final class HistoryKeeper: @unchecked Sendable {
             if now.reading.at - leftLookedAt >= Self.leftEvery {
                 leftLookedAt = now.reading.at
                 let span = now.reading.at - before.at
-                let all = now.procs.map { raw -> ProcSample in
-                    var s = ProcSample(raw: raw, cpu: Self.spent(raw, since: before.used) / span, diskBps: 0, netBps: 0)
-                    s.identity = namer.identity(pid: raw.pid, name: raw.name)
+                let all = Self.family(now.procs) { Self.spent($0, since: before.used) / span }.map { p -> ProcSample in
+                    var s = p
+                    s.identity = namer.identity(pid: p.pid, name: p.name)
                     return s
                 }
                 state.left = Leftovers.find(in: all).map {
@@ -109,6 +109,13 @@ final class HistoryKeeper: @unchecked Sendable {
             }
         } else { state.left = nil }
         onWidgets?(state)
+    }
+
+    /// The minute's reading leaves out who started each process, which is the
+    /// first thing `Leftovers` asks. Added here, only when that is wanted.
+    static func family(_ procs: [ProcRaw], cpu: (ProcRaw) -> Double) -> [ProcSample] {
+        procs.map { ProcSample(pid: $0.pid, ppid: ProcessIntrospection.parent(of: $0.pid) ?? 0, name: $0.name, cpu: cpu($0),
+                               memBytes: $0.displayMemoryBytes, diskBps: 0, netBps: 0) }
     }
 
     private static func pressure() -> Int {

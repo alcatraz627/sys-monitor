@@ -1534,6 +1534,16 @@ func runSelfTest() -> Int32 {
               AppCost.Sheet.read(from: dir, now: at)?["a"]?.hours.count == 1 && book.apps["a"].map { $0.mem == 0 && abs($0.day - 0.1) < 1e-6 } == true)
         add([], 25 * 60)
         check("a day later it is gone", book.apps.isEmpty)
+        check("an app from a company is not one of the owner's", CostBook.isPublished("/Applications/Google Chrome.app") || !FileManager.default.fileExists(atPath: "/Applications/Google Chrome.app"))
+        check("the widget's reading knows who started a process",
+              HistoryKeeper.family((try? ProcessSampler().readUsage()) ?? []) { _ in 0 }.first { $0.pid == getpid() }?.ppid == getppid())
+
+        let small = NSRect(x: 0, y: 0, width: 1500, height: 980), wide = NSRect(x: 1500, y: 0, width: 3440, height: 1440), icon = NSRect(x: 1000, y: 950, width: 40, height: 24)
+        func hung(_ on: NSRect) -> NSPoint {
+            PanelController.place(NSSize(width: 400, height: 700), icon: icon, home: small, on: on, visible: NSRect(x: on.minX, y: on.minY, width: on.width, height: on.height - 30))
+        }
+        check("the panel hangs under its icon, on another screen as far from the edge",
+              hung(small) == NSPoint(x: 820, y: 244) && hung(wide) == NSPoint(x: 4260, y: 704), "\(hung(small)) \(hung(wide))")
 
         let places: [WidgetPlace] = [.day, .memory, .storage, .left, .apps, .find("Google Chrome"), .find("a/b?c#d")]
         check("a widget's link comes back as the place it named", places.allSatisfy { WidgetPlace($0.url) == $0 }, "\(places.map { WidgetPlace($0.url) })")

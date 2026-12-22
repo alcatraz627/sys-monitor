@@ -180,7 +180,7 @@ struct MemoryView: View {
                         }
                         Spacer(minLength: 0)
                     }
-                } else { Nothing(symbol: "memorychip", text: "Open sys-monitor to see who holds it") }
+                } else { Nothing(symbol: "memorychip", text: "Not read yet") }
             }
         }
         .widgetURL(WidgetPlace.memory.url)
@@ -300,7 +300,7 @@ struct AppsView: View {
             if family != .systemSmall {
                 bars(a).frame(width: 84, height: family == .systemLarge ? 24 : 15)
                 Text(a.mem > 0 ? "\(a.mem) MB" : "Closed").font(.system(size: 10)).foregroundStyle(.secondary).monospacedDigit()
-                    .frame(width: 46, alignment: .trailing)
+                    .lineLimit(1).minimumScaleFactor(0.8).frame(width: 50, alignment: .trailing)
             }
         }
     }

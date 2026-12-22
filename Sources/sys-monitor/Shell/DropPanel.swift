@@ -91,6 +91,16 @@ final class DropPanel: NSPanel {
         contentView?.needsLayout = true
     }
 
+    /// The screen it hangs on, set before it is moved there: until then
+    /// `screen` still names the one it was last on.
+    var hangsOn: NSScreen?
+    /// The tallest it may be, a little clear of the menu bar and the edge.
+    var ceiling: CGFloat { room ?? (hangsOn ?? screen).map { $0.visibleFrame.height - 12 } ?? maxSize.height }
+    /// A screen this tall, for `Rehearsal`.
+    var room: CGFloat?
+    /// The content does not fit the screen at any size of window.
+    var onTooTall: (() -> Void)?
+
     func fitToContentHeight() {
         guard fitsContentHeight, !inLiveResize, !isFittingContent,
               let content = contentViewController?.view else { return }
@@ -99,8 +109,9 @@ final class DropPanel: NSPanel {
         // 900 on a tall display and the constant was describing nothing. What
         // it must never do is grow past what the display can show, which only
         // moves the clip from the window to the screen edge.
-        let ceiling = screen?.visibleFrame.height ?? maxSize.height
-        let need = min(content.fittingSize.height, ceiling)
+        let natural = content.fittingSize.height
+        if natural > ceiling + 0.5 { onTooTall?() }
+        let need = min(natural, ceiling)
         guard need > frame.height + 0.5 else { return }
         isFittingContent = true
         defer { isFittingContent = false }

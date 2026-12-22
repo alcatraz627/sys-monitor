@@ -43,6 +43,7 @@ enum Rehearsal {
                 w.hideBehindDesktop()
                 other = w
                 wait(1)
+            case "room":  (controller.window as? DropPanel)?.room = Double(rest).map { CGFloat($0) }; controller.close(); controller.show(); wait(1.5)
             case "wait":  wait(Double(rest) ?? 1)
             case "type":  for c in rest { press(controller, String(c), []); wait(0.05) }
             // Pressed with no time to redraw in between, as on a busy Mac.

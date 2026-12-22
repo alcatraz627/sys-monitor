@@ -16,6 +16,8 @@ final class PanelState: ObservableObject {
     @Published var isPinned = false
     /// The row the keyboard is on, by pid.
     @Published var selected: Int32?
+    /// The sections alone are taller than this screen, so they scroll.
+    @Published var tight = false
     /// The search text, held here so Escape can clear it before it closes.
     @Published var search = ""
     /// The find box is open with nothing in it yet.
@@ -165,9 +167,17 @@ final class PanelController {
         // value fires at once with the current reading, so the first frame is
         // already up to date.
         feed(panel)
-        sectionFeed = settings.$expandedSections.sink { [weak panel] _ in
+        panelState.tight = false
+        panel.onTooTall = { [weak panelState] in
+            // Not during the layout pass that found it out.
+            DispatchQueue.main.async { if panelState?.tight == false { panelState?.tight = true } }
+        }
+        sectionFeed = settings.$expandedSections.dropFirst().sink { [weak self, weak panel] _ in
             // Published before the change lands, so wait for it.
-            DispatchQueue.main.async { panel?.contentMayHaveChanged(settling: true) }
+            DispatchQueue.main.async {
+                self?.panelState.tight = false
+                panel?.contentMayHaveChanged(settling: true)
+            }
         }
         history.load()
         let timer = Timer(timeInterval: 60, repeats: true) { [weak self] _ in
@@ -178,7 +188,8 @@ final class PanelController {
         historyTimer = timer
         // The height the owner chose. A section opened last time may have grown
         // the window past it.
-        panel.setContentSize(NSSize(width: PanelRootView.width, height: settings.panelHeight.pt))
+        panel.hangsOn = screenToUse()
+        panel.setContentSize(NSSize(width: PanelRootView.width, height: min(settings.panelHeight.pt, panel.ceiling)))
         anchor(panel: panel)
         // Fades in where it hangs. The window itself never moves, so nothing
         // is laid out for the sake of the effect.
@@ -322,7 +333,7 @@ final class PanelController {
         guard let panel else { return }
         limit(panel)
         panel.keepsTopEdge = false
-        panel.setContentSize(NSSize(width: PanelRootView.width, height: settings.panelHeight.pt))
+        panel.setContentSize(NSSize(width: PanelRootView.width, height: min(settings.panelHeight.pt, panel.ceiling)))
         if isVisible { anchor(panel: panel) }
         panel.contentMayHaveChanged(settling: true)
     }
@@ -341,8 +352,9 @@ final class PanelController {
         // The floor is whichever is taller, the window minimum or the content.
         // Dragging below the content clips it exactly the way opening short did.
         let contentFloor = panel.contentViewController?.view.fittingSize.height ?? 0
-        let floor = max(panel.minSize.height, min(contentFloor, panel.maxSize.height))
-        let target = min(max(start + translationY, floor), panel.maxSize.height)
+        let most = min(panel.maxSize.height, panel.ceiling)
+        let floor = max(panel.minSize.height, min(contentFloor, most))
+        let target = min(max(start + translationY, floor), most)
         var r = panel.frame
         r.origin.y = r.maxY - target      // top edge stays under the menu bar
         r.size.height = target
@@ -359,25 +371,32 @@ final class PanelController {
 
     // MARK: - Positioning
 
+    /// Every screen shows the icon, but macOS says where only the one in use
+    /// has it. A click on a widget comes from another, so the pointer decides.
+    private func screenToUse() -> NSScreen? {
+        let at = NSEvent.mouseLocation
+        return (rehearsing ? nil : NSScreen.screens.first { NSMouseInRect(at, $0.frame, false) }) ?? statusItem?.button?.window?.screen
+    }
+
     private func anchor(panel: NSPanel) {
-        guard let button = statusItem?.button, let buttonWindow = button.window else { return }
-        let buttonFrameInScreen = buttonWindow.convertToScreen(button.frame)
-        let panelSize = panel.frame.size
-        // Center under the button, with a small gap from the menu bar —
-        // then clamp into the visible frame: status items live near the
-        // right screen edge, where naive centering pushes half the panel
-        // off-screen.
-        var x = buttonFrameInScreen.midX - panelSize.width / 2
-        let y = buttonFrameInScreen.minY - panelSize.height - 6
-        if let screen = buttonWindow.screen {
-            let vis = screen.visibleFrame.insetBy(dx: 8, dy: 0)
-            x = min(max(x, vis.minX), vis.maxX - panelSize.width)
-        }
-        panel.setFrameOrigin(NSPoint(x: x, y: y))
+        guard let button = statusItem?.button, let buttonWindow = button.window, let home = buttonWindow.screen else { return }
+        let icon = buttonWindow.convertToScreen(button.frame)
+        let on = (panel as? DropPanel)?.hangsOn ?? home
+        panel.setFrameOrigin(Self.place(panel.frame.size, icon: icon, home: home.frame, on: on.frame, visible: on.visibleFrame))
         // Positioned. From here a content-driven resize grows downward from
         // this top edge instead of climbing into the menu bar and being shoved
         // back onto the screen.
         (panel as? DropPanel)?.keepsTopEdge = true
+    }
+
+    /// Centred under the icon, a small gap below the menu bar, and kept on the
+    /// screen: icons sit near its right edge, where a centred panel would hang
+    /// over. Another screen has the icon as far from its own right edge.
+    static func place(_ size: NSSize, icon: NSRect, home: NSRect, on: NSRect, visible: NSRect) -> NSPoint {
+        let middle = on == home ? icon.midX : on.maxX - (home.maxX - icon.midX)
+        let top = on == home ? icon.minY : visible.maxY
+        let x = min(max(middle - size.width / 2, visible.minX + 8), visible.maxX - 8 - size.width)
+        return NSPoint(x: x, y: top - size.height - 6)
     }
 
     // MARK: - Keys

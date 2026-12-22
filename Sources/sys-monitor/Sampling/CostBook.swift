@@ -1,5 +1,6 @@
 import ClaudeMacKit
 import Foundation
+import Security
 
 /// What each of the owner's own apps costs this Mac, kept for a day and left
 /// in one small file that the apps read their own line from.
@@ -14,6 +15,7 @@ struct CostBook {
     private(set) var apps: [String: AppCost]
     private let folder: URL
     private var named: [String: (id: String, name: String)] = [:]
+    private var others: Set<String> = []
 
     init(folder: URL = AppCost.folder, now: Date = Date()) {
         self.folder = folder
@@ -22,8 +24,8 @@ struct CostBook {
         apps = Dictionary(old.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
     }
 
-    /// The outermost app bundle a program belongs to, when it is one of the
-    /// owner's own: under their home folder, and not a build or a download.
+    /// The outermost app bundle a program belongs to, when it may be one of the
+    /// owner's own: under their home folder, and not a build.
     static func bundle(of path: String, home: String = NSHomeDirectory()) -> String? {
         guard path.hasPrefix(home + "/"), let end = path.range(of: ".app/") else { return nil }
         let app = String(path[..<end.lowerBound]) + ".app"
@@ -40,9 +42,13 @@ struct CostBook {
         let hour = Int(now.timeIntervalSince1970) / 3600
         var sum: [String: (name: String, cpu: Double, widget: Double, bytes: UInt64)] = [:]
         for u in uses {
-            guard let app = Self.bundle(of: u.path, home: home) else { continue }
+            guard let app = Self.bundle(of: u.path, home: home), !others.contains(app) else { continue }
             if named[app] == nil { named[app] = name(app) }
-            guard let who = named[app] else { continue }
+            guard let who = named[app] else {
+                others.insert(app)
+                if let id = Bundle(path: app)?.bundleIdentifier { apps[id] = nil }
+                continue
+            }
             var s = sum[who.id] ?? (who.name, 0, 0, 0)
             s.cpu += u.seconds
             if u.path.contains("/Contents/PlugIns/") { s.widget += u.seconds }
@@ -75,9 +81,18 @@ struct CostBook {
     }
 
     static func read(_ app: String) -> (id: String, name: String)? {
-        guard let b = Bundle(path: app), let id = b.bundleIdentifier else { return nil }
+        guard let b = Bundle(path: app), let id = b.bundleIdentifier, !isPublished(app) else { return nil }
         return (id, b.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
                     ?? ((app as NSString).lastPathComponent as NSString).deletingPathExtension)
+    }
+
+    /// Signed by a registered developer, as anything downloaded is. An app
+    /// built on this Mac is signed by nobody, or by its owner.
+    static func isPublished(_ app: String) -> Bool {
+        var code: SecStaticCode?, info: CFDictionary?
+        guard SecStaticCodeCreateWithPath(URL(fileURLWithPath: app) as CFURL, [], &code) == errSecSuccess, let code,
+              SecCodeCopySigningInformation(code, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess else { return false }
+        return (info as? [String: Any])?[kSecCodeInfoTeamIdentifier as String] != nil
     }
 
     private static func round3(_ v: Double) -> Double { (v * 1000).rounded() / 1000 }

@@ -104,26 +104,17 @@ struct PanelRootView: View {
     @ViewBuilder
     func panelBody() -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            daySection
-            pausedStrip
-            divider
-            cpuSection
-            divider
-            memorySection
-            divider
-            netDiskRow
-            netInterfaceBreakdown
-            if store.snapshot.diskSpace != nil {
+            if panelState.tight {
+                // Not every section fits this screen, so they scroll and the
+                // list keeps its place under them.
+                ScrollView { VStack(alignment: .leading, spacing: 0) { sections } }
                 divider
-                storageRow
-            }
-            if store.snapshot.battery != nil || store.snapshot.powerAvailable {
+                processSection.frame(height: 270.pt)
+            } else {
+                sections
                 divider
-                energyRow
+                processSection
             }
-            leftoverSection
-            divider
-            processSection
             divider
             // The hint line is the panel's tooltip surface and always shows.
             // "Coverage row" once hid it by sharing its switch, which turned
@@ -149,6 +140,28 @@ struct PanelRootView: View {
         .animation(Motion.slow, value: settings.expandedSections)
         // Every measurement changes with the size, so the views are made again.
         .id(settings.uiSize)
+    }
+
+    @ViewBuilder
+    private var sections: some View {
+        daySection
+        pausedStrip
+        divider
+        cpuSection
+        divider
+        memorySection
+        divider
+        netDiskRow
+        netInterfaceBreakdown
+        if store.snapshot.diskSpace != nil {
+            divider
+            storageRow
+        }
+        if store.snapshot.battery != nil || store.snapshot.powerAvailable {
+            divider
+            energyRow
+        }
+        leftoverSection
     }
 
     /// The slower questions, each asked at its own pace.

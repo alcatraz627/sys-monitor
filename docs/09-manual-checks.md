@@ -165,6 +165,7 @@ pending" — the headless-screenshot limitation. This consolidates them.*
 height and the pin. Done with a real pointer on 1.6.2, 2026-12-22: the icon opens and closes the
 panel, a first click opens a row, hover on the graphs, a click outside, ⌥⌘M. Not yet:
 
+- Two displays: click a widget on the one not in use. The panel opens there, whole.
 - Two displays: open the panel from one icon, click the icon on the other. It closes and stays closed.
 - Right click on the icon with the panel open: the panel goes, the menu comes.
 - Scroll the list.
