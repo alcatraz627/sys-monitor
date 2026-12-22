@@ -107,7 +107,7 @@ struct VerdictRow: View {
                 .onChange(of: level) { _ in
                     guard !Motion.reduced else { return }
                     out = false
-                    withAnimation(.timingCurve(0.2, 0, 0, 1, duration: 0.7)) { out = true }
+                    withAnimation(Motion.ripple) { out = true }
                 }
         }
     }
@@ -122,7 +122,7 @@ struct DayRibbon: View {
     var body: some View {
         Canvas { ctx, size in
             let gap = 1.0, w = (size.width - gap * Double(Self.slots - 1)) / Double(Self.slots)
-            for (i, s) in Self.fold(history.minutes, from: history.from, to: history.to, slots: Self.slots).enumerated() {
+            for (i, s) in HistorySummary.fold(history.minutes, from: history.from, to: history.to, slots: Self.slots).enumerated() {
                 let h = s.map { max(2, size.height * (0.2 + 0.8 * $0.cpu)) } ?? 1.5
                 let rect = CGRect(x: Double(i) * (w + gap), y: size.height - h, width: w, height: h)
                 let color = s.map { $0.queue >= 1.5 ? Color.red.opacity(0.85) : DesignTokens.cpuTint.opacity(0.35 + 0.6 * $0.cpu) }
@@ -131,18 +131,6 @@ struct DayRibbon: View {
             }
         }
         .accessibilityHidden(true)
-    }
-
-    /// The busiest minute of each slot, or nil where nothing was recorded.
-    static func fold(_ all: [HistoryMinute], from: Date, to: Date, slots: Int) -> [HistoryMinute?] {
-        var out = [HistoryMinute?](repeating: nil, count: slots)
-        let start = from.timeIntervalSince1970, span = max(to.timeIntervalSince(from), 1)
-        for m in all {
-            let i = Int((Double(m.t) - start) / span * Double(slots))
-            guard out.indices.contains(i) else { continue }
-            if m.cpu > (out[i]?.cpu ?? -1) { out[i] = m }
-        }
-        return out
     }
 }
 
@@ -323,7 +311,7 @@ struct DayChart: View {
             }
 
             let slots = max(1, Int(size.width / 2))
-            let folded = DayRibbon.fold(minutes, from: from, to: to, slots: slots)
+            let folded = HistorySummary.fold(minutes, from: from, to: to, slots: slots)
             var runs: [[(Double, HistoryMinute)]] = [[]]
             for (i, m) in folded.enumerated() {
                 if let m { runs[runs.count - 1].append((Double(i) * size.width / Double(slots), m)) }

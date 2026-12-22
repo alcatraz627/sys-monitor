@@ -97,15 +97,9 @@ runs sudoless and unsandboxed by design.
 
 ## Versioning
 
-Bump both keys in `Resources/Info.plist` before releasing:
-
-```
-CFBundleShortVersionString   # user-facing, e.g. 1.0.0
-CFBundleVersion              # build number; can match, or monotonically increase
-```
-
-Tag `vX.Y.Z` to match. `release.sh` reads the version from the plist for the
-zip name, so update the plist first.
+Edit `VERSION`, the one place it is written, and add the `CHANGELOG.md` entry.
+`build.sh` stamps it into the app and the widget, and `release.sh` names the zip
+after it. Tag `vX.Y.Z` to match.
 
 ---
 

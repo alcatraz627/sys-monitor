@@ -37,6 +37,8 @@ final class StatusItemController {
     /// Key of the last frame actually drawn — when the next snapshot
     /// would draw the same pixels, skip the NSImage rebuild entirely.
     private var lastRenderKey: String?
+    private var lastShown = GlyphRenderer.Shown()
+    private var lastDrawn: TimeInterval = 0
 
     /// On notched Macs the system can silently hide a status item that
     /// doesn't fit the menu bar. Rendering into that void is wasted work,
@@ -118,7 +120,7 @@ final class StatusItemController {
 
         // Now that all stored properties are set, hand the click target a
         // way to read the current top consumer for its menu header.
-        target.topConsumer = { [weak self] in self?.topConsumerText() }
+        target.topConsumer = { [weak self] in self?.topConsumerText(orRecorded: true) }
     }
 
     /// Runtime settings changes. Each updates one input and rebuilds the
@@ -235,10 +237,16 @@ final class StatusItemController {
             log.debug("render skipped (identical frame)")
             return
         }
+        // While the panel is open beside it, the two must show the same figure.
+        let panelClosed = snapshot.apps.isEmpty
+        let shown = renderer.shown(snapshot), now = ProcessInfo.processInfo.systemUptime
+        if panelClosed, lastRenderKey != nil, !shown.differs(from: lastShown, age: now - lastDrawn) { return }
+        lastShown = shown
+        lastDrawn = now
         lastRenderKey = key
         button.image = renderer.render(snapshot: snapshot)
         var a11y = renderer.accessibilityValue(snapshot: snapshot)
-        if let top = topConsumerText() { a11y = "Top process \(top). " + a11y }
+        if let top = topConsumerText() { a11y = "Busiest: \(top). " + a11y }
         // Without a label VoiceOver names the icon "status menu", not the app.
         button.setAccessibilityLabel("sys-monitor")
         button.setAccessibilityValue(a11y)
@@ -248,16 +256,19 @@ final class StatusItemController {
         button.toolTip = glance.isEmpty ? nil : glance
     }
 
-    /// "Chrome — 84%" for the busiest process, or nil when no process data
-    /// exists yet (the idle tier never enumerates processes, so this is
-    /// populated only once the panel has been opened this session).
-    func topConsumerText() -> String? {
-        guard case .ok(let procs) = store.snapshot.processes,
-              let top = procs.max(by: { $0.cpu < $1.cpu }), top.cpu > 0.01
-        else { return nil }
-        let name = top.name.isEmpty ? "pid \(top.pid)" : top.name
-        return "\(name) — \(Int((top.cpu * 100).rounded()))%"
+    /// The app using the most CPU, or nil when nothing says. With the panel
+    /// closed no process is being read, so it comes from the last minute of
+    /// history.
+    private func topConsumerText(orRecorded: Bool = false) -> String? {
+        if let top = store.snapshot.apps.first {
+            return top.cores >= 0.05 ? Self.cores(top.name, top.cores) : nil
+        }
+        guard orRecorded, let last = HistoryStore().load(since: Date().addingTimeInterval(-180)).last,
+              let top = last.who.first else { return nil }
+        return Self.cores(top.n, top.c / Double(max(last.span, 1)))
     }
+
+    static func cores(_ name: String, _ n: Double) -> String { String(format: "%@  %.1f cores", name, n) }
 }
 
 /// AppKit target/action only accepts `@objc` selectors on `NSObject`
@@ -269,8 +280,7 @@ private final class ClickTarget: NSObject {
     private let handler: () -> Void
     private let onShowSettings: () -> Void
     private weak var statusItem: NSStatusItem?
-    /// Returns the busiest process ("Chrome — 84%") for the menu header, or
-    /// nil when no process data exists. Set after init (capturing the owner
+    /// Returns the busiest app for the menu header, or nil when unknown. Set after init (capturing the owner
     /// during init would reference self before it's fully initialized).
     var topConsumer: (() -> String?)?
 
@@ -295,11 +305,9 @@ private final class ClickTarget: NSObject {
     private func showMenu() {
         guard let button = statusItem?.button else { return }
         let menu = NSMenu()
-        // Top-consumer header (disabled, informational) — only when process
-        // data exists. The menu-bar tooltip can't show this (macOS suppresses
-        // tooltips for nonactivating accessory apps), so the menu is its home.
+        // The busiest app, shown when it is known.
         if let top = topConsumer?() {
-            let header = NSMenuItem(title: "Top: \(top)", action: nil, keyEquivalent: "")
+            let header = NSMenuItem(title: top, action: nil, keyEquivalent: "")
             header.isEnabled = false
             menu.addItem(header)
             menu.addItem(.separator())

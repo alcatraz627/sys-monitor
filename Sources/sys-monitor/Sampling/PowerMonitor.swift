@@ -154,7 +154,7 @@ final class PowerMonitor: @unchecked Sendable {
             else if name == "GPU Energy" { gpu += watts }
             else if name == "ANE Energy" || name == "ANE" { ane += watts }
         }
-        return PowerSample(cpuWatts: cpu, gpuWatts: gpu, aneWatts: ane)
+        return PowerSample(cpuWatts: cpu > 0 ? cpu : nil, gpuWatts: gpu, aneWatts: ane)
     }
 
     /// Joules-per-unit divisor for the channel's energy unit label.

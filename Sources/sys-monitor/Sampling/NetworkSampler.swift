@@ -4,7 +4,9 @@ import Darwin
 /// System-wide network throughput sampler.
 ///
 /// Reads `sysctl(NET_RT_IFLIST2)`, walks the returned routing-message blob,
-/// and sums `ifi_ibytes` / `ifi_obytes` across non-loopback interfaces.
+/// and sums `ifi_ibytes` / `ifi_obytes` across the interfaces that carry
+/// traffic themselves. A VPN's packets travel inside Wi-Fi's, so counting both
+/// would read double.
 /// Uses the standard two-call sysctl pattern: ask once with a NULL buffer
 /// to learn the needed size, then allocate and fetch.
 public struct NetworkSampler: Sampler {
@@ -45,17 +47,21 @@ public struct NetworkSampler: Sampler {
                     // throughput and would dwarf the small numbers we care
                     // about during idle.
                     if if2.ifm_data.ifi_type != UInt8(IFT_LOOP) {
-                        inBytes  &+= if2.ifm_data.ifi_ibytes
-                        outBytes &+= if2.ifm_data.ifi_obytes
-                        ifaces.insert("if\(if2.ifm_index)")
                         // Resolve the index to a name (en0, utun3, …) for the
                         // per-interface breakdown. A failed lookup just omits
                         // that interface from the split, not the aggregate.
                         var nameBuf = [CChar](repeating: 0, count: Int(IF_NAMESIZE))
-                        if if_indextoname(UInt32(if2.ifm_index), &nameBuf) != nil {
-                            perInterface[String(cString: nameBuf)] = NetIfaceBytes(
+                        let name = if_indextoname(UInt32(if2.ifm_index), &nameBuf) != nil
+                            ? String(cString: nameBuf) : nil
+                        if let name {
+                            perInterface[name] = NetIfaceBytes(
                                 inBytes: if2.ifm_data.ifi_ibytes,
                                 outBytes: if2.ifm_data.ifi_obytes)
+                        }
+                        if !InterfaceNames.ridesOnAnother(name ?? "") {
+                            inBytes  &+= if2.ifm_data.ifi_ibytes
+                            outBytes &+= if2.ifm_data.ifi_obytes
+                            ifaces.insert("if\(if2.ifm_index)")
                         }
                     }
                 }

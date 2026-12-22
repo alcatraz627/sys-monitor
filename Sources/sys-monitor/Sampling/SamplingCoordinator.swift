@@ -572,9 +572,14 @@ public final class SamplingCoordinator: @unchecked Sendable {
 
         // Package power — panel-tier only. nil until a baseline exists
         // (first open tick) or when IOReport is unavailable.
-        let powerMetric: Metric<PowerSample> = powerMonitor.isAvailable
+        var powerMetric: Metric<PowerSample> = powerMonitor.isAvailable
             ? (powerMonitor.read(now: now).map { .ok($0) } ?? .measuring)
             : .unavailable
+        if case .ok(var p) = powerMetric, p.cpuWatts == nil, case .ok(let procs) = lastProcMetric {
+            let sum = procs.reduce(0) { $0 + $1.watts }
+            p.appWatts = sum > 0 ? sum : nil
+            powerMetric = .ok(p)
+        }
 
         prevTickTime = now
         prevTickCadence = openCadenceSeconds
@@ -589,7 +594,7 @@ public final class SamplingCoordinator: @unchecked Sendable {
             // Storage is panel-tier: nothing renders it while the panel is
             // shut. Load average is not, because the glyph's CPU colour keys
             // on it, so `idleTick` reads it too.
-            diskSpace: diskSpaceSampler.read(),
+            diskSpace: diskSpaceSampler.read(waiting: false),
             loadAverage: loadSampler.read(),
             perInterfaceNet: lastPerInterfaceNet
         )

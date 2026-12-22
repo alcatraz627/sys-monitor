@@ -173,6 +173,7 @@ public enum ProcessNaming {
         guard let script = f.args.dropFirst().first(where: { !$0.hasPrefix("-") && $0 != "run" && looksLikeFile($0) }) else {
             return ProcessIdentity(language, detail: f.project ?? "inline code", symbol: "curlybraces")
         }
+        if base(script) == "next" { return ProcessIdentity("Next.js server", detail: f.project, symbol: "server.rack") }
         return tool(base(script), runner: language, f)
     }
 

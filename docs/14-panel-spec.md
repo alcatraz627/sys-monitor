@@ -1,7 +1,7 @@
 # The panel: product spec, principles, and what it is for
 
-Describes the dropdown panel as built at `fix/accuracy-and-fit` HEAD, the reasoning
-that produced its current shape, and the job it does. Written to be held against the
+Describes the dropdown panel as built, the reasoning that produced its current shape,
+and the job it does. Written to be held against the
 running app: every claim below names where it lives, so a reviewer can falsify it
 rather than agree with it.
 
@@ -11,8 +11,7 @@ sampling internals are in [`00-overview.md`](00-overview.md) and not repeated he
 ## 1. What the panel is
 
 A 360 pt dropdown under a menu-bar glyph, showing what the machine is doing right now
-and which processes are doing it. It has no window of its own, no Dock icon, and no
-history beyond a rolling window measured in minutes. It is not Activity Monitor and
+and which processes are doing it, with the last two weeks behind it. It is not Activity Monitor and
 does not try to be: Activity Monitor is where you go to investigate, and this is where
 you go to find out whether investigating is worth it.
 
@@ -89,9 +88,9 @@ a surface most users never see. Section 7 returns to it.
 ### 2.5 Aesthetic is settled and out of scope
 
 Material, corner radius, padding, the 360 pt width, the identity colours per metric and
-the green-amber-red ramp are fixed. Owner ruling, verbatim: the work is about what
-information is shown, not about how it looks. A change that improves the look while
-altering any of those is out of scope, not an improvement.
+the green-amber-red ramp are fixed. Within them the look may grow: the owner asked for
+more flair and motion in December 2026, and [18-ideas.md](18-ideas.md) holds the rules it
+follows and what is left.
 
 ### 2.6 Say "not measured", never imply zero
 
@@ -126,6 +125,16 @@ and drops per-core and per-process state so a stale value cannot be reused.
 
 Each section: what it shows, where the number comes from, and what it costs.
 
+### 4.0 The top line
+
+One word for how the Mac is, built from the same severities that colour the rest, and
+the day as a strip of light: taller and brighter where the Mac worked harder, red where
+work was queueing, gaps where it was off. The pin sits at its right end.
+
+Opened, it is a chart of 6 hours, 24 hours or 7 days with the five apps that used the
+most CPU time. Pointing at the chart names who was on top in that minute. Pointing at an
+app lights its row. A marker shows what zrecover stopped, when that daemon is there.
+
 ### 4.1 Section headers
 
 All four expandable sections use one `SectionHeader`
@@ -142,7 +151,7 @@ All four expandable sections use one `SectionHeader`
 
 ### 4.2 CPU
 
-Collapsed: label, pin toggle, current percentage coloured by `cpuSeverity`, a sparkline
+Collapsed: label, current percentage coloured by `cpuSeverity`, a sparkline
 of the history window on a fixed 0 to 100% scale, and a per-core bar strip.
 
 Expanded: a per-core heatmap over the history window, one row per core, grouped by the
@@ -183,7 +192,9 @@ degrade-to-unavailable adapter.
 
 ### 4.5 Storage, energy, load
 
-Storage is a fill bar and free space from `statfs`, refreshed each open sweep.
+Storage is a fill bar and free space as Finder counts it: empty space plus what macOS
+would clear to make room, in GB of 1000³. The bar takes trouble's colours by the room
+left (under 50 GB or a tenth, whichever is less), not by how full the disk is.
 
 Expanded, it lists the six largest folders in the home directory.
 
@@ -191,7 +202,8 @@ Expanded, it lists the six largest folders in the home directory.
 - A finished scan is reused for 15 minutes.
 - Clicking a folder shows it in Finder. Nothing is deleted.
 
-Energy is system watts split CPU, GPU and ANE from IOReport.
+Energy is watts for CPU, GPU and ANE from IOReport. On macOS 27.2 the M5's CPU counters
+do not move, so the row shows `apps` instead: what the readable processes drew.
 
 The load line carries the three load averages and uptime.
 
@@ -203,9 +215,8 @@ building one means designing it first.
 CPU and MEM each carry one line under the header naming their top two consumers.
 
 - A click on the line sorts the process list by that metric.
-- CPU names single processes above 5% of a core.
-- MEM names whole process trees. A browser's memory is spread across helpers that each
-  look small.
+- Both add up by app: a browser with its helpers, an agent with its sessions.
+- Nothing is credited to the terminal it was started from.
 
 ### 4.6 Processes
 
@@ -216,13 +227,14 @@ and a scrolling list.
 |---|---|
 | Sort | Any of the five metrics. PWR is per-process watts from `ri_energy_nj`, readable without root. |
 | Filter | Free text on the name, or a threshold expression `>N:metric` / `<N:metric` where metric is cpu, mem, disk, net or pwr. Bare `>N` means CPU percent. Memory, disk and net take MB or MB/s; pwr takes watts. |
-| Grouping | Optional collapse into process trees by root ancestor. |
+| Names | Plain words first, what it is doing beside it, dimmed. The system's own name is in the row's details. |
+| Grouping | Processes or Apps, one click on the title. |
 | Pin | A pinned pid stays at the top of the list across sorts. |
 | Row expansion | Per-process detail: owner, threads, parent, path, icon. |
 | Kill | Real signal, from the row. |
 | Hover | Freezes order, not values, so a row does not move out from under the pointer while its numbers keep updating. |
 | Coverage | System processes are listed, with CPU and memory. See 4.6a. |
-| Motion | Figures roll, rows slide, sections fade. See 4.6a. |
+| Motion | Rows slide, sections lift into place, bars glide. Nothing moves with Reduce Motion on. |
 
 ### 4.6a Coverage and motion
 
@@ -235,7 +247,7 @@ They are listed through `ps` instead.
 
 State changes move where they used to replace.
 
-- A header figure rolls to its new value.
+- A header figure is simply replaced. Rolling digits kept 85 MB of images alive.
 - A row slides to its new rank.
 - A section fades open.
 - A reopened panel holds the last list, dimmed, until a fresh one lands.
@@ -246,10 +258,11 @@ State changes move where they used to replace.
 |---|---|
 | Click outside, Esc, Space switch | Closes, unless pinned |
 | Pin | Holds the panel open against all three |
-| Drag bottom edge | Resizes height, 320 to 900 pt, persisted. Width is locked at 360. |
-| Double click anywhere | BROKEN. Intended: nothing. Actual: the panel re-frames against its min and max and lands in the screen centre. `DropPanel.zoom` is overridden to a no-op, which did not stop it, so the mechanism is not `zoom(_:)` and is currently unidentified. See divergence 9. |
-| Global hotkey | Opt-Cmd-M |
-| Right-click the glyph | A menu headed by the current top consumer |
+| Drag bottom edge | Sets the height it opens at, 320 to 900 pt. Content that needs more gets it until the next open. Width is locked at 360. |
+| Double click anywhere | Nothing. The window is not resizable by AppKit, which is what re-framed it. |
+| Global hotkey | ⌥⌘M, changed in Settings > Keyboard, which says so when another app holds it |
+| Keys | ↑ ↓ ↩ on the rows, ⌘F, ⌘1 to ⌘5, ⌘G, ⌘D, ⌘C, ⌘W. `PanelKeys` is the table |
+| Right-click the glyph | A menu headed by the app using the most CPU, from the last minute of history when the panel is closed |
 | Copy button | The whole current reading as text to the pasteboard |
 
 ## 5. Severity, stated once
@@ -258,14 +271,12 @@ State changes move where they used to replace.
 |---|---|---|
 | CPU | Utilisation above the gate, confirmed by run queue per core | Utilisation alone |
 | MEM | Sustained page stalls, floored by kernel pressure level | Percent used |
-| Per-core strip | The `cpuWarn` and `cpuCritical` ramp | The two-signal policy above |
-
-The third row is an inconsistency, not a design. It is listed here so a reviewer finds it
-already named rather than discovering it as news. See section 8.
+| Per-core strip | CPU's own colour while CPU is calm; how full each core is once it is not | One full core on a calm Mac |
+| Storage | Room left | Percent used |
 
 ## 6. Non-goals
 
-- Historical data beyond the rolling window. There is no database and no retention.
+- History beyond 14 days, or finer than a minute.
 - Process management beyond kill. No renice, no suspend, no priority editing.
 - Remote or multi-machine monitoring.
 - Replacing Activity Monitor for investigation.
@@ -326,40 +337,17 @@ Listed so a reviewer can go past them rather than rediscover them.
    reads the stored set as `?? []`, so a new install shows none of section 4's expanded
    content. Section 2.4's budget argument justifies opt-in detail; it does not justify a
    first run in which the flagship surface is undiscoverable.
-2. **Expanding CPU with no history renders nothing at all.** `perCoreHistory` is appended
-   only in `readFullCPU`, which only `openTick` calls, so nothing accrues while the panel
-   is closed. With an empty history `CoreHeatmap.groups` yields no groups and the VStack
-   draws zero rows, so the section looks exactly as it did collapsed apart from a rotated
-   caret. There is no measuring or empty state. Confirmed by render: the `cpu-expanded-cold`
-   probe case is 476 pt against the warm `cpu-expanded` case's 597 pt, the missing 121 pt
-   being the heatmap. It then fills one column per second against a 60 s default window, or
-   120 s if configured, so reaching what section 4.2 describes needs the panel held open
-   that long. The collapsed-by-default ruling makes this sharper rather than softer: the
-   surface is now only ever reached deliberately, and it is blank on arrival.
-3. **The per-core strip uses the old ramp.** Section 5, row three. The strip predates the
-   two-signal policy and still colours on `cpuWarn` and `cpuCritical`.
-4. **`cpuWarn` carries two unrelated meanings.** It is the severity gate and the per-core
+2. **`cpuWarn` carries two unrelated meanings.** It is the severity gate and the per-core
    strip's warn threshold, under one label that names one of them.
-5. **`memWarn` and `memCritical` are orphaned.** Their sliders were removed when
+3. **`memWarn` and `memCritical` are orphaned.** Their sliders were removed when
    `memorySeverity` replaced the percent ramp, but the keys are still persisted and still
    read as the glyph's fallback when the memory sample is not `.ok`.
-6. **NET and DISK cannot distinguish no traffic from not measured.** Section 2.6 states
+4. **NET and DISK cannot distinguish no traffic from not measured.** Section 2.6 states
    the principle; `ThroughputCell` does not receive the `Metric` state that would let it
    honour it.
-7. **GPU memory is specified and not built.** `IOAccelerator` exposes allocated and
+5. **GPU memory is specified and not built.** `IOAccelerator` exposes allocated and
    in-use system memory sudolessly, and on unified memory that is a distinct claim on the
    same pool. Nothing in `Sources/` reads it.
-8. **`--probe-panel` reports success for files it never wrote.** `main.swift:348` writes
-   with `try?` and prints unconditionally, and nothing creates the target directory. This
-   matters to a reviewer because it is the tool most likely to be used as evidence about
-   the surfaces above.
-9. **Double click re-frames the panel, and the mechanism is unknown.** Section 4.7. The
-   first fix assumed AppKit's zoom and overrode `DropPanel.zoom`; the defect survived, so
-   that assumption was wrong. `AppleActionOnDoubleClick` is unset, meaning it defaults to
-   Zoom, and `PanelController` only ever calls `setFrameOrigin`, never a sizing `setFrame`,
-   so the resize originates in AppKit by some path that is not `zoom(_:)`. An instrumented
-   build logging `setFrame` with a stack trace is the open probe.
-
 ## 9. How to check any of this
 
 ```bash

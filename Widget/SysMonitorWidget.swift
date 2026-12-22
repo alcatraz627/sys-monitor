@@ -1,147 +1,199 @@
-import WidgetKit
 import SwiftUI
+import WidgetKit
 
-// The Notification Centre and desktop widget.
+// The desktop and Notification Centre widget: the past day, and who used it.
 //
-// macOS decides when a widget is refreshed, and allows a few dozen refreshes a
-// day, so this cannot be a live meter. It carries the figures that are still
-// true several minutes later: memory in use, free storage, battery and load.
-// The menu-bar app remains the live instrument.
-//
-// The readings come from the same sampler sources the app compiles, so the
-// widget and the panel cannot disagree about what "memory used" means.
+// macOS decides when a widget is redrawn and allows a few dozen times a day, so
+// it shows only what is still true a quarter of an hour later. It runs no
+// sampling loop and the app does nothing for it: the app already writes a line
+// a minute, and this reads those lines when macOS asks.
 
-/// Everything one widget refresh shows, read at `date`.
+/// Everything one redraw shows.
 struct WidgetReading: TimelineEntry {
     let date: Date
-    let memory: MemorySample?
-    let storage: DiskSpaceSample?
-    let battery: BatterySample?
-    let load: LoadAverage?
-    let cores: Int
+    var minutes: [HistoryMinute] = []
+    var memory: MemorySample?
+    var storage: DiskSpaceSample?
+    var battery: BatterySample?
 
-    static func now() -> WidgetReading {
+    static let hours = 24.0
+
+    static func now(_ date: Date = Date()) -> WidgetReading {
         let raw = try? MemorySampler().read()
         return WidgetReading(
-            date: Date(),
-            // The widget takes one reading, so it has no reclaim rate and no
-            // kernel pressure level; it shows the amount, not a verdict.
+            date: date,
+            minutes: HistoryStore(folder: folder).load(since: date.addingTimeInterval(-hours * 3600), now: date),
+            // One reading has no rate and no pressure level: an amount, not a verdict.
             memory: raw?.toSample(pressure: .normal, reclaim: nil),
             storage: DiskSpaceSampler().read(),
-            battery: BatterySampler().read(),
-            load: LoadSampler().read(),
-            cores: ProcessInfo.processInfo.activeProcessorCount
-        )
+            battery: BatterySampler().read())
+    }
+
+    /// The app's own folder. Inside the sandbox "home" is the widget's private
+    /// one, so the real home comes from the user record.
+    private static var folder: URL {
+        let home = getpwuid(getuid()).map { String(cString: $0.pointee.pw_dir) } ?? NSHomeDirectory()
+        return URL(fileURLWithPath: home).appendingPathComponent("Library/Application Support/sys-monitor/history")
+    }
+
+    /// The last recorded minute, unless the app has stopped recording.
+    var latest: HistoryMinute? {
+        minutes.last.flatMap { date.timeIntervalSince1970 - Double($0.t) < 600 ? $0 : nil }
+    }
+
+    var state: (word: String, color: Color) {
+        guard let m = latest else { return (minutes.isEmpty ? "No history yet" : "Not recording", .secondary) }
+        if m.queue >= 1.5 { return ("Overloaded", .red) }
+        if m.hot == 1 { return ("Slowed by heat", .orange) }
+        if m.queue >= 1 { return ("Busy", .orange) }
+        return (m.cpu >= 0.5 ? "Working" : "Calm", .green)
     }
 }
 
 struct ReadingProvider: TimelineProvider {
-    func placeholder(in context: Context) -> WidgetReading { .now() }
+    func placeholder(in context: Context) -> WidgetReading { WidgetReading(date: Date()) }
 
-    func getSnapshot(in context: Context, completion: @escaping (WidgetReading) -> Void) {
-        completion(.now())
-    }
+    func getSnapshot(in context: Context, completion: @escaping (WidgetReading) -> Void) { completion(.now()) }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<WidgetReading>) -> Void) {
-        // Ask for a refresh in five minutes. The system treats this as the
-        // earliest it may refresh, not a promise.
-        let next = Date().addingTimeInterval(5 * 60)
-        completion(Timeline(entries: [.now()], policy: .after(next)))
+        // The earliest macOS may redraw it, which is not a promise that it will.
+        completion(Timeline(entries: [.now()], policy: .after(Date().addingTimeInterval(15 * 60))))
     }
 }
 
-private func gigabytes(_ bytes: UInt64) -> String {
-    let gb = Double(bytes) / 1_073_741_824
-    return gb >= 100 ? String(format: "%.0f GB", gb) : String(format: "%.1f GB", gb)
-}
+private let gold = Color(red: 0.93, green: 0.68, blue: 0.13)
 
-/// One labelled figure with a thin fill bar under it.
-private struct Gauge: View {
-    let label: String
-    let value: String
-    let detail: String
-    let fraction: Double
-    let tint: Color
+/// The day as bars, taller where the Mac worked harder, red where work queued.
+private struct DayBars: View {
+    let reading: WidgetReading
+    let slots: Int
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(label)
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(.secondary)
-            Text(value)
-                .font(.system(size: 20, weight: .semibold, design: .rounded))
-                .monospacedDigit()
-                .minimumScaleFactor(0.7)
-                .lineLimit(1)
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color.primary.opacity(0.12))
-                    Capsule().fill(tint)
-                        .frame(width: geo.size.width * min(max(fraction, 0), 1))
+        let from = reading.date.addingTimeInterval(-WidgetReading.hours * 3600)
+        let bars = HistorySummary.fold(reading.minutes, from: from, to: reading.date, slots: slots)
+        GeometryReader { g in
+            HStack(alignment: .bottom, spacing: 1.5) {
+                ForEach(Array(bars.enumerated()), id: \.offset) { _, m in
+                    RoundedRectangle(cornerRadius: 1.5)
+                        .fill(m.map { $0.queue >= 1.5 ? Color.red.opacity(0.9) : gold.opacity(0.4 + 0.6 * $0.cpu) }
+                              ?? Color.primary.opacity(0.12))
+                        .frame(height: m.map { max(3, g.size.height * (0.12 + 0.88 * $0.cpu)) } ?? 2)
                 }
             }
-            .frame(height: 4)
-            Text(detail)
-                .font(.system(size: 10))
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
+            .frame(maxHeight: .infinity, alignment: .bottom)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityLabel("CPU over the last 24 hours")
+    }
+}
+
+/// Who used the CPU, longest first, each row filled by its share of the first.
+private struct Apps: View {
+    let users: [HistorySummary.User]
+
+    var body: some View {
+        VStack(spacing: 3) {
+            ForEach(users) { u in
+                HStack(spacing: 4) {
+                    Text(u.name).lineLimit(1)
+                    Spacer(minLength: 2)
+                    Text(Self.time(u.seconds)).foregroundStyle(.secondary).monospacedDigit().fixedSize()
+                }
+                .font(.system(size: 11, weight: .medium))
+                .padding(.horizontal, 6).padding(.vertical, 2.5)
+                .background(alignment: .leading) {
+                    GeometryReader { g in
+                        RoundedRectangle(cornerRadius: 4).fill(gold.opacity(0.22))
+                            .frame(width: g.size.width * u.seconds / max(users.first?.seconds ?? 1, 1))
+                    }
+                }
+            }
+        }
+    }
+
+    static func time(_ s: Double) -> String {
+        let m = Int(s / 60)
+        return m < 1 ? "<1m" : m < 60 ? "\(m)m" : "\(m / 60)h \(m % 60)m"
+    }
+}
+
+private struct Figure: View {
+    let symbol: String
+    let value: String
+    let tint: Color
+    let name: String
+
+    var body: some View {
+        HStack(spacing: 3) {
+            Image(systemName: symbol).foregroundStyle(tint).font(.system(size: 10, weight: .semibold))
+            Text(value).monospacedDigit().lineLimit(1)
+        }
+        .font(.system(size: 11, weight: .medium))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(name) \(value)")
     }
 }
 
 struct SysMonitorWidgetView: View {
-    @Environment(\.widgetFamily) private var family
+    let family: WidgetFamily
     let reading: WidgetReading
 
-    private var memoryGauge: Gauge {
-        guard let m = reading.memory, m.totalBytes > 0 else {
-            return Gauge(label: "MEMORY", value: "No reading", detail: " ", fraction: 0, tint: .teal)
+    private var summary: HistorySummary { HistorySummary(reading.minutes) }
+
+    private var head: some View {
+        HStack(spacing: 5) {
+            Circle().fill(reading.state.color).frame(width: 8, height: 8)
+            Text(reading.state.word).font(.system(size: 13, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
+            Spacer(minLength: 2)
+            // The time it was read, so an old widget says so itself.
+            Text(reading.date, style: .time).font(.system(size: 10)).foregroundStyle(.secondary).monospacedDigit().fixedSize()
         }
-        let frac = Double(m.usedBytes) / Double(m.totalBytes)
-        let swap = m.swapUsedBytes > 0 ? " · swap \(gigabytes(m.swapUsedBytes))" : ""
-        return Gauge(label: "MEMORY",
-                     value: "\(Int((frac * 100).rounded()))%",
-                     detail: "\(gigabytes(m.usedBytes)) of \(gigabytes(m.totalBytes))\(swap)",
-                     fraction: frac, tint: .teal)
     }
 
-    private var storageGauge: Gauge {
-        guard let d = reading.storage, d.totalBytes > 0 else {
-            return Gauge(label: "STORAGE", value: "No reading", detail: " ", fraction: 0, tint: .orange)
+    @ViewBuilder private var figures: some View {
+        if let m = reading.memory, m.totalBytes > 0 {
+            Figure(symbol: "memorychip", value: "\(Int((Double(m.usedBytes) / Double(m.totalBytes) * 100).rounded()))%",
+                   tint: .teal, name: "Memory used")
         }
-        let used = d.totalBytes >= d.freeBytes ? d.totalBytes - d.freeBytes : 0
-        return Gauge(label: "STORAGE",
-                     value: "\(gigabytes(d.freeBytes)) free",
-                     detail: "of \(gigabytes(d.totalBytes))",
-                     fraction: Double(used) / Double(d.totalBytes), tint: .orange)
-    }
-
-    private var thirdGauge: Gauge {
-        if let b = reading.battery {
-            let state = b.charging ? "charging" : (b.onAC ? "on power" : "on battery")
-            return Gauge(label: "BATTERY", value: "\(b.percent)%", detail: state,
-                         fraction: Double(b.percent) / 100, tint: .green)
+        if let d = reading.storage {
+            Figure(symbol: "internaldrive", value: "\(d.freeBytes / 1_000_000_000) GB",
+                   tint: d.severity == .normal ? .blue : d.severity == .warn ? .orange : .red, name: "Free storage")
         }
-        let one = reading.load?.one ?? 0
-        return Gauge(label: "LOAD", value: String(format: "%.1f", one),
-                     detail: "\(reading.cores) cores",
-                     fraction: one / Double(max(reading.cores, 1)), tint: .blue)
+        if family == .systemLarge, let b = reading.battery {
+            Figure(symbol: b.onAC ? "battery.100percent.bolt" : "battery.75percent", value: "\(b.percent)%",
+                   tint: !b.onAC && b.percent <= 20 ? .red : .green, name: "Battery")
+        }
     }
 
     var body: some View {
         Group {
-            if family == .systemSmall {
-                VStack(alignment: .leading, spacing: 10) {
-                    memoryGauge
-                    storageGauge
+            switch family {
+            case .systemSmall:
+                VStack(alignment: .leading, spacing: 8) {
+                    head
+                    DayBars(reading: reading, slots: 24)
+                    if let u = summary.users.first { Text(u.name).font(.system(size: 11, weight: .medium)).lineLimit(1) }
+                    HStack(spacing: 8) { figures }
                 }
-            } else {
-                HStack(alignment: .top, spacing: 14) {
-                    memoryGauge
-                    storageGauge
-                    thirdGauge
+            case .systemMedium:
+                HStack(spacing: 14) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        head
+                        DayBars(reading: reading, slots: 24)
+                        HStack(spacing: 8) { figures }
+                    }
+                    if !summary.users.isEmpty {
+                        VStack(spacing: 0) {
+                            Apps(users: Array(summary.users.prefix(5)))
+                            Spacer(minLength: 0)
+                        }
+                    }
+                }
+            default:
+                VStack(alignment: .leading, spacing: 12) {
+                    head
+                    DayBars(reading: reading, slots: 48)
+                    Apps(users: Array(summary.users.prefix(8)))
+                    HStack(spacing: 14) { figures }
                 }
             }
         }
@@ -149,19 +201,24 @@ struct SysMonitorWidgetView: View {
     }
 }
 
+private struct Sized: View {
+    @Environment(\.widgetFamily) private var family
+    let reading: WidgetReading
+    var body: some View { SysMonitorWidgetView(family: family, reading: reading) }
+}
+
 struct SysMonitorWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "dev.sys-monitor.menubar.overview",
-                            provider: ReadingProvider()) { reading in
-            SysMonitorWidgetView(reading: reading)
-        }
-        .configurationDisplayName("System overview")
-        .description("Memory in use, free storage and battery. Refreshed by macOS every few minutes.")
-        .supportedFamilies([.systemSmall, .systemMedium])
+        StaticConfiguration(kind: "dev.sys-monitor.menubar.overview", provider: ReadingProvider()) { Sized(reading: $0) }
+            .configurationDisplayName("The past day")
+            .description("How hard this Mac worked, and what used it.")
+            .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
 }
 
+#if !WIDGET_PREVIEW
 @main
 struct SysMonitorWidgets: WidgetBundle {
     var body: some Widget { SysMonitorWidget() }
 }
+#endif

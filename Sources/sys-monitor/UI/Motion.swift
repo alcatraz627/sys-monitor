@@ -11,12 +11,20 @@ enum Motion {
     static let fastTime = 0.13
     static let slowTime = 0.26
 
-    static var reduced: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    static var reduced: Bool { still || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    /// `--still` holds everything in place, to measure what motion costs.
+    private static let still = CommandLine.arguments.contains("--still")
 
     /// A value changed where it stands, or a hover or press.
     static var fast: Animation? { reduced ? nil : .timingCurve(0.2, 0, 0, 1, duration: fastTime) }
     /// Something opened, closed or moved to another place.
     static var slow: Animation? { reduced ? nil : .timingCurve(0.2, 0, 0, 1, duration: slowTime) }
+
+    /// The one loop: grey rows while a first reading is awaited.
+    static var breathe: Animation? { reduced ? nil : .easeInOut(duration: 0.8).repeatForever(autoreverses: true) }
+    /// The ring that marks a change of verdict. Longer, because it is the one
+    /// thing meant to be caught from the corner of an eye.
+    static var ripple: Animation? { reduced ? nil : .timingCurve(0.2, 0, 0, 1, duration: 0.7) }
 
     /// Lifts four points into place while fading in; fades out where it was.
     static var arrive: AnyTransition {

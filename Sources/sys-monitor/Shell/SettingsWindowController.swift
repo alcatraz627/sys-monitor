@@ -1,5 +1,6 @@
 import AppKit
 import ClaudeMacKit
+import Combine
 import SwiftUI
 
 /// Owns the settings window. The panel closes first, because the dropdown
@@ -11,9 +12,14 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     private let settings: SettingsStore
     private let onWillOpen: () -> Void
     private var window: NSWindow?
+    private let live: MetricsStore
+    /// What the previews draw from. Fed only while the window is open.
+    private let shown = MetricsStore()
+    private var feed: AnyCancellable?
 
-    init(settings: SettingsStore, onWillOpen: @escaping () -> Void) {
+    init(settings: SettingsStore, store: MetricsStore, onWillOpen: @escaping () -> Void) {
         self.settings = settings
+        self.live = store
         self.onWillOpen = onWillOpen
     }
 
@@ -22,7 +28,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
         if window == nil {
             let host = NSHostingController(
-                rootView: SettingsView().environmentObject(settings)
+                rootView: SettingsView().environmentObject(settings).environmentObject(shown)
             )
             let w = NSWindow(contentViewController: host)
             w.title = "sys-monitor Settings"
@@ -34,14 +40,24 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             w.setContentSize(NSSize(width: 720, height: 540))
             w.isReleasedWhenClosed = false
             w.delegate = self
-            w.center()
+            w.setFrameAutosaveName("settings-window")
+            // On the screen under the pointer; the main one may be asleep.
+            let under = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) }
+            if let v = (under ?? NSScreen.main)?.visibleFrame {
+                w.setFrameOrigin(NSPoint(x: v.midX - w.frame.width / 2, y: v.midY - w.frame.height / 2))
+            } else { w.center() }
             window = w
         }
+        feed = live.$snapshot.sink { [weak shown] in shown?.snapshot = $0 }
         DockPresence.windowOpened()
         window?.makeKeyAndOrderFront(nil)
     }
 
     func windowWillClose(_ notification: Notification) {
+        feed = nil
+        // Let go of the window, so a closed Settings holds no memory.
+        window?.contentViewController = nil
+        window = nil
         DockPresence.windowClosed()
     }
 }

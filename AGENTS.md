@@ -3,20 +3,23 @@
 Reader: an agent about to change this repo.
 
 sys-monitor is a menu bar system monitor meant to run all day. Its first rule is
-that it must not add to the load it measures: about 0% CPU at idle.
+that it must not add to the load it measures.
 
 ## Layout
 
 | Part | Code | Job |
 |---|---|---|
-| Shell | `Sources/sys-monitor/Shell/` | Status item, panel, settings window |
+| Shell | `Sources/sys-monitor/Shell/` | Status item, panel, keys, settings window |
 | Shared kit | `Vendor/ClaudeMacKit` (copy of `../claude-mac-kit`; edit the kit, run its `scripts/kit-sync.sh`) | App menu, Dock presence, translucent backdrop |
-| Sampling | `Sources/sys-monitor/Sampling/` | CPU, memory, processes, network, disk, power |
-| Model | `Sources/sys-monitor/Model/` | Snapshots and the stores the UI reads |
-| UI | `Sources/sys-monitor/UI/` | The SwiftUI panel and settings |
+| Sampling | `Sources/sys-monitor/Sampling/` | Counters, process names, the minute history |
+| Model | `Sources/sys-monitor/Model/` | Snapshots, the verdict, the stores the UI reads |
+| UI | `Sources/sys-monitor/UI/`, `Settings/` | The SwiftUI panel and settings |
 | Self-test | `Sources/sys-monitor/SelfTest.swift` | The decision and parsing checks, run by `--self-test` |
-| Widget | `Widget/` | The Notification Centre widget, built into the installed copy only |
+| Widget | `Widget/` | The desktop widget, built into the installed copy and the release only |
 | Icon | `assets/icon.svg`, `assets/make-icon.sh` | The app icon source and the script that makes the `.icns` |
+| Version | `VERSION` | The one place it is written; `build.sh` stamps it |
+
+`docs/00-overview.md` has every file and which feature lives where.
 
 ## Build, run, test
 
@@ -26,27 +29,54 @@ that it must not add to the load it measures: about 0% CPU at idle.
 ./build.sh --dev           # an isolated dev copy that quits itself; never touches yours
 ./build.sh --dev-stop      # stop the dev copy
 ~/Applications/sys-monitor.app/Contents/MacOS/sys-monitor --self-test   # must end in ALL PASS
+bash Widget/build-widget.sh --preview <dir>   # draw the widget's states to images
 bash assets/make-icon.sh   # rebuild Resources/AppIcon.icns after editing the icon
 ```
+
+A bare `swift build` fails on `@State` with the command line tools' newest SDK.
+`tools/sdk.sh` picks one that works; the build scripts source it.
 
 ## Before calling a change done
 
 1. `--self-test` ends in `ALL PASS`.
-2. After any change that adds work, measure idle cost with the panel closed:
-   `top -l 5 -s 4 -pid <pid>`. It must stay near 0%.
-3. For a UI change, open the panel and Settings on the real screen, in dark and
-   light.
+2. After any change that adds work, compare with the baseline below.
+3. For a UI change, read `--probe-panel <dir> --appearance dark|light` and
+   `--probe-settings <dir> dark|light`, then open the panel and Settings on the
+   real screen.
 4. Install with `--install`. The repo copy is not the one that runs at login.
+
+## Measured baseline
+
+@@BASELINE@@
+
+How: `docs/11-perf-audit.md`. A change that raises a figure needs a reason in its
+commit.
+
+## Flair, kept on purpose
+
+| Kind | What |
+|---|---|
+| Live | The verdict dot with one ring when it changes; the day as a strip of light |
+| Material | Soft fills under the graphs, a dot at "now", rows washed to their share of the top one |
+| Motion | Rows slide to a new rank, sections lift into place, bars glide |
+
+Rules and ideas: `docs/18-ideas.md`. Every animation comes from `UI/Motion.swift`, and
+the self-test fails on one that does not.
 
 ## Release
 
-`RELEASING.md` and `release.sh`. Bump the version in `Resources/Info.plist` and
-add the `CHANGELOG.md` entry first.
+`RELEASING.md` and `release.sh`. Edit `VERSION` and add the `CHANGELOG.md` entry first.
 
 ## Constraints
 
-- Expensive sampling runs only while the panel is open.
-- No sandbox, no root, no entitlements.
+- Listing processes runs only while the panel is open, and once a minute for the history.
+- Process arguments can hold passwords and whole prompts. Only a script's file name, a
+  project folder or a session's label may be shown, stored or printed.
+- `--json` is a contract with other tools: `docs/19-phone-contract.md`.
+- No sandbox, no root, no entitlements in the app. The widget is sandboxed, as macOS
+  requires, and may read only the history folder.
+- Never `.contentTransition(.numericText())`: it keeps an image of every digit it draws.
 - The owner has whitelisted this repo for agent pushes.
-- The app follows the shared Mac app standard:
-  `~/.claude/features/macos-menubar-widget.md` §15.
+- The app follows the shared Mac app standard: `~/.claude/features/mac-apps/`. Where it
+  differs: no text size setting (`docs/15-zoom.md` says why), a tooltip on the menu bar
+  item in place of a hover card, one key open to change and the rest fixed.

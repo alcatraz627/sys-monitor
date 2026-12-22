@@ -1,11 +1,9 @@
 #!/bin/bash
 # Build sys-monitor.app from the SwiftPM workspace.
 #
-# SPM emits a bare executable under .build/<config>/. Menu-bar apps need a
-# real .app bundle so LSUIElement is honored (otherwise the app shows in
-# the Dock). This script wraps the executable into Contents/MacOS plus
-# Contents/Info.plist, then ad-hoc-signs so a quarantined unsigned bundle
-# still launches.
+# SPM emits a bare executable under .build/<config>/. An icon, a bundle id and
+# open-at-login all need a real .app, so this script wraps the executable into
+# one, writes the version from VERSION into it, and signs it ad hoc.
 #
 # Usage:
 #   ./build.sh                  release build, assembles ./sys-monitor.app
@@ -37,6 +35,11 @@ fi
 source tools/sdk.sh
 
 APP_NAME="sys-monitor"
+VERSION="$(cat VERSION)"
+stamp() {   # <Info.plist>: VERSION is the one place the version is written
+    plutil -replace CFBundleShortVersionString -string "${VERSION}" "$1"
+    plutil -replace CFBundleVersion -string "${VERSION}" "$1"
+}
 APP_DIR="${APP_NAME}.app"
 EXEC_NAME="${APP_NAME}"
 
@@ -95,6 +98,7 @@ if [[ "${DEV}" -eq 1 ]]; then
     sed -e 's#dev\.sys-monitor\.menubar#dev.sys-monitor.menubar.dev#' \
         -e "s#<string>${APP_NAME}</string>#<string>${DEV_EXEC}</string>#" \
         Resources/Info.plist > "${DEV_DIR}/Contents/Info.plist"
+    stamp "${DEV_DIR}/Contents/Info.plist"
     codesign --force --sign - "${DEV_DIR}" >/dev/null 2>&1 || true
 
     pkill -f "${DEV_EXEC}" 2>/dev/null || true   # only ever matches the dev exec
@@ -116,6 +120,7 @@ mkdir -p "${APP_DIR}/Contents/MacOS"
 mkdir -p "${APP_DIR}/Contents/Resources"
 cp -f "${BIN_PATH}" "${APP_DIR}/Contents/MacOS/${EXEC_NAME}"
 cp -f Resources/Info.plist "${APP_DIR}/Contents/Info.plist"
+stamp "${APP_DIR}/Contents/Info.plist"
 # The app icon, made from assets/icon.svg by assets/make-icon.sh.
 cp -f Resources/AppIcon.icns "${APP_DIR}/Contents/Resources/AppIcon.icns"
 

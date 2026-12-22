@@ -128,10 +128,11 @@ enum PanelHints {
     static let diskFigures = "Disk traffic: read \u{2193} and written \u{2191} per second"
     static func activityGraph(window: Int) -> String { "Activity, last \(window) s, log scale" }
     static let consumers = "Processes behind this rate, busiest first"
-    static let interfaces = "Throughput per interface, active ones only"
+    static let interfaces = "Each connection; VPN traffic is inside the others"
 
     static let power = "Power draw of CPU, GPU and Neural Engine"
     static let powerWaiting = "Power reading not ready"
+    static let powerApps = "What the processes drew; this Mac gives no CPU total"
 
     static let sortPicker = "Sort the list by this metric"
     static let filterField = "Filter by name, pid, or a limit such as >5:cpu"
@@ -199,10 +200,6 @@ struct PanelRootView: View {
     /// visible. When the hover ends, we drop back to the live ranking.
     @State private var hoverFrozenPids: [Int32]?
 
-    /// Text the user has typed into the process search box. Filters the
-    /// list by case-insensitive name containment.
-    @State private var searchText: String = ""
-
     /// Pids of process rows the user has clicked to expand for detail
     /// (executable path + copy-kill buttons).
     @State private var expandedPids: Set<Int32> = []
@@ -243,6 +240,7 @@ struct PanelRootView: View {
     @State private var hoverHelp = HoverHelp()
     @StateObject private var diskUsage = DiskUsageScanner()
     @State private var gripHover = false
+    @FocusState private var searching: Bool
     /// True once a process reading has been pending for over half a second.
     @State private var slowRefresh = false
 
@@ -369,7 +367,6 @@ struct PanelRootView: View {
                 // Default text color while normal; orange/red at the
                 // same thresholds the bars use.
                 Text(cpuValueText)
-                    .rollsOnChange(cpuValueText)
                     .font(DesignTokens.numericFont(size: 12, weight: .medium))
                     .foregroundStyle(cpuSeverity == .normal
                         ? Color.primary
@@ -387,7 +384,7 @@ struct PanelRootView: View {
                     .accessibilityLabel(PanelHints.cpuGraph(window: Int(settings.historyWindowSeconds)))
             }
             if settings.showPerCoreStrip {
-                CoreStrip(loads: cpuPerCore)
+                CoreStrip(loads: cpuPerCore, calm: cpuSeverity == .normal)
             }
             if settings.expandedSections.contains(.cpu) {
                 CoreHeatmap(histories: store.snapshot.perCoreHistory,
@@ -408,7 +405,6 @@ struct PanelRootView: View {
                     .foregroundStyle(.secondary)
                 Spacer()
                 Text(memValueText)
-                    .rollsOnChange(memValueText)
                     .font(DesignTokens.numericFont(size: 12, weight: .medium))
                     .foregroundStyle(memSeverity == .normal
                         ? Color.primary
@@ -516,10 +512,11 @@ struct PanelRootView: View {
             VStack(alignment: .leading, spacing: 1) {
                 ForEach(ifaces, id: \.name) { i in
                     HStack(spacing: 6) {
-                        Text(i.name)
+                        Text(InterfaceNames.shown(i.name))
                             .font(DesignTokens.numericFont(size: 9, weight: .medium))
                             .foregroundStyle(.secondary)
-                            .frame(width: 52, alignment: .leading)
+                            .lineLimit(1)
+                            .frame(width: 76, alignment: .leading)
                         Text("↓\(formatBps(i.inPerSec, unit: settings.throughputUnit).trimmingCharacters(in: .whitespaces))")
                             .font(DesignTokens.numericFont(size: 9))
                             .foregroundStyle(.tertiary)
@@ -595,7 +592,10 @@ struct PanelRootView: View {
             Spacer()
             if store.snapshot.powerAvailable {
                 if case .ok(let p) = store.snapshot.power {
-                    powerCell("cpu", p.cpuWatts, .orange)
+                    if let w = p.cpuWatts { powerCell("cpu", w, .orange) }
+                    else if let w = p.appWatts {
+                        powerCell("apps", w, .orange).explain(PanelHints.powerApps)
+                    }
                     powerCell("gpu", p.gpuWatts, .teal)
                     if p.aneWatts >= 0.01 { powerCell("ane", p.aneWatts, .purple) }
                 } else {
@@ -676,7 +676,7 @@ struct PanelRootView: View {
                     .font(.system(size: 9))
                     .foregroundStyle(.quaternary)
                     .frame(width: 10)
-                Text(searchText.isEmpty
+                Text(panelState.search.isEmpty
                      ? "top \(shown) of \(total) visible"
                      : "\(shown) of \(total) matching")
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -692,7 +692,7 @@ struct PanelRootView: View {
     }
 
     private var rowRequest: ProcessRows.Request {
-        .init(generation: store.snapshot.processGeneration, sort: sortBy, search: searchText,
+        .init(generation: store.snapshot.processGeneration, sort: sortBy, search: panelState.search,
               byApp: settings.groupProcesses, pins: settings.pinnedPids, limit: settings.processCount,
               held: hoverFrozenPids)
     }
@@ -795,7 +795,7 @@ struct PanelRootView: View {
         .onChange(of: store.snapshot.processGeneration) { _ in
             if case .ok(let all) = store.snapshot.processes { prunePerPidState(livePids: Set(all.map(\.pid))) }
         }
-        .onChange(of: searchText) { _ in
+        .onChange(of: panelState.search) { _ in
             // Filter changes should be reflected immediately even if the
             // pointer is over the list — otherwise the user types into the
             // search box and nothing happens until they move away.
@@ -817,14 +817,16 @@ struct PanelRootView: View {
             // way when a fifth sort segment tightens the row, and six
             // characters clipped to "filte". The magnifying glass beside it
             // already says what the box is for.
-            TextField("find", text: $searchText)
+            TextField("find", text: $panelState.search)
                 .textFieldStyle(.plain)
                 .font(DesignTokens.numericFont(size: 11))
                 .frame(maxWidth: 80)
+                .focused($searching)
+                .onChange(of: panelState.findRequests) { _ in searching = true }
                 .explain(PanelHints.filterField)
                 .accessibilityLabel("Filter processes")
-            if !searchText.isEmpty {
-                Button(action: { searchText = "" }) {
+            if !panelState.search.isEmpty {
+                Button(action: { panelState.search = "" }) {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 10))
                         .foregroundStyle(.tertiary)
@@ -882,6 +884,7 @@ struct PanelRootView: View {
         if let d = store.snapshot.diskSpace {
             let used = d.totalBytes >= d.freeBytes ? d.totalBytes - d.freeBytes : 0
             let frac = d.totalBytes > 0 ? Double(used) / Double(d.totalBytes) : 0
+            let room = d.severity
             let expanded = settings.expandedSections.contains(.storage)
             VStack(alignment: .leading, spacing: DesignTokens.Space.xs) {
                 SectionHeader(expanded: expanded,
@@ -889,15 +892,15 @@ struct PanelRootView: View {
                     Text("STORAGE")
                         .font(DesignTokens.numericFont(size: 11, weight: .semibold))
                         .foregroundStyle(.secondary)
-                    UsageBar(load: frac, height: 6)
+                    UsageBar(load: frac, height: 6, color: room == .normal ? DesignTokens.diskTint : DesignTokens.severityColor(room))
                     Spacer()
-                    Text("\(formatBytes(Double(d.freeBytes))) free")
+                    Text("\(formatDisk(d.freeBytes)) free")
                         .font(DesignTokens.numericFont(size: 10))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(room == .normal ? Color.secondary : DesignTokens.severityColor(room))
                 }
                 .frame(height: 16)
-                .explain(PanelHints.storage(used: formatBytes(Double(used)),
-                                            total: formatBytes(Double(d.totalBytes))))
+                .explain(PanelHints.storage(used: formatDisk(used),
+                                            total: formatDisk(d.totalBytes)))
                 if expanded {
                     storageUsage
                         .padding(.bottom, DesignTokens.Space.s)
@@ -929,7 +932,7 @@ struct PanelRootView: View {
                     HStack(spacing: 4) {
                         Text("~/\(e.name)").lineLimit(1).truncationMode(.middle)
                         Spacer(minLength: 2)
-                        Text(formatBytes(Double(e.bytes))).foregroundStyle(.secondary)
+                        Text(formatDisk(e.bytes)).foregroundStyle(.secondary)
                     }
                     .contentShape(Rectangle())
                 }
@@ -1090,10 +1093,12 @@ struct PanelRootView: View {
             lines.append("DISK     ↓\(formatBps(dk.inPerSec, unit: unit).trimmingCharacters(in: .whitespaces)) ↑\(formatBps(dk.outPerSec, unit: unit).trimmingCharacters(in: .whitespaces))")
         }
         if let d = s.diskSpace {
-            lines.append("STORAGE  \(formatBytes(Double(d.freeBytes))) free of \(formatBytes(Double(d.totalBytes)))")
+            lines.append("STORAGE  \(formatDisk(d.freeBytes)) free of \(formatDisk(d.totalBytes))")
         }
         if case .ok(let p) = s.power {
-            lines.append(String(format: "POWER    cpu %.2fW gpu %.2fW ane %.2fW", p.cpuWatts, p.gpuWatts, p.aneWatts))
+            let cpu = p.cpuWatts.map { String(format: "cpu %.2fW", $0) }
+                ?? p.appWatts.map { String(format: "apps %.2fW", $0) } ?? "cpu not measured"
+            lines.append("POWER    " + cpu + String(format: " gpu %.2fW ane %.2fW", p.gpuWatts, p.aneWatts))
         }
         if let b = s.battery {
             let state = b.charging ? " charging" : (b.onAC ? " on AC" : "")
@@ -1128,9 +1133,7 @@ struct PanelRootView: View {
     /// Memory here is the physical footprint (what Activity Monitor's "Memory"
     /// column shows), not RSS — RSS counts shared framework pages and would
     /// over-report the canary's true cost ~2.5× (e.g. 146 MB RSS vs ~59 MB
-    /// footprint). The process list still shows RSS, which is the only memory
-    /// metric readable for every PID sudoless; our own PID can always read
-    /// footprint, so the one number that's about *our* discipline is honest.
+    /// footprint). The process list shows the same quantity.
     @ViewBuilder
     private var selfCostReadout: some View {
         if let s = selfSample {
@@ -1375,12 +1378,11 @@ struct PanelRootView: View {
 private struct UsageBar: View {
     let load: Double
     let height: CGFloat
-    var warn: Double = 0.60
-    var critical: Double = 0.85
+    let color: Color
 
     var body: some View {
         // No minimum width: an empty bar must read as empty.
-        BarLayers(values: [load], colors: [DesignTokens.loadNSColor(load, warn: warn, critical: critical)],
+        BarLayers(values: [load], colors: [NSColor(color)],
                   track: NSColor.secondaryLabelColor.withAlphaComponent(0.18))
         .frame(height: height)
     }
@@ -1488,15 +1490,6 @@ private struct PickerWidth: ViewModifier {
         } else {
             content.frame(width: PanelRootView.pickerWidth(segments: segments))
         }
-    }
-}
-
-extension View {
-    /// Roll a changing figure from its old value to the new one, so a tick
-    /// reads as the number moving rather than being replaced.
-    func rollsOnChange(_ value: String) -> some View {
-        contentTransition(.numericText())
-            .animation(Motion.slow, value: value)
     }
 }
 
@@ -1610,6 +1603,9 @@ private struct MemoryPoolsView: View {
 private struct CoreStrip: View {
     @EnvironmentObject var settings: SettingsStore
     let loads: [Double]
+    /// A full core on a Mac that is keeping up is the Mac doing its job, so
+    /// the strip takes trouble's colours only when the CPU figure does.
+    let calm: Bool
 
     var body: some View {
         // Before the first reading, empty bars hold the strip's real size.
@@ -1619,7 +1615,7 @@ private struct CoreStrip: View {
         let perRow = Int((Double(count) / Double(rows)).rounded(.up))
         let warn = settings.severityThresholds.cpuWarn, critical = settings.severityThresholds.cpuCritical
         BarLayers(values: values,
-                  colors: values.map { DesignTokens.loadNSColor($0, warn: warn, critical: critical) },
+                  colors: values.map { calm ? NSColor(DesignTokens.cpuTint) : DesignTokens.loadNSColor($0, warn: warn, critical: critical) },
                   perRow: perRow, track: NSColor.secondaryLabelColor.withAlphaComponent(0.18))
         .frame(height: CGFloat(rows * 8 + (rows - 1) * 2))
         .explain(PanelHints.coreStrip)
@@ -1659,14 +1655,14 @@ private struct ThroughputCell: View {
                     Text("↓")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(arrowColor(base: .systemGreen, bps: inBps))
-                    Text(inText).rollsOnChange(inText)
+                    Text(inText)
                         .font(DesignTokens.numericFont(size: 11))
                 }
                 HStack(spacing: 2) {
                     Text("↑")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(arrowColor(base: .systemRed, bps: outBps))
-                    Text(outText).rollsOnChange(outText)
+                    Text(outText)
                         .font(DesignTokens.numericFont(size: 11))
                 }
             }
@@ -1756,7 +1752,6 @@ private struct ThroughputCell: View {
 private struct ProcessSkeleton: View {
     @State private var shown = false
     @State private var dim = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 1) {
@@ -1781,8 +1776,7 @@ private struct ProcessSkeleton: View {
             try? await Task.sleep(nanoseconds: PanelRootView.skeletonDelayNanos)
             guard !Task.isCancelled else { return }
             withAnimation(Motion.slow) { shown = true }
-            guard !reduceMotion else { return }
-            withAnimation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true)) { dim = true }
+            withAnimation(Motion.breathe) { dim = !Motion.reduced }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Reading processes")
@@ -1807,8 +1801,45 @@ struct ProcessList: View {
     /// The last list that had rows, shown dimmed while a fresh one is measured.
     @State private var lastRanked: [ProcSample] = []
     @State private var hovered: Int32?
+    @EnvironmentObject var panelState: PanelState
 
     var body: some View {
+        ScrollViewReader { proxy in
+            scroller
+                .onReceive(panelState.keys) { key in
+                    act(on: key)
+                    if let id = panelState.selected { withAnimation(Motion.fast) { proxy.scrollTo(id) } }
+                }
+        }
+    }
+
+    /// Up and down move the ring, Return opens the row, ⌘C copies it.
+    private func act(on key: PanelKeys) {
+        let rows = list.rows
+        guard !rows.isEmpty else { return }
+        let at = panelState.selected.flatMap { id in rows.firstIndex { $0.pid == id } }
+        switch key {
+        case .down: panelState.selected = rows[min((at ?? -1) + 1, rows.count - 1)].pid
+        case .up:   panelState.selected = rows[max((at ?? rows.count) - 1, 0)].pid
+        case .toggle:
+            guard let at else { return }
+            toggle(rows[at].pid)
+        case .copy:
+            guard let at else { return }
+            let p = rows[at], pb = NSPasteboard.general
+            pb.clearContents()
+            pb.setString([p.title, p.identity?.detail, "\(String(format: "%.1f%%", p.cpu * 100)) CPU",
+                          formatBytes(Double(p.memBytes)), "pid \(p.pid)", pidPath[p.pid]]
+                .compactMap { $0 }.joined(separator: "  "), forType: .string)
+        default: break
+        }
+    }
+
+    private func toggle(_ pid: Int32) {
+        if expandedPids.contains(pid) { expandedPids.remove(pid) } else { expandedPids.insert(pid) }
+    }
+
+    private var scroller: some View {
         ScrollView {
             switch metric {
             case .measuring:
@@ -1873,6 +1904,10 @@ struct ProcessList: View {
                 .overlay(
                     RoundedRectangle(cornerRadius: 6)
                         .strokeBorder(Color.primary.opacity(expanded ? 0.10 : 0), lineWidth: 0.5)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 5)
+                        .strokeBorder(Color.accentColor.opacity(panelState.selected == p.pid ? 0.9 : 0), lineWidth: 1.5)
                 )
             }
         }
@@ -1956,11 +1991,7 @@ struct ProcessList: View {
         .onHover { over in if over { hovered = p.pid } else if hovered == p.pid { hovered = nil } }
         .contentShape(Rectangle())
         .onTapGesture {
-            if expandedPids.contains(p.pid) {
-                expandedPids.remove(p.pid)
-            } else {
-                expandedPids.insert(p.pid)
-            }
+            toggle(p.pid)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(processRowLabel(for: p))
@@ -2400,6 +2431,16 @@ private func formatBps(_ bps: Double, unit: ThroughputUnit) -> String {
     if bps < 0  { return "—" }
     if bps < 50 { return "  0K\(unit.letter)/s" }
     return GlyphRenderer.formatBps(bps, unit: unit) + "/s"
+}
+
+/// Disk sizes count in thousands, as Finder and the maker's label do. Memory
+/// counts in 1,024s, as Activity Monitor does.
+func formatDisk(_ bytes: UInt64) -> String {
+    let b = Double(bytes)
+    if b >= 1e12 { return String(format: "%.2f TB", b / 1e12) }
+    if b >= 1e9  { return String(format: b >= 1e11 ? "%.0f GB" : "%.1f GB", b / 1e9) }
+    if b >= 1e6  { return String(format: "%.0f MB", b / 1e6) }
+    return String(format: "%.0f KB", b / 1e3)
 }
 
 private func formatBytes(_ bytes: Double) -> String {

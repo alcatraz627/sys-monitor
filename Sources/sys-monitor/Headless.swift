@@ -3,7 +3,8 @@ import Foundation
 /// The commands other tools call: they print one answer and exit, so nothing
 /// polls this Mac while nobody is asking.
 ///
-///   --json [--hours N]   the machine now, plus N hours of history
+///   --json [--hours N]   the machine now, plus N hours of history (--dump is the
+///                        same, under the name every Mac app here answers to)
 ///   --who <pid>          what one process is, on one line
 ///   --names              what every process is, for checking the naming rules
 ///
@@ -11,7 +12,7 @@ import Foundation
 /// appear in it: only app, script and project names do.
 enum Headless {
     static func run(_ args: [String]) -> Int32? {
-        if args.contains("--json") {
+        if args.contains("--json") || args.contains("--dump") {
             let hours = value("--hours", in: args).flatMap(Double.init) ?? 0
             guard let answer = json(hours: min(max(hours, 0), 24 * Double(HistoryStore.daysKept))) else {
                 FileHandle.standardError.write(Data("sys-monitor could not read this Mac's counters.\n".utf8))
@@ -127,8 +128,8 @@ enum Headless {
             "net_up_mbps": mbps(rate(n0?.outBytes, n1?.outBytes)),
             "disk_read_mb_s": orNull(rate(d0?.readBytes, d1?.readBytes).map { number($0 / 1_048_576, 1) }),
             "disk_write_mb_s": orNull(rate(d0?.writeBytes, d1?.writeBytes).map { number($0 / 1_048_576, 1) }),
-            "storage_free_gb": orNull(space.map { gb($0.freeBytes) }),
-            "storage_total_gb": orNull(space.map { gb($0.totalBytes) }),
+            "storage_free_gb": orNull(space.map { number(Double($0.freeBytes) / 1e9, 1) }),
+            "storage_total_gb": orNull(space.map { number(Double($0.totalBytes) / 1e9, 1) }),
             "heat": heat.word,
             "battery_pct": orNull(battery?.percent),
             "battery_charging": orNull(battery?.charging),

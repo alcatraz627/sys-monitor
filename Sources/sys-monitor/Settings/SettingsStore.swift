@@ -93,6 +93,7 @@ public final class SettingsStore: ObservableObject {
     private static let kShowPids   = "showPids"
     private static let kAppearance = "appearance"
     private static let kHistory    = "recordHistory"
+    private static let kHotkey     = "panelHotkey"
     private static let kAlertsOn   = "alertsEnabled"
     private static let kAlertCpu   = "alertCpuThreshold"
     private static let kAlertMem   = "alertMemThreshold"
@@ -252,6 +253,13 @@ public final class SettingsStore: ObservableObject {
         didSet { defaults.set(appearance.rawValue, forKey: Self.kAppearance) }
     }
 
+    /// The key that opens the panel from any app.
+    @Published public var hotkey: PanelHotkey {
+        didSet { defaults.set(hotkey.rawValue, forKey: Self.kHotkey) }
+    }
+    /// True when another app already holds that key. Not stored.
+    @Published public var hotkeyTaken = false
+
     /// Whether a line a minute is kept on disk for the day view.
     @Published public var recordHistory: Bool {
         didSet { defaults.set(recordHistory, forKey: Self.kHistory) }
@@ -355,6 +363,7 @@ public final class SettingsStore: ObservableObject {
         self.showCoverageRow  = (defaults.object(forKey: Self.kCoverage) as? Bool) ?? true
         self.showPids = defaults.bool(forKey: Self.kShowPids)
         self.appearance = Appearance(rawValue: defaults.string(forKey: Self.kAppearance) ?? "") ?? .system
+        self.hotkey = PanelHotkey(rawValue: defaults.string(forKey: Self.kHotkey) ?? "") ?? .optionCommandM
         self.recordHistory = (defaults.object(forKey: Self.kHistory) as? Bool) ?? true
         let storedPins = (defaults.object(forKey: Self.kPinnedPids) as? [Int]) ?? []
         self.pinnedPids = Set(storedPins.map(Int32.init))
@@ -406,6 +415,13 @@ public final class SettingsStore: ObservableObject {
         }
     }
 
+    /// The same for the readings kept on a notched display, which follow the
+    /// order of the full list.
+    public func setNarrowCell(_ cell: BarCell, enabled: Bool) {
+        let next = barCells.filter { $0 == cell ? enabled : narrowBarCells.contains($0) }
+        if !next.isEmpty { narrowBarCells = next }
+    }
+
     /// Restore the user-tunable preferences to their shipped defaults. Each
     /// assignment writes through via its didSet. Deliberately leaves system
     /// / window state alone: launch-at-login (a real OS registration),
@@ -435,6 +451,7 @@ public final class SettingsStore: ObservableObject {
         showPids = false
         appearance = .system
         recordHistory = true
+        hotkey = .optionCommandM
     }
 
     /// Pin or unpin a process by pid (the row's "watch" toggle).

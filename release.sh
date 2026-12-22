@@ -11,12 +11,20 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VER=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Resources/Info.plist)
-APP="sys-monitor.app"
+VER=$(cat VERSION)
+# Assembled apart from ./sys-monitor.app: two copies on disk that both carry the
+# widget would both register it.
+STAGE=".build/stage"
+APP="${STAGE}/sys-monitor.app"
 ZIP="sys-monitor-${VER}.zip"
 
 echo "[release] building v${VER}"
 ./build.sh release
+rm -rf "${STAGE}"
+mkdir -p "${STAGE}"
+cp -R sys-monitor.app "${STAGE}/"
+Widget/build-widget.sh "${APP}"
+codesign --force --sign - "${APP}"
 
 # ditto is Apple's recommended archiver — preserves the bundle's symlinks and
 # signature (plain `zip` can corrupt a .app). --norsrc --noextattr keeps the

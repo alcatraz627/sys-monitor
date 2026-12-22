@@ -4,10 +4,8 @@ import PackageDescription
 // sys-monitor — htop-inspired macOS menu-bar system monitor.
 //
 // One executable product, `sys-monitor`. SPM builds a bare binary under
-// .build/<config>/; build.sh wraps it into a .app bundle (with Info.plist
-// carrying LSUIElement) and ad-hoc-signs it. This shape is required because
-// an SPM executable cannot set LSUIElement itself — only a bundled Info.plist
-// can — and a menu-bar app needs LSUIElement to suppress the Dock icon.
+// .build/<config>/, and build.sh wraps it into a signed .app. The app hides its
+// own Dock icon at launch, so the bundle needs no LSUIElement key.
 //
 // No XCTest target: XCTest ships with full Xcode, not the Command Line Tools
 // this project builds under. The regression suite runs instead as a binary

@@ -36,7 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             store: store, settings: settings, coordinator: coordinator
         )
 
-        let settingsWindow = SettingsWindowController(settings: settings) {
+        let settingsWindow = SettingsWindowController(settings: settings, store: store) {
             [weak panelController] in panelController?.close()
         }
         panelController.onShowSettings = { [weak settingsWindow] in
@@ -89,11 +89,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         coordinator.updateSeverityThresholds(settings.severityThresholds)
         coordinator.updateHistoryWindow(settings.historyWindowSeconds)
 
-        // Global hotkey (⌥⌘M) toggles the panel from any app — same action
-        // as a left-click on the menu-bar icon. No Accessibility permission
-        // needed (Carbon RegisterEventHotKey).
+        // One key opens the panel from any app, like a click on the menu bar
+        // item. It needs no Accessibility permission.
         let hotkey = GlobalHotkey { [weak panelController] in panelController?.toggle() }
-        hotkey.register()
+        settings.$hotkey
+            .sink { [weak settings] k in
+                let ok = hotkey.register(k)
+                DispatchQueue.main.async { settings?.hotkeyTaken = !ok }
+            }
+            .store(in: &cancellables)
         self.globalHotkey = hotkey
 
         self.settings = settings
@@ -264,9 +268,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func openSettings() { settingsWindowController?.show() }
 
-    /// Clicking the Dock icon while Settings is closed opens it again.
+    /// Opening the app again, from Spotlight or by clicking its widget, shows
+    /// the panel.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        if !hasVisibleWindows { settingsWindowController?.show() }
+        if !hasVisibleWindows { panelController?.show() }
         return true
     }
 

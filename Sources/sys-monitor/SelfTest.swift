@@ -642,8 +642,9 @@ func runSelfTest() -> Int32 {
 
     print("Network per-interface split (7.3)")
     if let nc = try? NetworkSampler().read() {
-        let sumIn  = nc.perInterface.values.reduce(UInt64(0)) { $0 &+ $1.inBytes }
-        let sumOut = nc.perInterface.values.reduce(UInt64(0)) { $0 &+ $1.outBytes }
+        let carriers = nc.perInterface.filter { !InterfaceNames.ridesOnAnother($0.key) }
+        let sumIn  = carriers.values.reduce(UInt64(0)) { $0 &+ $1.inBytes }
+        let sumOut = carriers.values.reduce(UInt64(0)) { $0 &+ $1.outBytes }
         // The split is a subset of the aggregate (a name lookup can drop one),
         // so it must never exceed it.
         check("per-interface in-bytes sum ≤ aggregate", sumIn <= nc.inBytes, "sum \(sumIn) agg \(nc.inBytes)")
@@ -1407,6 +1408,148 @@ func runSelfTest() -> Int32 {
               status(false, nil, true, false).hasPrefix("Stopped early"))
         check("a finished scan keeps the plain label",
               status(false, nil, true, true) == "Largest folders in your home")
+    }
+
+    print("Process names")
+    do {
+        func id(_ name: String, _ path: String? = nil, _ args: [String] = [], in project: String? = nil) -> ProcessIdentity {
+            ProcessNaming.identify(.init(name: name, path: path, args: args, project: project))
+        }
+        let server = id("node", "/opt/homebrew/bin/node", ["node", "/x/web/server.js", "--port", "3000"], in: "web")
+        check("node is named for its script and project", server.title == "server.js" && server.detail == "node in web", "\(server)")
+        let entry = id("node", "/opt/homebrew/bin/node", ["node", "/x/payments/index.js"])
+        check("an entry point called index.js takes its folder's name", entry.title == "payments/index.js", entry.title)
+        let tab = id("Google Chrome Helper (Renderer)",
+                     "/Applications/Google Chrome.app/Contents/Frameworks/F.framework/Helpers/Google Chrome Helper (Renderer).app/Contents/MacOS/Google Chrome Helper (Renderer)",
+                     ["x", "--type=renderer"])
+        check("a renderer is a Chrome tab and counts towards Chrome", tab.title == "Chrome tab" && tab.owner == "Google Chrome", "\(tab)")
+        let agent = id("2.1.162", "/Users/a/.local/share/claude/versions/2.1.162", ["claude", "-n", "sb"], in: "switchboard")
+        check("a tool installed under its version number is still named", agent.title == "Claude: sb" && agent.owner == "Claude Code", "\(agent)")
+        let mcp = id("node", "/opt/homebrew/bin/node", ["npm exec @playwright/mcp@latest --headless"])
+        check("an agent's helper is named for what it reaches", mcp.title == "playwright tools", mcp.title)
+        let secret = id("python3", "/usr/bin/python3", ["python3", "-c", "login(password='hunter2')"])
+        check("inline code is never shown", !"\(secret)".contains("hunter2"), "\(secret)")
+        // The kernel's own layout: count, path, padding, arguments, environment.
+        let raw: [UInt8] = [2, 0, 0, 0] + Array("/bin/x\0\0\0a\0b c\0SECRET=1\0".utf8)
+        check("the environment after the arguments is never read", ProcessNamer.parseArguments(raw[...]) == ["a", "b c"],
+              "\(ProcessNamer.parseArguments(raw[...]))")
+        let owners = AppUse.total([
+            ProcSample(pid: 1, name: "a", cpu: 0.5, memBytes: 10, diskBps: 0, netBps: 0),
+            ProcSample(pid: 2, name: "b", cpu: 0.6, memBytes: 10, diskBps: 0, netBps: 0),
+            ProcSample(pid: 3, name: "a", cpu: 0.4, memBytes: 10, diskBps: 0, netBps: 0),
+        ]) { $0.name }
+        check("usage adds up by owner, busiest first", owners.first?.name == "a" && owners.first?.processes == 2, "\(owners)")
+    }
+
+    print("History")
+    do {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("sysmon-selftest-\(getpid())")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = HistoryStore(folder: folder), now = Date(), end = Int(now.timeIntervalSince1970)
+        func minute(_ ago: Int, cpu: Double = 0.2, queue: Double = 0.1, who: String = "x", c: Double = 6) -> HistoryMinute {
+            HistoryMinute(t: end - ago * 60, cpu: cpu, mem: 0.5, swap: 0, down: 0, up: 0, read: 0, write: 0, bat: nil,
+                          queue: queue, hot: nil, span: 60, who: [.init(n: who, c: c, m: 100)])
+        }
+        store.append(minute(2)); store.append(minute(1))
+        // What a crash part-way through a line leaves behind.
+        if let h = try? FileHandle(forWritingTo: store.file(for: now)) { h.seekToEndOfFile(); h.write(Data("{\"t\":1\n".utf8)); try? h.close() }
+        store.append(minute(0))
+        check("minutes read back, a broken line left out", store.load(since: now.addingTimeInterval(-600), now: now).count == 3)
+        let old = now.addingTimeInterval(-20 * 86_400)
+        try? Data("{}\n".utf8).write(to: store.file(for: old))
+        store.prune(now: now)
+        check("days past the limit go and today stays",
+              !FileManager.default.fileExists(atPath: store.file(for: old).path)
+              && FileManager.default.fileExists(atPath: store.file(for: now).path))
+        // Ten busy minutes with one quiet one inside, then calm, then a short burst.
+        let day = (0..<40).map { i -> HistoryMinute in
+            let ago = 40 - i, busy = (5..<15).contains(i) && i != 9 || (30..<33).contains(i)
+            return minute(ago, cpu: busy ? 0.9 : 0.1, queue: busy ? 2 : 0.1, who: busy ? "build" : "idle", c: busy ? 60 : 1)
+        }
+        let s = HistorySummary(day)
+        check("one quiet minute does not split a busy stretch, and a burst is not one",
+              s.longestBusy.map { ($0.to - $0.from) / 60 == 9 && $0.who == "build" } == true, "\(String(describing: s.longestBusy))")
+        check("time adds up by app", s.users.first?.name == "build" && s.minutes == 40, "\(s.users)")
+        let thin = Headless.points(day, atMost: 10)
+        check("thinning keeps the spikes", thin.count <= 10 && thin.contains { $0.cpu == 0.9 }, "\(thin.count)")
+    }
+
+    print("Verdict")
+    do {
+        let users = [AppUse(name: "Big", cores: 0.1, bytes: 9, processes: 1), AppUse(name: "Hot", cores: 4, bytes: 1, processes: 1)]
+        func v(_ c: MetricSeverity, _ m: MetricSeverity, _ u: Double? = 0.3, _ h: Heat = .normal) -> Verdict {
+            Verdict.make(cpu: c, memory: m, utilisation: u, users: users, heat: h)
+        }
+        check("short memory outranks a busy CPU and names the largest app", v(.warn, .warn).who == "Big")
+        check("an overloaded CPU names the busiest app", v(.critical, .normal).level == .overloaded && v(.critical, .normal).who == "Hot")
+        check("hard work with no queue stays calm", v(.normal, .normal, 0.95).level == .calm)
+        check("heat is said when nothing else is wrong", v(.normal, .normal, 0.3, .slowed).headline == "Slowed by heat")
+        check("no reading is not calm", v(.normal, .normal, nil).level == .waiting)
+    }
+
+    print("Process rows")
+    do {
+        let rows = ProcessRows()
+        func sample(_ pid: Int32, _ cpu: Double) -> ProcSample {
+            ProcSample(pid: pid, name: "p\(pid)", cpu: cpu, memBytes: 1, diskBps: 0, netBps: 0)
+        }
+        var ask = ProcessRows.Request(generation: 1, limit: 2)
+        check("the list is cut to its limit, busiest first",
+              rows.answer(ask, from: .ok([sample(1, 0.1), sample(2, 0.9), sample(3, 0.5)])).rows.map(\.pid) == [2, 3])
+        ask.generation = 2; ask.held = [2, 3]
+        check("under the pointer rows keep their places",
+              rows.answer(ask, from: .ok([sample(1, 9), sample(2, 0.1), sample(3, 0.5)])).rows.map(\.pid) == [2, 3])
+        ask.held = nil; ask.pins = [1]; ask.generation = 3
+        check("a pinned row comes first", rows.answer(ask, from: .ok([sample(1, 0), sample(2, 0.9), sample(3, 0.5)])).rows.first?.pid == 1)
+    }
+
+    print("Keys, settings search and motion")
+    do {
+        check("⌘C copies the row, and the text while typing",
+              PanelKeys.action(code: 8, characters: "c", command: true, typing: false) == .copy
+              && PanelKeys.action(code: 8, characters: "c", command: true, typing: true) == nil)
+        check("a plain letter is left for the search field",
+              PanelKeys.action(code: 3, characters: "f", command: false, typing: false) == nil)
+        let ids = SettingItem.all.map(\.id)
+        check("every setting is findable once", Set(ids).count == ids.count)
+        check("search finds a setting by a word it does not show", SettingItem.matching("theme").first?.id == "appearance")
+        // Read from the sources, so it runs only on a Mac that has them.
+        let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        let files = FileManager.default.enumerator(at: here, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []
+        let stray = files.filter { $0.pathExtension == "swift" && !["Motion.swift", "SelfTest.swift"].contains($0.lastPathComponent) }
+            .filter { f in
+                let text = (try? String(contentsOf: f, encoding: .utf8)) ?? ""
+                return [".easeInOut", ".easeOut", ".spring(", ".timingCurve(", "numericText"].contains(where: text.contains)
+            }
+        check("every animation comes from Motion", stray.isEmpty, stray.map(\.lastPathComponent).joined(separator: ", "))
+    }
+
+    print("Menu bar redraws, network, storage")
+    do {
+        typealias Shown = GlyphRenderer.Shown
+        let a = Shown(state: "ok", percents: [0.50], rates: [1_000_000])
+        check("a one-point change waits", !Shown(state: "ok", percents: [0.51], rates: [1_050_000]).differs(from: a, age: 5))
+        check("a real change is drawn", Shown(state: "ok", percents: [0.53], rates: [1_000_000]).differs(from: a, age: 5)
+              && Shown(state: "ok", percents: [0.50], rates: [2_000_000]).differs(from: a, age: 5))
+        check("a change of state never waits", Shown(state: "hot", percents: [0.50], rates: [1_000_000]).differs(from: a, age: 0))
+        check("a small change is drawn in the end", Shown(state: "ok", percents: [0.51], rates: [1_000_000]).differs(from: a, age: 60))
+        check("a VPN is not counted on top of the Wi-Fi that carries it",
+              InterfaceNames.ridesOnAnother("utun4") && !InterfaceNames.ridesOnAnother("en0"))
+        if let nc = try? NetworkSampler().read() {
+            let own = nc.perInterface.filter { !InterfaceNames.ridesOnAnother($0.key) }.values.reduce(UInt64(0)) { $0 &+ $1.inBytes }
+            check("the network total leaves tunnels out", own == nc.inBytes, "own \(own) total \(nc.inBytes)")
+        }
+        func room(_ free: UInt64, of total: UInt64) -> MetricSeverity { DiskSpaceSample(freeBytes: free * 1_000_000_000, totalBytes: total * 1_000_000_000).severity }
+        check("storage colours by room left", room(100, of: 994) == .normal && room(40, of: 994) == .warn && room(9, of: 994) == .critical)
+        check("disk sizes count in thousands", formatDisk(100_300_000_000) == "100 GB" && formatDisk(9_700_000_000) == "9.7 GB")
+    }
+
+    print("zrecover")
+    do {
+        let line = #"{"ts": "2026-12-21T10:00:00", "action": "kill", "ok": true, "cmd": "/opt/homebrew/bin/node /x/server.js", "reason": "cpu held"}"#
+        let stop = ZrecoverLog.stop(from: Data(line.utf8))
+        check("a stop is named as the panel names it", stop?.name == "server.js" && stop?.why == "held the CPU", "\(String(describing: stop))")
+        check("a rehearsed stop is not one", ZrecoverLog.stop(from: Data(line.replacingOccurrences(of: "\"ok\": true", with: "\"dry_run\": true").utf8)) == nil)
     }
 
     print(failures == 0 ? "\nALL PASS" : "\n\(failures) FAILURE(S)")

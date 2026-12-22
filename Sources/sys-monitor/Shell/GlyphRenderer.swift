@@ -211,6 +211,50 @@ public struct GlyphRenderer {
         return parts.joined(separator: ";")
     }
 
+    /// Whether a new image is worth its cost. Handing macOS a new menu bar image
+    /// costs about 14 ms of CPU, most of what this app uses while idle, and a
+    /// download reading 1.21 then 1.23 MB/s tells nobody anything. So a small
+    /// step waits, for up to `patience`, and a change of state never does.
+    struct Shown: Equatable {
+        /// Severities, missing readings, battery: any change is drawn.
+        var state = ""
+        var percents: [Double] = []
+        var rates: [Double] = []
+
+        static let patience: TimeInterval = 20
+
+        func differs(from old: Shown, age: TimeInterval) -> Bool {
+            if state != old.state || percents.count != old.percents.count || rates.count != old.rates.count { return true }
+            if self == old { return false }
+            if age >= Self.patience { return true }
+            return zip(percents, old.percents).contains { abs($0 - $1) >= 0.02 }
+                || zip(rates, old.rates).contains { abs($0 - $1) > max(30_000, 0.3 * max($0, $1)) }
+        }
+    }
+
+    func shown(_ s: MetricsSnapshot) -> Shown {
+        var out = Shown()
+        for cell in cells {
+            switch cell {
+            case .cpu:
+                out.percents.append(Self.cpuLoad(s))
+                out.state += "c\(Self.cpuSeverityCell(s, warn: thresholds.cpuWarn))\(Self.cpuPercentText(s) == "—")"
+            case .mem:
+                out.percents.append(Self.memLoad(s))
+                out.state += "m\(Self.memSeverity(s, warn: thresholds.memWarn, critical: thresholds.memCritical))\(Self.memPercentText(s) == "—")"
+            case .net:
+                out.rates += [Self.netDownBps(s), Self.netUpBps(s)]
+                out.state += "n\(Self.netDownBps(s) < 0)"
+            case .disk:
+                out.rates += [Self.diskReadBps(s), Self.diskWriteBps(s)]
+                out.state += "d\(Self.diskReadBps(s) < 0)"
+            case .battery:
+                out.state += s.battery.map { "b\($0.percent)\($0.charging)\($0.onAC)" } ?? "b-"
+            }
+        }
+        return out
+    }
+
     public func render(snapshot: MetricsSnapshot) -> NSImage {
         // Cell widths re-measured each tick from the actual rendered
         // text. The widget reflows on digit-count changes (e.g. "9%" →

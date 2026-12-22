@@ -14,6 +14,13 @@ final class PanelState: ObservableObject {
     /// closes it. Occlusion demotes the sampling tier instead of
     /// dismissing, and screen lock still closes unconditionally.
     @Published var isPinned = false
+    /// The row the keyboard is on, by pid.
+    @Published var selected: Int32?
+    /// The search text, held here so Escape can clear it before it closes.
+    @Published var search = ""
+    /// Goes up when the search field should take the keyboard.
+    @Published var findRequests = 0
+    let keys = PassthroughSubject<PanelKeys, Never>()
 }
 
 /// Owns the dropdown panel and the click-outside event monitor.
@@ -32,6 +39,7 @@ final class PanelController {
     private weak var statusItem: NSStatusItem?
     private var panel: DropPanel?
     private var clickMonitor: Any?
+    private var keyMonitor: Any?
     private var occlusionObserver: NSObjectProtocol?
     private var spaceObserver: NSObjectProtocol?
     private var resizeObserver: NSObjectProtocol?
@@ -76,6 +84,8 @@ final class PanelController {
         // preference for how the panel behaves, and resetting it here
         // would force re-pinning on every open.
         removeClickMonitor()
+        if let m = keyMonitor { NSEvent.removeMonitor(m); keyMonitor = nil }
+        panelState.selected = nil
         removeVisibilityObservers()
         panel?.orderOut(nil)
         panelFeed = nil
@@ -123,6 +133,9 @@ final class PanelController {
         timer.tolerance = 10
         RunLoop.main.add(timer, forMode: .common)
         historyTimer = timer
+        // The height the owner chose. A section opened last time may have grown
+        // the window past it.
+        panel.setContentSize(NSSize(width: 360, height: settings.panelHeight))
         anchor(panel: panel)
         // Fades in where it hangs. The window itself never moves, so nothing
         // is laid out for the sake of the effect.
@@ -141,6 +154,7 @@ final class PanelController {
         panel.fitToContentHeight()
         coordinator.enterOpenTier()
         installClickMonitor()
+        installKeyMonitor()
         installVisibilityObservers(panel: panel)
     }
 
@@ -269,9 +283,11 @@ final class PanelController {
     }
 
     private func commitDraggedHeight() {
-        guard let panel else { return }
+        guard let panel, let start = dragStartHeight else { return }
         dragStartHeight = nil
-        settings.panelHeight = Double(panel.frame.height)
+        // A click on the grip is not a choice of height.
+        guard abs(panel.frame.height - start) > 1 else { return }
+        settings.panelHeight = Double(min(panel.frame.height, panel.maxSize.height))
     }
 
     // MARK: - Positioning
@@ -295,6 +311,42 @@ final class PanelController {
         // this top edge instead of climbing into the menu bar and being shoved
         // back onto the screen.
         (panel as? DropPanel)?.keepsTopEdge = true
+    }
+
+    // MARK: - Keys
+
+    private func installKeyMonitor() {
+        if let m = keyMonitor { NSEvent.removeMonitor(m) }
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
+            MainActor.assumeIsolated { self?.handle(e) == true } ? nil : e
+        }
+    }
+
+    /// True when the panel used the key.
+    private func handle(_ e: NSEvent) -> Bool {
+        guard let panel, e.window === panel else { return false }
+        let mods = e.modifierFlags.intersection([.command, .option, .control])
+        guard mods.isEmpty || mods == .command else { return false }
+        let typing = panel.firstResponder is NSTextView
+        guard let key = PanelKeys.action(code: e.keyCode, characters: e.charactersIgnoringModifiers,
+                                         command: mods == .command, typing: typing) else { return false }
+        switch key {
+        case .clear:
+            if !panelState.search.isEmpty { panelState.search = "" }
+            else if !isPinned { close() }
+        case .close:  close()
+        case .find:   panelState.findRequests += 1
+        case .cpu:    settings.defaultSort = .cpu
+        case .mem:    settings.defaultSort = .mem
+        case .disk:   settings.defaultSort = .disk
+        case .net:    settings.defaultSort = .net
+        case .power:  settings.defaultSort = .pwr
+        case .byApp:  settings.groupProcesses.toggle()
+        case .day:    settings.toggleSection(.day)
+        case .up, .down, .toggle, .copy: panelState.keys.send(key)
+        case .open, .settings: return false
+        }
+        return true
     }
 
     // MARK: - Click-outside dismiss

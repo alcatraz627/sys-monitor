@@ -13,9 +13,11 @@ project was built from — accurate as history, but predates v2/v2.1 features) a
 |-----|------------|
 | [00-overview.md](00-overview.md) | **Current** architecture + per-module map + feature→file index |
 | [14-panel-spec.md](14-panel-spec.md) | **Current** product spec of the panel: what each surface is, the principles behind the flow, what it is for, and the known divergences |
+| [18-ideas.md](18-ideas.md) | What to build next, the rules the look follows, and what was tried and dropped |
+| [19-phone-contract.md](19-phone-contract.md) | **Current** the JSON other tools read |
 | [15-zoom.md](15-zoom.md) | **Current** why panel zoom is off, the seven approaches that failed and what killed each, and the metric-scaling path that remains |
 | [09-manual-checks.md](09-manual-checks.md) | The human-glance checklist — pixel/interaction items automated checks can't cover |
-| [11-perf-audit.md](11-perf-audit.md) | Measured footprint + ranked findings (2026-06-18) |
+| [11-perf-audit.md](11-perf-audit.md) | What it costs, measured, and why |
 | [17-audit-2026-11.md](17-audit-2026-11.md) | Accuracy and usability audit, 2026-11-12, with the widget's state |
 
 Runtime regression coverage is the binary itself: `sys-monitor --self-test`
@@ -42,6 +44,9 @@ by `00-overview.md` but the reasoning is still the best "why is it like this."
 | [06-architecture-audit.md](06-architecture-audit.md) | v2 independent architecture audit |
 | [07-perf-ux-findings.md](07-perf-ux-findings.md) | v2 perf/UX findings sweep |
 | [08-external-research.md](08-external-research.md) | Survey of other monitors (stats, htop, macmon, etc.) |
+| [12-parity-baseline.md](12-parity-baseline.md) | What the figures read before the v3 accuracy work |
+| [13-panel-v3-plan.md](13-panel-v3-plan.md) | Panel v3: expandable sections, felt severity, power |
+| [16-disk-cleanup-note.md](16-disk-cleanup-note.md) | Disk and cleanup belongs here |
 | [10-v2.1-plan.md](10-v2.1-plan.md) | v2.1 scope — all items shipped (one deferred: the per-cluster GHz panel row) |
 
 ## Installing / releasing

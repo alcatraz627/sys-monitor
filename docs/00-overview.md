@@ -1,15 +1,15 @@
 # Architecture overview (current)
 
-The one doc to read first. Describes sys-monitor as it stands today (v1.0.0,
-post-v2.1) — what the pieces are and where each feature lives. The numbered
-`01`–`03` docs are the original v1 planning narrative (WHAT / HOW-IT-BEHAVES /
+The one doc to read first. It describes sys-monitor as it stands today: what the
+pieces are and where each feature lives. The numbered `01` to `03` docs are the original v1 planning narrative (WHAT / HOW-IT-BEHAVES /
 HOW-IT'S-BUILT) and are kept as design records; this overview supersedes their
 module inventories.
 
 ## The shape
 
-A menu-bar–only AppKit app (`LSUIElement`, `.accessory` — no Dock icon). Two
-halves, one boundary:
+A menu bar AppKit app. It starts with no Dock icon (`.accessory`, set at launch)
+and joins the Dock only while Settings is open, if that is switched on. Two
+halves, one boundary, and a third that runs once a minute:
 
 ```
 main thread (AppKit + SwiftUI)                 background serial queue
@@ -32,6 +32,12 @@ main thread (AppKit + SwiftUI)                 background serial queue
   storage, load, and per-interface network — the expensive work. Rates always
   divide by *measured* `CLOCK_MONOTONIC` elapsed, never nominal cadence, so tier
   switches and timer jitter are correct by construction.
+- **The history is separate.** `HistoryKeeper` has its own queue and timer, reads
+  the counters once a minute and appends one line to a file. It keeps going with
+  the panel closed and the display asleep. The panel, the widget and `--json` only
+  read those files.
+- **The panel is fed only while open.** It watches its own store, which stops
+  receiving when it closes, so a closed panel draws nothing.
 - **Private frameworks behind degrade-to-unavailable adapters.** Power and
   per-process network use private APIs via `dlsym`; any resolution failure
   flips the feature to "unavailable" and the rest of the app is unaffected.
@@ -46,6 +52,7 @@ main thread (AppKit + SwiftUI)                 background serial queue
 | `Metric.swift` | `Metric<T>` = `.ok` / `.measuring` / `.unavailable` |
 | `MetricsSnapshot.swift` | The immutable per-tick value; `Equatable` by `generation` (cheap SwiftUI diff) |
 | `MetricsStore.swift` | `@MainActor ObservableObject` holding `@Published snapshot` |
+| `Verdict.swift` | The one word at the top and the app behind it; `AppUse`, usage added up by app |
 
 ### `Sampling/` — raw reads + the coordinator
 | File | Role |
@@ -59,7 +66,12 @@ main thread (AppKit + SwiftUI)                 background serial queue
 | `PowerMonitor.swift` | Private IOReport energy counters → CPU/GPU/ANE watts |
 | `FrequencyMonitor.swift` | Per-cluster CPU frequency (IOReport residency × IORegistry DVFS) — engine only, see perf audit |
 | `BatterySampler.swift` | Public IOKit power-sources |
-| `DiskSpaceSampler.swift` · `LoadSampler.swift` | `statfs` storage · `getloadavg`+uptime |
+| `DiskSpaceSampler.swift` · `LoadSampler.swift` | Free space as Finder counts it · `getloadavg` and uptime |
+| `ProcessNaming.swift` · `SystemProcesses.swift` | What a process is in plain words, from its path, arguments and working folder; the table of macOS services |
+| `History.swift` · `HistoryStore.swift` | The minute recorder; the files, their totals and the thinning (the widget compiles the second) |
+| `HeatSampler.swift` | How far macOS is slowing the Mac to cool it |
+| `ZrecoverLog.swift` | What the owner's safeguard daemon stopped, for the day chart |
+| `InterfaceNames.swift` | "Wi-Fi" for `en0`, and which interfaces ride on another |
 | `AlertEvaluator.swift` | Pure debounce/cooldown decision core for threshold alerts |
 | `ProcessIntrospection.swift` | One-shot per-process detail (owner, threads, parent, app icon) |
 
@@ -71,22 +83,32 @@ main thread (AppKit + SwiftUI)                 background serial queue
 | `DropPanel.swift` · `PanelController.swift` | Borderless key-eligible panel + open/close/pin lifecycle |
 | `SettingsWindowController.swift` | The settings window host |
 | `AlertNotifier.swift` | `UNUserNotificationCenter` wrapper (bundle-id guarded) |
-| `GlobalHotkey.swift` | Carbon `RegisterEventHotKey` (⌥⌘M), no Accessibility permission |
+| `GlobalHotkey.swift` | The key that opens the panel from any app; no Accessibility permission |
+| `PanelKeys.swift` | The panel's keys, in one table that Settings also lists |
+| `SingleInstance.swift` | A second launch shows the first copy's panel and leaves |
 
 ### `UI/` — SwiftUI
 | File | Role |
 |------|------|
-| `PanelRootView.swift` | The whole panel: every row, the process list + interactions, footer actions, self-cost |
+| `PanelRootView.swift` | The panel: every row, the process list and its actions, the footer |
+| `DaySection.swift` | The top line, the strip of the day, and the chart under it |
+| `ProcessRows.swift` | Filter, order and cut the list, once per reading |
+| `BarLayers.swift` | Bars moved by Core Animation, so gliding costs the app nothing |
 | `GraphView.swift` | The sparkline renderer |
+| `Motion.swift` | The two speeds, the curve and Reduce Motion; every animation comes from here |
 | `DesignTokens.swift` | Colors, spacing, the load-color ramp, the severity colours and the CPU heat scale |
 
 ### `Settings/`
-`SettingsStore.swift` (the persisted `@Published` settings + helpers) and
-`SettingsView.swift` (the live form).
+`SettingsStore.swift` (the stored settings), `SettingsView.swift` (the pages and the
+search), `SettingsParts.swift` (menu bar preview, sliders against the live reading,
+the history page).
 
 ### Entry points
 `main.swift` dispatches: default → the app; `--self-test` → the regression
-suite; `--probe` → headless sampler readout; `--probe-freq` → frequency
+suite; `--json` and `--who` → answers for other tools
+([19-phone-contract.md](19-phone-contract.md)); `--names` → what every process is
+called; `--probe-settings` → the Settings pages as PNG; `--probe-cpu` and `--still` →
+what the open panel costs, with and without motion; `--probe` → headless sampler readout; `--probe-freq` → frequency
 validation; `--preview-widget` → the glyph design harness; `--probe-panel` →
 renders the panel itself to PNG, headless and without taking focus, so a layout
 can be looked at rather than reasoned about; `--dev-autoquit` → the isolated
@@ -106,9 +128,10 @@ dev-build self-terminator.
 | Power / battery / storage / load rows | `PowerMonitor` · `BatterySampler` · `DiskSpaceSampler` · `LoadSampler` → `PanelRootView` |
 | Largest folders under Storage | `DiskUsageScanner` → `PanelRootView.storageUsage` |
 | System processes in the list | `RestrictedProcessReader` · `SystemFootprintReader` → `SamplingCoordinator.readProcesses` |
-| Culprit line under CPU and MEM | `PanelRootView.culpritLine` |
+| Culprit line under CPU and MEM | `PanelRootView.culpritLine` ← `AppUse.total` |
+| The day: strip, chart, who used it | `HistoryKeeper` → `HistoryStore` → `HistoryModel` → `DaySection` |
 | Panel fed only while open | `PanelController.panelStore` |
-| Notification Centre widget | `Widget/`, built by `build.sh --install` |
+| Desktop and Notification Centre widget | `Widget/`, built by `build.sh --install` and `release.sh` |
 | Per-interface network split | `NetworkSampler` + `SamplingCoordinator.perInterfaceRates` |
 | Watch-a-process (pin) | `SettingsStore.pinnedPids` + `PanelRootView` ranking |
 | Kill / Focus / Copy / Reveal | `PanelRootView` (ExpandedRow) |
@@ -122,7 +145,7 @@ dev-build self-terminator.
   formatters, settings persistence, alert state machine, DVFS parsing, sampler
   invariants, both severity policies). Exit 0 = pass. It prints no total, so
   count with `rg -c '^  ok   '` on its output.
-- `sys-monitor --probe-panel <dir>` — the panel rendered to PNG in six states.
+- `sys-monitor --probe-panel <dir>` — every state of the panel as a PNG.
   A layout reasoned about is not a layout seen: this caught a header that slid
   down the screen and a picker that drew past the panel edge, neither of which
   any assertion noticed.

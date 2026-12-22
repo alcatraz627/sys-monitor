@@ -93,9 +93,15 @@ public struct Throughput: Sendable, Equatable {
 /// blocks, derived from IOReport energy-counter deltas. ANE is
 /// best-effort (some chips report it sparsely, idle reads 0).
 public struct PowerSample: Sendable, Equatable {
-    public let cpuWatts: Double
+    /// Nil when the counter does not move. A running CPU always draws
+    /// something, so a flat counter is a dead one and never 0 W. On macOS 27.2
+    /// every CPU energy counter on an M5 is dead.
+    public let cpuWatts: Double?
     public let gpuWatts: Double
     public let aneWatts: Double
+    /// What the processes this app may read drew, added up. Shown when there is
+    /// no CPU total. It leaves out the system's own processes.
+    public var appWatts: Double? = nil
 }
 
 /// Battery state from the public IOKit power-sources API. Present only on
@@ -108,13 +114,22 @@ public struct BatterySample: Sendable, Equatable {
     public let minutesRemaining: Int? // to full (charging) or empty (discharging); nil = calculating
 }
 
-/// Free / total space on the boot volume, from `statfs`. Panel-only and
-/// slow-changing, so it's read live each open-tier sweep (no cache — free
-/// space is mutated by every other process, so any TTL would show a
-/// plausible-but-stale number).
+/// Free / total space on the boot volume, read each
+/// open-tier sweep because every other process changes it.
 public struct DiskSpaceSample: Sendable, Equatable {
+    /// Free for a file you save now, as Finder counts it: macOS will clear
+    /// caches and old snapshots to make this much room.
     public let freeBytes: UInt64
     public let totalBytes: UInt64
+
+    /// Coloured by the room left, not by how full it is: a large disk at 90%
+    /// is fine.
+    public var severity: MetricSeverity {
+        let tenth = totalBytes / 10
+        if freeBytes < min(tenth / 2, 15_000_000_000) { return .critical }
+        if freeBytes < min(tenth, 50_000_000_000) { return .warn }
+        return .normal
+    }
 }
 
 /// One CPU cluster's residency-weighted average frequency, in MHz. Derived

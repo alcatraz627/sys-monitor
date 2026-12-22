@@ -1,7 +1,21 @@
 import AppKit
 import Carbon.HIToolbox
 
-/// A single system-wide hotkey (default ⌥⌘M) that toggles the panel from any
+/// The keys offered for opening the panel from any app.
+public enum PanelHotkey: String, CaseIterable, Sendable {
+    case optionCommandM = "⌥⌘M", controlOptionM = "⌃⌥M", controlOptionSpace = "⌃⌥Space", none = "None"
+
+    fileprivate var key: (code: Int, modifiers: Int)? {
+        switch self {
+        case .optionCommandM:     return (kVK_ANSI_M, cmdKey | optionKey)
+        case .controlOptionM:     return (kVK_ANSI_M, controlKey | optionKey)
+        case .controlOptionSpace: return (kVK_Space, controlKey | optionKey)
+        case .none:               return nil
+        }
+    }
+}
+
+/// A single system-wide hotkey that toggles the panel from any
 /// app. Uses Carbon's `RegisterEventHotKey` — the one hotkey mechanism that
 /// needs NO Accessibility permission (a CGEventTap or a global NSEvent monitor
 /// both do), which keeps the app zero-permission for its core function.
@@ -13,10 +27,22 @@ final class GlobalHotkey {
 
     init(onFire: @escaping () -> Void) { self.onFire = onFire }
 
-    /// Install the handler and register the key. Default ⌥⌘M. Carbon hot-key
+    /// Take the key, letting go of any earlier one. False when macOS refuses,
+    /// which is what happens when another app already holds it. Carbon hot-key
     /// events arrive on the main run loop, so firing is already main-thread.
-    func register(keyCode: UInt32 = UInt32(kVK_ANSI_M),
-                  modifiers: UInt32 = UInt32(cmdKey | optionKey)) {
+    @discardableResult
+    func register(_ choice: PanelHotkey) -> Bool {
+        if let hotKeyRef { UnregisterEventHotKey(hotKeyRef) }
+        hotKeyRef = nil
+        guard let key = choice.key else { return true }
+        installHandler()
+        let id = EventHotKeyID(signature: OSType(0x53_4D_4B_31 /* 'SMK1' */), id: 1)
+        return RegisterEventHotKey(UInt32(key.code), UInt32(key.modifiers), id, GetApplicationEventTarget(),
+                                   OptionBits(kEventHotKeyExclusive), &hotKeyRef) == noErr
+    }
+
+    private func installHandler() {
+        guard eventHandler == nil else { return }
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard),
                                  eventKind: UInt32(kEventHotKeyPressed))
         let selfPtr = Unmanaged.passUnretained(self).toOpaque()
@@ -26,10 +52,6 @@ final class GlobalHotkey {
             MainActor.assumeIsolated { me.onFire() }   // already on the main thread
             return noErr
         }, 1, &spec, selfPtr, &eventHandler)
-
-        let id = EventHotKeyID(signature: OSType(0x53_4D_4B_31 /* 'SMK1' */), id: 1)
-        RegisterEventHotKey(keyCode, modifiers, id,
-                            GetApplicationEventTarget(), 0, &hotKeyRef)
     }
 
     deinit {

@@ -1,0 +1,173 @@
+import SwiftUI
+
+extension BarCell {
+    var symbol: String {
+        switch self {
+        case .cpu:     return "cpu"
+        case .mem:     return "memorychip"
+        case .net:     return "cellularbars"
+        case .disk:    return "opticaldisc"
+        case .battery: return "battery.75percent"
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .cpu:     return DesignTokens.cpuTint
+        case .mem:     return DesignTokens.memTint
+        case .net:     return DesignTokens.netTint
+        case .disk:    return DesignTokens.diskTint
+        case .battery: return .green
+        }
+    }
+}
+
+/// The menu bar item as it looks with these settings, on a dark and a light
+/// bar, drawn from this Mac's own readings by the code that draws the real one.
+struct MenuBarPreview: View {
+    @EnvironmentObject var settings: SettingsStore
+    let snapshot: MetricsSnapshot
+
+    var body: some View {
+        VStack(spacing: 6) {
+            bar(.dark)
+            bar(.light)
+        }
+        .animation(Motion.slow, value: settings.barCells)
+        .accessibilityElement()
+        .accessibilityLabel("Preview of the menu bar item")
+    }
+
+    private func bar(_ scheme: ColorScheme) -> some View {
+        let dark = scheme == .dark
+        return HStack(spacing: 0) {
+            Spacer(minLength: 0)
+            Image(nsImage: glyph(dark: dark))
+            Spacer(minLength: 0)
+        }
+        .frame(height: 30)
+        .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
+            .fill(dark ? Color(white: 0.13) : Color(white: 0.93)))
+        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
+            .strokeBorder(Color.primary.opacity(0.08)))
+    }
+
+    private func glyph(dark: Bool) -> NSImage {
+        let r = GlyphRenderer(cells: settings.barCells, activityArrows: settings.arrowActivityIndicator,
+                              throughputUnit: settings.throughputUnit, thresholds: settings.severityThresholds,
+                              density: settings.compactGlyph ? .compact : .standard)
+        let live = r.render(snapshot: snapshot)
+        // Drawn now, under the bar's own appearance; left to draw itself later
+        // it would take the window's.
+        let out = NSImage(size: live.size)
+        NSAppearance(named: dark ? .darkAqua : .aqua)?.performAsCurrentDrawingAppearance {
+            out.lockFocus()
+            live.draw(at: .zero, from: .zero, operation: .sourceOver, fraction: 1)
+            out.unlockFocus()
+        }
+        return out
+    }
+}
+
+/// A limit set against the live reading: the bar shows where the Mac is now,
+/// so the number is chosen by looking and not by guessing.
+struct LevelSlider: View {
+    let title: String
+    @Binding var value: Double
+    let now: Double?
+    let tint: Color
+
+    var body: some View {
+        LabeledContent(title) {
+            VStack(spacing: 3) {
+                HStack {
+                    Slider(value: $value, in: 0.30...0.99, step: 0.05).labelsHidden().frame(width: 180)
+                    Text("\(Int((value * 100).rounded()))%").monospacedDigit()
+                        .foregroundStyle(.secondary).frame(width: 46, alignment: .trailing)
+                }
+                BarLayers(values: [now.map { ($0 - 0.30) / 0.69 } ?? 0],
+                          colors: [NSColor((now ?? 0) >= value ? tint : .green)],
+                          radius: 1.5, track: NSColor.secondaryLabelColor.withAlphaComponent(0.18))
+                    .frame(width: 166, height: 3)
+                    .padding(.trailing, 54)
+                    .help(now.map { "Now \(Int(($0 * 100).rounded()))%" } ?? "Not read yet")
+            }
+        }
+    }
+}
+
+struct KeyCap: View {
+    let text: String
+    var body: some View {
+        Text(text)
+            .font(.system(size: 11, weight: .medium, design: .rounded))
+            .padding(.horizontal, 7).padding(.vertical, 2)
+            .frame(minWidth: 26)
+            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.primary.opacity(0.08)))
+            .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color.primary.opacity(0.14)))
+    }
+}
+
+/// What sys-monitor itself costs, measured over the time it has been running.
+struct OwnCost: View {
+    @EnvironmentObject var store: MetricsStore
+
+    var body: some View {
+        LabeledContent("sys-monitor's own CPU", value: String(format: "%.2f%%", Self.averageCPU() * 100))
+        LabeledContent("sys-monitor's own memory",
+                       value: "\(currentProcessFootprintBytes() / 1_048_576) MB")
+    }
+
+    /// CPU time used since launch over the time since launch.
+    static func averageCPU() -> Double {
+        let me = ProcessIntrospection.details(for: getpid())
+        guard let used = me.cpuTime, let start = me.startDate else { return 0 }
+        return used / max(Date().timeIntervalSince(start), 1)
+    }
+}
+
+/// The history page: the switch, what is stored, and the week it holds.
+struct HistoryPage: View {
+    @EnvironmentObject var settings: SettingsStore
+    let currentID: String?
+    @StateObject private var history = HistoryModel()
+    @State private var bytes = 0
+    @State private var confirmClear = false
+
+    var body: some View {
+        Section {
+            Toggle("Keep a history", isOn: $settings.recordHistory).found("record", currentID)
+            LabeledContent("Kept", value: "\(HistoryStore.daysKept) days")
+            LabeledContent("On disk", value: bytes == 0 ? "Nothing yet" : ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file))
+        }
+        if !history.minutes.isEmpty {
+            Section("Last 7 days") {
+                DayChart(minutes: history.minutes, from: history.from, to: history.to)
+                    .frame(height: 90)
+                ForEach(history.summary.users.prefix(6)) { u in
+                    LabeledContent(u.name, value: DayDetail.duration(u.seconds))
+                }
+            }
+        }
+        Section {
+            Button("Show in Finder") {
+                NSWorkspace.shared.activateFileViewerSelecting([HistoryStore.defaultFolder])
+            }
+            Button("Clear the history", role: .destructive) { confirmClear = true }
+                .disabled(bytes == 0)
+                .help(bytes == 0 ? "Nothing stored" : "")
+                .confirmationDialog("Clear \(HistoryStore.daysKept) days of history?", isPresented: $confirmClear) {
+                    Button("Clear", role: .destructive) {
+                        HistoryStore().clear()
+                        refresh()
+                    }
+                }
+        }
+        .onAppear { refresh() }
+    }
+
+    private func refresh() {
+        bytes = HistoryStore().bytes()
+        if history.range == .week { history.load() } else { history.range = .week }
+    }
+}

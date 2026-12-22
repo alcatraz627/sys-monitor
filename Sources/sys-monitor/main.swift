@@ -11,9 +11,9 @@ import SwiftUI
 //   • `--probe`     → run the Phase-1 sampler verification harness and exit.
 //   • default       → start the menu-bar app (NSApplication).
 //
-// Manual NSApplication bootstrap rather than @main because the SPM executable
-// target needs LSUIElement = YES to suppress the Dock icon, and that lives in
-// the Info.plist shipped inside the .app bundle (assembled by build.sh).
+// NSApplication is started by hand rather than through @main so the modes above
+// can answer and exit first, and so the app begins with no Dock icon and takes
+// one only while Settings is open and the owner asked for it (DockPresence).
 //
 // `MainActor.assumeIsolated` is a no-op at runtime — AppKit drives this whole
 // process on the main thread — but it satisfies Swift's strict concurrency
@@ -291,7 +291,7 @@ MainActor.assumeIsolated {
     // a layout reasoned about is not a layout seen. Runs headless, with the
     // window parked far offscreen and the activation policy set to prohibited,
     // so it never takes focus from whoever is at the keyboard.
-    if let i = CommandLine.arguments.firstIndex(of: "--probe-panel") {
+    if let i = CommandLine.arguments.firstIndex(where: { ["--probe-panel", "--snapshot"].contains($0) }) {
         let dir = (i + 1 < CommandLine.arguments.count && !CommandLine.arguments[i + 1].hasPrefix("--"))
             ? CommandLine.arguments[i + 1] : NSTemporaryDirectory()
 
@@ -662,6 +662,13 @@ MainActor.assumeIsolated {
                 Data("probe-panel: \(probeFailures) of \(cases.count) case(s) produced no file\n".utf8))
         }
         exit(probeFailures == 0 ? 0 : 1)
+    }
+
+    // Render each Settings page to a PNG, off screen, on this Mac's readings.
+    //   --probe-settings <dir> [--appearance dark|light]
+    if let i = CommandLine.arguments.firstIndex(of: "--probe-settings"), i + 1 < CommandLine.arguments.count {
+        exit(renderSettings(into: CommandLine.arguments[i + 1],
+                            dark: !CommandLine.arguments.contains("light")))
     }
 
     // Is the zoom UNIFORM? Renders the same panel across every step and checks

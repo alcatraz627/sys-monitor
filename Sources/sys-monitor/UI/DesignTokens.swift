@@ -86,7 +86,12 @@ public enum DesignTokens {
 
     // One colour per metric, the same in the menu bar, the graphs and the row
     // bars. They say which metric, never how bad it is: that is `loadColor`.
-    public static let cpuTint = Color(red: 0.96, green: 0.74, blue: 0.20)
+    public static let cpuTint = Color(nsColor: NSColor(name: nil) { look in
+        // The bright gold washes out on a light panel.
+        look.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            ? NSColor(srgbRed: 0.96, green: 0.74, blue: 0.20, alpha: 1)
+            : NSColor(srgbRed: 0.83, green: 0.56, blue: 0.04, alpha: 1)
+    })
     public static let memTint = Color.teal
     public static let netTint = Color.purple
     public static let diskTint = Color(red: 0.52, green: 0.65, blue: 0.80)
