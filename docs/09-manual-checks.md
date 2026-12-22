@@ -159,15 +159,15 @@ pending" — the headless-screenshot limitation. This consolidates them.*
 - [ ] Press the bell on a row, set the limit under what it uses: a notice comes within a minute.
 - [ ] The copy button at the foot of the panel: paste it somewhere and read it.
 
-## 1.6.2, what is left for a hand
+## What is left for a hand
 
 `--rehearse` presses the rest: every key, Find, the rows and their buttons, the sections, the
-height and the pin. These need the real menu bar and a real pointer:
+height and the pin. Done with a real pointer on 1.6.2, 2026-12-22: the icon opens and closes the
+panel, a first click opens a row, hover on the graphs, a click outside, ⌥⌘M. Not yet:
 
-- Click the menu bar icon: the panel opens. Click it again: it closes and stays closed.
-- Open it and click a row at once: the row opens on that first click.
-- Click another app: the panel closes. ⌥⌘M opens it from there.
-- Scroll the list, and rest on a graph and a button: the foot of the panel says what it is.
+- Two displays: open the panel from one icon, click the icon on the other. It closes and stays closed.
+- Right click on the icon with the panel open: the panel goes, the menu comes.
+- Scroll the list.
 - A pinned panel covered by a full window, then uncovered: it is live again at once.
 - Press the bell on a row, set the limit under what it uses: a notice comes within a minute.
 - Settings > Safeguard: change "Stop above", then Discard.

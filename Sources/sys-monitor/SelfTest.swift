@@ -1378,6 +1378,8 @@ func runSelfTest() -> Int32 {
                 || h.contains(". ")
         }
         check("every fixed hint fits the line and follows the shape", bad.isEmpty, "\(bad)")
+        check("a size in another unit keeps its own", PanelHints.storage(used: "620.00 GB", total: "1.99 TB").hasPrefix("620.00 GB of 1.99 TB")
+              && PanelHints.storage(used: "620.00 GB", total: "994.00 GB").hasPrefix("620.00 of 994.00 GB"))
 
         // Hovers nest: leaving the inner element hands the line back.
         let help = HoverHelp()

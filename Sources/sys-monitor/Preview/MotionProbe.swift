@@ -62,7 +62,7 @@ enum MotionProbe {
         state.keys.send(.down)
         check("panel-open-row", panel) { state.keys.send(.toggle) }
         check("panel-close-row", panel) { state.keys.send(.toggle) }
-        check("panel-find", panel) { state.findRequests += 1 }
+        check("panel-find", panel) { state.finding = true; state.findRequests += 1 }   // as the key does
         check("panel-open-section", panel) { settings.toggleSection(.mem) }
         check("panel-close-section", panel) { settings.toggleSection(.mem) }
         check("panel-core-look", panel) { settings.coreLook = .columns }

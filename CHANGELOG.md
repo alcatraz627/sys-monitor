@@ -2,6 +2,21 @@
 
 Newest first. The version is in `VERSION`. `RELEASING.md` has the release steps.
 
+## 1.6.3 (2026-12-22)
+
+### Fixed
+
+- Arrow keys and Return wait for the rows that match what was typed, so a fast search
+  opens the right one.
+- After the panel is closed with a search in it, typing and Delete work in the search
+  as soon as it is opened again.
+- Letters typed on the Safeguard list no longer fill a search that is out of sight,
+  and one Esc closes the panel there.
+- With two displays, a click on the icon of either closes an open panel for good.
+- A right click on the icon closes the panel before it shows the menu.
+- A command's time limit covers its end too, not only its output.
+- Settings finds three Safeguard limits it had missed.
+
 ## 1.6.2 (2026-12-22)
 
 ### Fixed

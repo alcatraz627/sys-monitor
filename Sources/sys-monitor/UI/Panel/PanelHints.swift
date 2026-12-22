@@ -123,7 +123,10 @@ enum PanelHints {
     static let quit = "Quit sys-monitor"
     static let grip = "Drag to change the panel height"
     static func load(cores: Int) -> String { "Load over 1, 5 and 15 minutes (\(cores) cores), and uptime" }
-    static func storage(used: String, total: String) -> String { "\(used.replacingOccurrences(of: " GB", with: "")) of \(total) used on the startup disk" }
+    static func storage(used: String, total: String) -> String {
+        // One unit is said once; two different ones are both said.
+        "\(total.hasSuffix(" GB") ? used.replacingOccurrences(of: " GB", with: "") : used) of \(total) used on the startup disk"
+    }
 
     /// Every fixed phrase, for the self-test that holds them to the shape.
     static func all() -> [String] {

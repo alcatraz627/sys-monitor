@@ -101,6 +101,7 @@ final class PanelController {
         // would force re-pinning on every open.
         removeClickMonitor()
         if let m = keyMonitor { NSEvent.removeMonitor(m); keyMonitor = nil }
+        typedAhead = false
         panelState.selected = nil
         panelState.networks = []
         removeVisibilityObservers()
@@ -124,8 +125,12 @@ final class PanelController {
     func show() { if !isVisible { open() } }
 
     @objc func toggle() {
-        if isVisible { close() } else { open() }
+        if isVisible { close(); return }
+        // The press that closed the panel as an outside click was on the icon after all.
+        if ProcessInfo.processInfo.systemUptime - closedByClickAt < 0.4 { return }
+        open()
     }
+    private var closedByClickAt: TimeInterval = -1
 
     /// Set by `Rehearsal`: the panel stays out of sight and leaves the keyboard
     /// with whoever has it.
@@ -377,6 +382,9 @@ final class PanelController {
     /// Letters came before the find box had the keyboard, and are already in it.
     private var typedAhead = false
 
+    /// The safeguard's list has no rows to find, sort or step through.
+    private var listHasRows: Bool { settings.listView.hasRows || !Safeguard.exists }
+
     /// True when the panel used the key.
     func handle(_ e: NSEvent) -> Bool {
         guard let panel, e.window === panel else { return false }
@@ -388,21 +396,22 @@ final class PanelController {
             // would replace it.
             typedAhead = false
             field.moveToEndOfDocument(nil)
-        } else if !typing, panelState.finding, mods.isEmpty, let c = e.characters?.unicodeScalars.first,
+        } else if !typing, panelState.finding, listHasRows, mods.isEmpty, let c = e.characters?.unicodeScalars.first,
                   c.value >= 32, c.value != 127, c.value < 0xF700 {
             panelState.search += e.characters ?? ""
             typedAhead = true
+            panelState.findRequests += 1   // after a reopen the box is there without the keyboard
             return true
         }
         guard let key = PanelKeys.action(code: e.keyCode, characters: e.charactersIgnoringModifiers,
                                          command: mods == .command, typing: typing) else { return false }
-        // The safeguard's list has no order to choose and no rows to step through.
-        if !settings.listView.hasRows, Safeguard.exists,
+        if !listHasRows,
            [.cpu, .mem, .disk, .net, .power, .up, .down, .nextMatch, .previousMatch, .toggle, .copy].contains(key) { return false }
         switch key {
         case .clear:
             // Cleared first, then left, then the panel closes.
-            if !panelState.search.isEmpty { panelState.finding = true; panelState.search = "" }
+            if !listHasRows { if !isPinned { close() } }   // a search kept for the rows is out of sight here
+            else if !panelState.search.isEmpty { panelState.finding = true; panelState.search = "" }
             else if panelState.finding { panelState.endFind(); panel.makeFirstResponder(nil) }
             else if !isPinned { close() }
         case .close:  close()
@@ -435,7 +444,8 @@ final class PanelController {
     /// pressed straight after a word would otherwise open a row from before it.
     private func act(_ key: PanelKeys, tries: Int = 25) {
         if panelState.shownSearch == panelState.search { panelState.keys.send(key); return }
-        guard tries > 0 else { return }
+        // A redraw from scratch, such as a new size, can lose the rows' answer. The key still counts.
+        guard tries > 0 else { panelState.shownSearch = panelState.search; panelState.keys.send(key); return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { [weak self] in self?.act(key, tries: tries - 1) }
     }
 
@@ -451,11 +461,14 @@ final class PanelController {
         // need those to drive SwiftUI controls untouched.
         clickMonitor = NSEvent.addGlobalMonitorForEvents(
             matching: [.leftMouseDown, .rightMouseDown]
-        ) { [weak self] _ in
+        ) { [weak self] e in
+            let right = e.type == .rightMouseDown, at = e.timestamp
             Task { @MainActor in
                 // The app's own icon is not outside: its click closes the panel by
-                // itself, and closing it here first would make it open again.
-                guard let self, !self.isPinned, !self.pointerIsOnIcon else { return }
+                // itself, and closing it here first would make it open again. The icon
+                // on another display is missed here, and `toggle` knows it by the time.
+                guard let self, self.isVisible, !self.isPinned, right || !self.pointerIsOnIcon else { return }
+                self.closedByClickAt = right ? -1 : at
                 self.close()
             }
         }
