@@ -132,11 +132,11 @@ echo "[build] OK -> ${APP_DIR}"
 # Warn whenever the installed copy is older than what was just built, whether or
 # not --install was passed. A silent divergence here reads as "the fix did not
 # work" and sends you back into the code.
-# Compare bytes, not timestamps. Assembling the bundle re-copies the binary on
-# every run, so an mtime test reports STALE immediately after a successful
-# install and the warning stops meaning anything.
+# Compare what the compiler made. The bundles' own copies differ in date and in
+# signature right after a successful install, and a warning that is always there
+# stops meaning anything.
 if [[ "${INSTALL}" -eq 0 && -x "${INSTALL_DIR}/Contents/MacOS/${EXEC_NAME}" ]]; then
-    if ! cmp -s "${APP_DIR}/Contents/MacOS/${EXEC_NAME}" "${INSTALL_DIR}/Contents/MacOS/${EXEC_NAME}"; then
+    if [[ "$(shasum < "${BIN_PATH}")" != "$(cat "${INSTALL_DIR}/Contents/Resources/build.sum" 2>/dev/null)" ]]; then
         echo "[build] STALE: ${INSTALL_DIR} differs from this build."
         echo "[build]        That is the copy Spotlight and launch-at-login use."
         echo "[build]        Run: ./build.sh --install"
@@ -149,6 +149,7 @@ if [[ "${INSTALL}" -eq 1 ]]; then
     sleep 0.3
     mkdir -p "$(dirname "${INSTALL_DIR}")"
     rsync -a --delete "${APP_DIR}/" "${INSTALL_DIR}/"
+    shasum < "${BIN_PATH}" > "${INSTALL_DIR}/Contents/Resources/build.sum"
     # The widget goes into the installed copy only. Two bundles carrying the
     # same widget would both register it, and macOS would pick one arbitrarily.
     # A widget that fails to build must not stop the app from installing.
