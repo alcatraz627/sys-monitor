@@ -118,9 +118,10 @@ struct DocsPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            TintTabs(tabs: GuideTopic.all.map { .init(id: $0.id, label: $0.title, hint: $0.title) },
-                     selection: Binding(get: { topic?.id ?? "" }, set: { topicID = $0 }), fontSize: 11, tall: 24, inWindow: true)
+            TintTabs(tabs: GuideTopic.all.map { .init(id: $0.id, label: $0.title, symbol: $0.symbol, hint: $0.title) },
+                     selection: Binding(get: { topic?.id ?? "" }, set: { topicID = $0 }), fills: true, inWindow: true, stacked: true)
                 .padding(.horizontal, 20.pt).padding(.top, 8.pt).padding(.bottom, 4.pt)
+            ZStack(alignment: .topLeading) {
             if let topic {
                 ScrollViewReader { proxy in
                     ScrollView {
@@ -137,7 +138,10 @@ struct DocsPage: View {
                     .onChange(of: currentID) { _ in go(proxy) }
                 }
                 .id(topic.id)
+                .transition(Motion.swap)
             }
+            }
+            .animation(Motion.fast, value: topicID)
         }
         .font(.system(size: 12.5.pt))
         .onAppear { if let o = owner(of: currentID) { topicID = o } }

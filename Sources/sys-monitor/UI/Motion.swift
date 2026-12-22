@@ -8,8 +8,13 @@ import SwiftUI
 /// Every animation in the app uses one of these. `--self-test` reads the
 /// sources and fails on any other.
 enum Motion {
-    static let fastTime = 0.13
-    static let slowTime = 0.26
+    static let fastTime = 0.13 * slowed
+    static let slowTime = 0.26 * slowed
+    /// `--slow 8` stretches both, to photograph a change on its way.
+    private static let slowed: Double = {
+        let args = CommandLine.arguments
+        return args.firstIndex(of: "--slow").flatMap { args.indices.contains($0 + 1) ? Double(args[$0 + 1]) : nil } ?? 1
+    }()
 
     static var reduced: Bool { still || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
     /// `--still` holds everything in place, to measure what motion costs.
@@ -31,6 +36,10 @@ enum Motion {
     /// server and stop while the window cannot be seen.
     static let driftTime = 14.0
     static let sweepTime = 10.0
+
+    /// One page in the place of another: the old one is gone at once and the new
+    /// one fades in, so their words never lie over each other.
+    static var swap: AnyTransition { reduced ? .identity : .asymmetric(insertion: .opacity, removal: .identity) }
 
     /// Lifts four points into place while fading in; fades out where it was.
     static var arrive: AnyTransition {

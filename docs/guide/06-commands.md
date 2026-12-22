@@ -39,6 +39,7 @@ contract: [the full list](../19-phone-contract.md).
 | `--self-test` | Runs every check. Ends in ALL PASS |
 | `--probe-panel <folder>` | Draws every state of the panel to pictures |
 | `--probe-settings <folder>` | Draws every page of Settings |
+| `--probe-motion <folder> --slow 8` | Photographs each change on its way, and fails on one that jumps |
 | `--probe-cpu 22` | Measures the open panel for 22 seconds |
 
 ## Build it

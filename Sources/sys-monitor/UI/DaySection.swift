@@ -173,7 +173,7 @@ struct DayDetail: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 TintTabs(tabs: HistoryModel.Range.allCases.map {
                     .init(id: $0, label: $0.label, tint: DesignTokens.cpuTint, hint: "Show the last \($0.label)")
-                }, selection: $history.range, fontSize: 9, tall: 15)
+                }, selection: $history.range)
             }
             chart
             if let change = history.change { changed(change) }

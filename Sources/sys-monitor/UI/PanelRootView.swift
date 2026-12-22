@@ -460,7 +460,7 @@ struct PanelRootView: View {
                 .font(.system(size: 11.pt, weight: .medium))
                 .foregroundStyle(panelState.isPinned ? Color.accentColor : Color.secondary)
                 .rotationEffect(.degrees(45))
-                .frame(width: 22.pt, height: 18.pt)
+                .frame(width: 22.pt, height: 20.pt)
                 .background(RoundedRectangle(cornerRadius: 4.pt)
                     .fill(Color.accentColor.opacity(panelState.isPinned ? 0.15 : 0)))
         }
@@ -475,8 +475,7 @@ struct PanelRootView: View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.xs) {
             SectionHeader(expanded: settings.expandedSections.contains(.cpu),
                           onTap: { settings.toggleSection(.cpu) }) {
-                Text("CPU").font(DesignTokens.numericFont(size: 11, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                SectionName("CPU", ProcSort.cpu.symbol, DesignTokens.cpuTint)
                 Spacer()
                 // The header value is where "now" gets its color — the
                 // sparkline trace stays neutral (history is shape).
@@ -518,8 +517,7 @@ struct PanelRootView: View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.xs) {
             SectionHeader(expanded: settings.expandedSections.contains(.mem),
                           onTap: { settings.toggleSection(.mem) }) {
-                Text("MEM").font(DesignTokens.numericFont(size: 11, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                SectionName("MEM", ProcSort.mem.symbol, DesignTokens.memTint)
                 Spacer()
                 Text(memValueText)
                     .font(DesignTokens.numericFont(size: 12, weight: .medium))
@@ -717,12 +715,12 @@ struct PanelRootView: View {
             Spacer()
             if store.snapshot.powerAvailable {
                 if case .ok(let p) = store.snapshot.power {
-                    if let w = p.cpuWatts { powerCell("cpu", w, .orange) }
+                    if let w = p.cpuWatts { powerCell("cpu", w) }
                     else if let w = p.appWatts {
-                        powerCell("apps", w, .orange).explain(PanelHints.powerApps)
+                        powerCell("apps", w).explain(PanelHints.powerApps)
                     }
-                    powerCell("gpu", p.gpuWatts, .teal)
-                    if p.aneWatts >= 0.01 { powerCell("ane", p.aneWatts, .purple) }
+                    powerCell("gpu", p.gpuWatts)
+                    if p.aneWatts >= 0.01 { powerCell("ane", p.aneWatts) }
                 } else {
                     Text("—").foregroundStyle(.tertiary)
                         .font(DesignTokens.numericFont(size: 11))
@@ -781,10 +779,10 @@ struct PanelRootView: View {
         return s
     }
 
-    private func powerCell(_ label: String, _ watts: Double, _ tint: Color) -> some View {
+    private func powerCell(_ label: String, _ watts: Double) -> some View {
         HStack(spacing: 3.pt) {
             Text(label).foregroundStyle(.tertiary)
-            Text(String(format: "%.2fW", watts)).foregroundStyle(tint)
+            Text(String(format: "%.2f W", watts)).foregroundStyle(.secondary)
         }
         .font(DesignTokens.numericFont(size: 11))
         .explain(PanelHints.power)
@@ -823,14 +821,15 @@ struct PanelRootView: View {
     private var processSection: some View {
         let list = rowMaker.answer(rowRequest, from: store.snapshot.processes)
         return VStack(alignment: .leading, spacing: DesignTokens.Space.xs) {
-            HStack(spacing: DesignTokens.Space.s) {
-                TintTabs(tabs: viewTabs, selection: Binding(get: { view }, set: { settings.listView = $0 }), tall: 18)
-                Spacer(minLength: 0)
-                if view != .safeguard { searchField }
-            }
+            TintTabs(tabs: viewTabs, selection: Binding(get: { view }, set: { settings.listView = $0 }), fills: true)
+            // One gives way to the other in the same place.
+            ZStack(alignment: .top) {
             if view == .safeguard {
                 SafeguardView(model: safeguard) { (onShowSafeguard ?? onShowSettings)() }
+                    .transition(Motion.swap)
             } else {
+            VStack(alignment: .leading, spacing: DesignTokens.Space.xs) {
+            searchField
             // Each tab carries its own metric's level, so the row is a small
             // reading of the Mac as well as a way to sort.
             TintTabs(tabs: availableSorts.map { s in
@@ -863,6 +862,10 @@ struct PanelRootView: View {
             }
             coverageRow(list)
             }
+            .transition(Motion.swap)
+            }
+            }
+            .animation(Motion.slow, value: view == .safeguard)
         }
         // The marker sits at the foot of the section, over the empty end of the
         // coverage line, so it never covers a row and the filter box in the
@@ -907,14 +910,14 @@ struct PanelRootView: View {
     private var viewTabs: [TintTab<ListView>] {
         let tint = ProcessList.tint(sortBy)
         var tabs: [TintTab<ListView>] = [
-            .init(id: .processes, label: "Processes", tint: tint, hint: PanelHints.listProcesses),
-            .init(id: .apps, label: "Apps", tint: tint, hint: PanelHints.groupByApp),
-            .init(id: .projects, label: "Projects", tint: tint, hint: PanelHints.groupByProject),
+            .init(id: .processes, label: "Processes", symbol: ListView.processes.symbol, tint: tint, hint: PanelHints.listProcesses),
+            .init(id: .apps, label: "Apps", symbol: ListView.apps.symbol, tint: tint, hint: PanelHints.groupByApp),
+            .init(id: .projects, label: "Projects", symbol: ListView.projects.symbol, tint: tint, hint: PanelHints.groupByProject),
         ]
         if Safeguard.exists {
             // It lights up by itself only when something is about to be stopped.
             let soon = safeguard.pending.first
-            tabs.append(.init(id: .safeguard, symbol: soon == nil ? "shield.lefthalf.filled" : "exclamationmark.shield.fill",
+            tabs.append(.init(id: .safeguard, label: "Safeguard", symbol: soon == nil ? "shield.lefthalf.filled" : "exclamationmark.shield.fill",
                               tint: soon == nil ? .green : .red, alarm: soon != nil,
                               hint: soon.map { "\($0.event.name) is about to be stopped" } ?? PanelHints.safeguard))
         }
@@ -931,14 +934,9 @@ struct PanelRootView: View {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 10.pt))
                 .foregroundStyle(.tertiary)
-            // "find" rather than "filter": the box is the element that gives
-            // way when a fifth sort segment tightens the row, and six
-            // characters clipped to "filte". The magnifying glass beside it
-            // already says what the box is for.
-            TextField("find", text: $panelState.search)
+            TextField("Name, :port or >5:cpu", text: $panelState.search)
                 .textFieldStyle(.plain)
                 .font(DesignTokens.numericFont(size: 11))
-                .frame(maxWidth: 80.pt)
                 .focused($searching)
                 .onChange(of: panelState.findRequests) { _ in searching = true }
                 .explain(PanelHints.filterField)
@@ -954,12 +952,9 @@ struct PanelRootView: View {
                 .explain(PanelHints.clearFilter)
             }
         }
-        .padding(.horizontal, 6.pt)
-        .padding(.vertical, 2.pt)
-        .background(
-            RoundedRectangle(cornerRadius: 4.pt)
-                .fill(Color.secondary.opacity(0.12))
-        )
+        .padding(.horizontal, 7.pt)
+        .frame(height: 22.pt)
+        .background(RoundedRectangle(cornerRadius: 7.pt, style: .continuous).fill(Color.primary.opacity(0.07)))
     }
 
     /// Drop per-pid UI caches whose process is no longer present. Without
@@ -1007,9 +1002,7 @@ struct PanelRootView: View {
             VStack(alignment: .leading, spacing: DesignTokens.Space.xs) {
                 divider
                 SectionHeader(expanded: expanded, onTap: { settings.toggleSection(.leftovers) }) {
-                    Text("LEFT BEHIND")
-                        .font(DesignTokens.numericFont(size: 11, weight: .semibold))
-                        .foregroundStyle(.secondary)
+                    SectionName("LEFT BEHIND", "moon.zzz", .secondary)
                     Spacer()
                     Text("\(list.count) \u{00B7} \(formatBytes(Double(list.reduce(0) { $0 &+ $1.bytes })))")
                         .font(DesignTokens.numericFont(size: 11))
@@ -1050,9 +1043,7 @@ struct PanelRootView: View {
             VStack(alignment: .leading, spacing: DesignTokens.Space.xs) {
                 SectionHeader(expanded: expanded,
                               onTap: { settings.toggleSection(.storage) }) {
-                    Text("STORAGE")
-                        .font(DesignTokens.numericFont(size: 11, weight: .semibold))
-                        .foregroundStyle(.secondary)
+                    SectionName("STORAGE", "cylinder.split.1x2", DesignTokens.diskTint)
                     UsageBar(load: frac, height: storageLit ? 9 : 6, color: room == .normal ? DesignTokens.diskTint : DesignTokens.severityColor(room))
                     Spacer()
                     Text(storageLit ? "\(Int((frac * 100).rounded()))% used" : "\(formatDisk(d.freeBytes)) free")
@@ -1559,9 +1550,7 @@ private struct LeftoverRow: View {
         HStack(spacing: 6.pt) {
             Image(systemName: item.symbol).font(.system(size: 10.pt)).foregroundStyle(.tertiary).frame(width: 14.pt)
             Text(item.title).lineLimit(1).truncationMode(.middle).layoutPriority(1)
-            if let d = item.detail, item.title.count < 24 {
-                Text(d).font(DesignTokens.numericFont(size: 9)).foregroundStyle(.secondary).lineLimit(1)
-            }
+            if let d = item.detail { RowDetail(text: Text(d)) }
             Spacer(minLength: 2.pt)
             if leaving {
                 Text("Quitting").foregroundStyle(.secondary)
@@ -1597,7 +1586,7 @@ private struct LeftoverRow: View {
     private func action(_ symbol: String, _ tint: Color, _ hint: String, _ run: @escaping () -> Void) -> some View {
         Button(action: run) {
             Image(systemName: symbol).font(.system(size: 11.pt, weight: .medium)).foregroundStyle(tint)
-                .frame(width: 18.pt, height: 18.pt).contentShape(Rectangle())
+                .frame(width: 22.pt, height: 20.pt).contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
         .explain(hint)
@@ -1755,6 +1744,38 @@ private struct SectionCaret: View {
             .rotationEffect(.degrees(expanded ? 90 : 0))
             .animation(Motion.slow, value: expanded)
             .frame(width: 10.pt)
+    }
+}
+
+/// The quiet words after a row's name: whole, or cut where they can still be
+/// read, or left out.
+struct RowDetail: View {
+    let text: Text
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            text
+            text.frame(minWidth: 40.pt, idealWidth: 40.pt, maxWidth: .infinity, alignment: .leading)
+            Color.clear.frame(width: 0, height: 0)
+        }
+        .font(DesignTokens.numericFont(size: 9))
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
+        .truncationMode(.tail)
+    }
+}
+
+/// What a section is called, with its metric's icon in its metric's colour, the
+/// same pair the tabs below use.
+private struct SectionName: View {
+    let name: String, symbol: String, tint: Color
+    init(_ name: String, _ symbol: String, _ tint: Color) { self.name = name; self.symbol = symbol; self.tint = tint }
+
+    var body: some View {
+        HStack(spacing: 5.pt) {
+            Image(systemName: symbol).font(.system(size: 10.pt, weight: .semibold)).foregroundStyle(tint).frame(width: 14.pt)
+            Text(name).font(DesignTokens.numericFont(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+        }
+        .fixedSize()
     }
 }
 
@@ -1941,9 +1962,8 @@ private struct ThroughputCell: View {
         VStack(alignment: .leading, spacing: 3.pt) {
             SectionHeader(expanded: expanded,
                           onTap: { settings.toggleSection(section) }) {
-                Text(label)
-                    .font(DesignTokens.numericFont(size: 10, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                SectionName(label, (section == .net ? SettingsStore.ProcSort.net : .disk).symbol,
+                            section == .net ? DesignTokens.netTint : DesignTokens.diskTint)
                 Spacer(minLength: 0)
             }
             .explain(PanelHints.throughputHeader(open: expanded))
@@ -2268,11 +2288,7 @@ struct ProcessList: View {
                 .truncationMode(.tail)
                 .layoutPriority(1)
             if let detail = p.identity?.detail, p.title.count < 24 {
-                ProcessRows.text(detail, panelState.search)
-                    .font(DesignTokens.numericFont(size: 9))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+                RowDetail(text: ProcessRows.text(detail, panelState.search))
             }
             // How many processes this row stands for.
             if case let n = p.members, n > 1 {
@@ -2586,7 +2602,7 @@ private struct ExpandedRow: View {
             ForEach(mine.prefix(7), id: \.pid) { m in
                 HStack(spacing: 5.pt) {
                     Text(m.title).lineLimit(1).truncationMode(.middle).layoutPriority(1)
-                    if let d = m.identity?.detail, m.title.count < 22 { Text(d).foregroundStyle(.tertiary).lineLimit(1) }
+                    if let d = m.identity?.detail { RowDetail(text: Text(d)) }
                     Spacer(minLength: 2.pt)
                     Text(String(format: "%.1f%%", m.cpu * 100)).foregroundStyle(.secondary).frame(width: 46.pt, alignment: .trailing)
                     Text(formatBytes(Double(m.memBytes))).foregroundStyle(.secondary).frame(width: 50.pt, alignment: .trailing)

@@ -1,5 +1,38 @@
 import SwiftUI
 
+/// The name of a setting with its icon, the icons in one column.
+struct SettingLabel: View {
+    let title: String, symbol: String
+
+    init(_ title: String, _ symbol: String) {
+        self.title = title
+        self.symbol = symbol
+        assert(NSImage(systemSymbolName: symbol, accessibilityDescription: nil) != nil, "no symbol \(symbol)")
+    }
+
+    var body: some View {
+        HStack(spacing: 9.pt) {
+            Image(systemName: symbol).font(.system(size: 12.pt, weight: .medium)).foregroundStyle(.secondary).frame(width: 18.pt)
+            Text(title)
+        }
+    }
+}
+
+extension Toggle where Label == SettingLabel {
+    init(_ title: String, _ symbol: String, isOn: Binding<Bool>) { self.init(isOn: isOn) { SettingLabel(title, symbol) } }
+}
+extension LabeledContent where Label == SettingLabel, Content: View {
+    init(_ title: String, _ symbol: String, @ViewBuilder content: () -> Content) { self.init(content: content) { SettingLabel(title, symbol) } }
+}
+extension LabeledContent where Label == SettingLabel, Content == Text {
+    init(_ title: String, _ symbol: String, value: String) { self.init { Text(value) } label: { SettingLabel(title, symbol) } }
+}
+extension Picker where Label == SettingLabel, Content: View {
+    init(_ title: String, _ symbol: String, selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content) {
+        self.init(selection: selection, content: content) { SettingLabel(title, symbol) }
+    }
+}
+
 extension BarCell {
     var symbol: String {
         switch self {
@@ -74,12 +107,13 @@ struct MenuBarPreview: View {
 /// so the number is chosen by looking and not by guessing.
 struct LevelSlider: View {
     let title: String
+    let symbol: String
     @Binding var value: Double
     let now: Double?
     let tint: Color
 
     var body: some View {
-        LabeledContent(title) {
+        LabeledContent(title, symbol) {
             VStack(spacing: 3.pt) {
                 HStack {
                     Slider(value: $value, in: 0.30...0.99, step: 0.05).labelsHidden().frame(width: 180.pt)
@@ -114,8 +148,8 @@ struct OwnCost: View {
     @EnvironmentObject var store: MetricsStore
 
     var body: some View {
-        LabeledContent("sys-monitor's own CPU", value: String(format: "%.2f%%", Self.averageCPU() * 100))
-        LabeledContent("sys-monitor's own memory",
+        LabeledContent("sys-monitor's own CPU", "cpu", value: String(format: "%.2f%%", Self.averageCPU() * 100))
+        LabeledContent("sys-monitor's own memory", "memorychip",
                        value: "\(currentProcessFootprintBytes() / 1_048_576) MB")
     }
 
@@ -137,9 +171,9 @@ struct HistoryPage: View {
 
     var body: some View {
         Section {
-            Toggle("Keep a history", isOn: $settings.recordHistory).found("record", currentID)
-            LabeledContent("Kept", value: "\(HistoryStore.daysKept) days")
-            LabeledContent("On disk", value: bytes == 0 ? "Nothing yet" : ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file))
+            Toggle("Keep a history", "record.circle", isOn: $settings.recordHistory).found("record", currentID)
+            LabeledContent("Kept", "calendar", value: "\(HistoryStore.daysKept) days")
+            LabeledContent("On disk", "internaldrive", value: bytes == 0 ? "Nothing yet" : ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file))
         }
         if !history.minutes.isEmpty {
             Section("Last 7 days") {
@@ -151,9 +185,11 @@ struct HistoryPage: View {
             }
         }
         Section {
+            HStack {
             Button("Show in Finder") {
                 NSWorkspace.shared.activateFileViewerSelecting([HistoryStore.defaultFolder])
             }
+            Spacer()
             Button("Clear the history", role: .destructive) { confirmClear = true }
                 .disabled(bytes == 0)
                 .help(bytes == 0 ? "Nothing stored" : "")
@@ -163,6 +199,7 @@ struct HistoryPage: View {
                         refresh()
                     }
                 }
+            }
         }
         .onAppear { refresh() }
     }

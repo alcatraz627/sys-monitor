@@ -176,7 +176,7 @@ struct AboutPage: View {
 
     private func figure(_ value: String, _ what: String, _ symbol: String, _ tint: Color) -> some View {
         VStack(alignment: .leading, spacing: 3.pt) {
-            Image(systemName: symbol).font(.system(size: 13.pt, weight: .semibold)).foregroundStyle(tint)
+            Image(systemName: symbol).font(.system(size: 13.pt, weight: .semibold)).foregroundStyle(tint).frame(height: 17.pt)
             Text(value).font(.system(size: 18.pt, weight: .semibold)).monospacedDigit()
             Text(what).font(.system(size: 11.pt)).foregroundStyle(.secondary)
         }
@@ -320,7 +320,7 @@ private struct LinkTile: View {
     @State private var over = false
     var body: some View {
         VStack(spacing: 6.pt) {
-            Image(systemName: symbol).font(.system(size: 15.pt, weight: .medium)).foregroundStyle(Color.accentColor)
+            Image(systemName: symbol).font(.system(size: 15.pt, weight: .medium)).foregroundStyle(Color.accentColor).frame(height: 20.pt)
             Text(title).font(.system(size: 11.pt, weight: .medium)).foregroundStyle(Color.primary).lineLimit(1)
         }
         .frame(maxWidth: .infinity).frame(height: 58.pt)

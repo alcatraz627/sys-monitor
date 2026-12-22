@@ -15,17 +15,21 @@ struct TintTab<ID: Hashable>: Identifiable {
 }
 
 /// A row of tabs with one lit surface that slides to the chosen tab and takes
-/// its colour. Used for every either-or in the panel and in Settings, so they
-/// all behave the same.
+/// its colour. Used for every either-or in the panel and in Settings, all at
+/// one height. A tab that leads somewhere has an icon and a name; a choice of
+/// a figure, such as "24 h", is the figure alone.
 struct TintTabs<ID: Hashable>: View {
     let tabs: [TintTab<ID>]
     @Binding var selection: ID
     /// Share the width equally, or take only what the labels need.
     var fills = false
-    var fontSize = 10.0
-    var tall = 22.0
     /// The panel says hints in its foot line; a window shows a tooltip.
     var inWindow = false
+
+    /// The icon over the name, for a page's own row of many tabs.
+    var stacked = false
+    private var fontSize: Double { inWindow ? 11 : 10 }
+    private var height: CGFloat { stacked ? 40.pt : 22.pt }
 
     @State private var hovered: ID?
     @Namespace private var place
@@ -45,10 +49,12 @@ struct TintTabs<ID: Hashable>: View {
     private func button(_ tab: TintTab<ID>) -> some View {
         let on = tab.id == selection, over = hovered == tab.id
         return Button { selection = tab.id } label: {
-            HStack(spacing: 4.pt) {
+            let line = stacked ? AnyLayout(VStackLayout(spacing: 3.pt)) : AnyLayout(HStackLayout(spacing: 4.pt))
+            line {
                 if let s = tab.symbol {
                     Image(systemName: s)
-                        .font(.system(size: (fontSize - 0.5).pt, weight: .semibold))
+                        .font(.system(size: (stacked ? 14 : fontSize - 0.5).pt, weight: .semibold))
+                        .frame(height: stacked ? 17.pt : nil)
                         .foregroundStyle(on || over || tab.alarm ? tab.tint : Color.secondary)
                 }
                 if !tab.label.isEmpty {
@@ -58,9 +64,9 @@ struct TintTabs<ID: Hashable>: View {
                 }
             }
             .lineLimit(1)
-            .padding(.horizontal, 7.pt)
+            .padding(.horizontal, stacked ? 2.pt : 7.pt)
             .frame(maxWidth: fills ? .infinity : nil)
-            .frame(height: tall.pt)
+            .frame(height: height)
             .background {
                 if on {
                     RoundedRectangle(cornerRadius: 5.pt, style: .continuous)

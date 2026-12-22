@@ -44,7 +44,8 @@ A bare `swift build` fails on `@State` with the command line tools' newest SDK.
 3. For a UI change, read `--probe-panel <dir> --appearance dark|light` and
    `--probe-settings <dir> dark|light`, then open the panel and Settings on the
    real screen.
-4. Install with `--install`. The repo copy is not the one that runs at login.
+4. For a change of page, list or section, `--probe-motion <dir> --slow 8` on a debug build: every line says `moves`.
+5. Install with `--install`. The repo copy is not the one that runs at login.
 
 ## Measured baseline
 
@@ -53,6 +54,7 @@ A bare `swift build` fails on `@State` with the command line tools' newest SDK.
 | Panel closed, 5 s updates, 1.4.0 | 0.30% |
 | Panel open, `--probe-cpu 22`, 1.4.0 | 9.5% |
 | The same for 1.4.1, 1.5.0 and 1.5.0's dearest look, side by side under a load of 70 | 11.8%, 11.8%, 11.8% |
+| 1.4.1 and 1.5.1 side by side; the rows now fit their words to the space | 11.1%, 11.8% |
 | Memory with the panel closed | 68 MB |
 | Settings open, 1.3.0 | 1.2%, 146 MB |
 | Safeguard list open, on top of the panel | about 1.7%, in zrecover's own process |

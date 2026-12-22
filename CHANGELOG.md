@@ -2,6 +2,21 @@
 
 Newest first. The version is in `VERSION`. `RELEASING.md` has the release steps.
 
+## 1.5.1 (2026-12-22)
+
+### Changed
+
+- One kind of tab everywhere, at one height, with an icon and a name. Safeguard has its name too.
+- Every setting and every section of the panel has an icon.
+- The find box has its own line and says what it takes.
+- Power is in plain text. Orange is for trouble.
+
+### Fixed
+
+- Settings pages, Docs tabs and the Safeguard list fade in. They used to jump.
+- The words after a name are cut where they can still be read, or left out. They could be cut to one letter.
+- Icon buttons are one size, and the cards in About are one height.
+
 ## 1.5.0 (2026-12-22)
 
 ### Added

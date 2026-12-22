@@ -17,20 +17,20 @@ struct SafeguardPage: View {
 
     /// One limit: its name, how it is said, its range and which way is looser.
     private struct Limit: Identifiable {
-        let id: String, title: String, unit: String, range: ClosedRange<Double>, step: Double, help: String
+        let id: String, title: String, symbol: String, unit: String, range: ClosedRange<Double>, step: Double, help: String
         var plural = true
     }
     private static let single: [Limit] = [
-        .init(id: "warn_proc_gb", title: "Warn above", unit: "GB", range: 1...128, step: 1, help: "A notice, once for each process"),
-        .init(id: "kill_proc_gb", title: "Stop above", unit: "GB", range: 2...256, step: 1, help: "Unless a rule below sets its own"),
-        .init(id: "cpu_demote_cores", title: "Slow above", unit: "cores", range: 1...64, step: 0.5, help: "Moved to background priority"),
-        .init(id: "cpu_demote_after_s", title: "Once it lasts", unit: "s", range: 10...900, step: 10, help: "How long it may use that many cores first"),
+        .init(id: "warn_proc_gb", title: "Warn above", symbol: "bell", unit: "GB", range: 1...128, step: 1, help: "A notice, once for each process"),
+        .init(id: "kill_proc_gb", title: "Stop above", symbol: "stop.circle", unit: "GB", range: 2...256, step: 1, help: "Unless a rule below sets its own"),
+        .init(id: "cpu_demote_cores", title: "Slow above", symbol: "tortoise", unit: "cores", range: 1...64, step: 0.5, help: "Moved to background priority"),
+        .init(id: "cpu_demote_after_s", title: "Once it lasts", symbol: "timer", unit: "s", range: 10...900, step: 10, help: "How long it may use that many cores first"),
     ]
     private static let whole: [Limit] = [
-        .init(id: "swap_warn_gb", title: "Memory is short above", unit: "GB of swap", range: 1...64, step: 1, help: "Then the largest process that may be stopped is stopped"),
-        .init(id: "freeze_load_ratio", title: "Overloaded above", unit: "waiting per core", range: 1...6, step: 0.1, help: "Then the busiest process is slowed, and stopped if that is not enough"),
-        .init(id: "freeze_warn_s", title: "Notice before a stop", unit: "s", range: 0...120, step: 5, help: "For CPU. Memory cannot wait"),
-        .init(id: "grant_max_gb", title: "Most that can be allowed", unit: "GB", range: 8...256, step: 4, help: "The most memory a temporary allowance can give"),
+        .init(id: "swap_warn_gb", title: "Memory is short above", symbol: "memorychip", unit: "GB of swap", range: 1...64, step: 1, help: "Then the largest process that may be stopped is stopped"),
+        .init(id: "freeze_load_ratio", title: "Overloaded above", symbol: "speedometer", unit: "waiting per core", range: 1...6, step: 0.1, help: "Then the busiest process is slowed, and stopped if that is not enough"),
+        .init(id: "freeze_warn_s", title: "Notice before a stop", symbol: "hourglass", unit: "s", range: 0...120, step: 5, help: "For CPU. Memory cannot wait"),
+        .init(id: "grant_max_gb", title: "Most that can be allowed", symbol: "plus.circle", unit: "GB", range: 8...256, step: 4, help: "The most memory a temporary allowance can give"),
     ]
 
     var body: some View {
@@ -45,25 +45,20 @@ struct SafeguardPage: View {
                 if let g = model.status?.grants, !g.isEmpty { given(g) }
                 if !p.file.isEmpty {
                     Section {
-                        LabeledContent("Policy file") {
+                        LabeledContent("Policy file", "doc.text") {
                             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: p.file)]) }
                         }
                     }
                 }
             }
         }
-        .onAppear { model.ask(force: true) }
-        .confirmationDialog("Allow more than now?", isPresented: $asking) {
-            Button("Apply", role: .destructive) { apply() }
-        } message: { Text(loosened.joined(separator: "\n")) }
-        .confirmationDialog("Pause the safeguard?", isPresented: $askingToPause) {
-            Button("Pause for an hour", role: .destructive) { model.tell([["pause", "--for", "1h"]]) }
-        } message: { Text("Nothing is slowed or stopped until then") }
     }
 
     // MARK: - State
 
-    @ViewBuilder private var state: some View {
+    /// The dialogs hang on this one row: on the page they were made again for
+    /// every section in it.
+    private var state: some View {
         Section {
             LabeledContent {
                 HStack(spacing: 8.pt) {
@@ -76,8 +71,15 @@ struct SafeguardPage: View {
                 Label(stateText, systemImage: "shield.lefthalf.filled").foregroundStyle(stateTint)
             }
             .found("safeguard-state", currentID)
+            .onAppear { model.ask(force: true) }
+            .confirmationDialog("Allow more than now?", isPresented: $asking) {
+                Button("Apply", role: .destructive) { apply() }
+            } message: { Text(loosened.joined(separator: "\n")) }
+            .confirmationDialog("Pause the safeguard?", isPresented: $askingToPause) {
+                Button("Pause for an hour", role: .destructive) { model.tell([["pause", "--for", "1h"]]) }
+            } message: { Text("Nothing is slowed or stopped until then") }
             if !model.profiles.isEmpty {
-                Picker("Profile", selection: Binding(get: { profile ?? model.policy?.profile ?? "" }, set: { profile = $0 == model.policy?.profile ? nil : $0 })) {
+                Picker("Profile", "person.crop.circle", selection: Binding(get: { profile ?? model.policy?.profile ?? "" }, set: { profile = $0 == model.policy?.profile ? nil : $0 })) {
                     if model.policy?.profile == nil { Text("None").tag("") }
                     ForEach(model.profiles, id: \.self) { Text($0.capitalizedFirst).tag($0) }
                 }
@@ -136,7 +138,7 @@ struct SafeguardPage: View {
         Section(title) {
             ForEach(list) { l in
                 let v = numbers[l.id] ?? p.number(l.id), edited = numbers[l.id] != nil
-                LabeledContent(l.title) {
+                LabeledContent(l.title, l.symbol) {
                     HStack(spacing: 6.pt) {
                         Text("\(v == v.rounded() ? "\(Int(v))" : String(format: "%.1f", v)) \(l.unit)").monospacedDigit()
                             .foregroundStyle(edited ? Color.orange : Color.secondary)
@@ -155,7 +157,7 @@ struct SafeguardPage: View {
     private func rules(_ p: Safeguard.Policy) -> some View {
         Section("Rules for some apps") {
             ForEach(p.rules) { r in
-                LabeledContent(Safeguard.ruleTitle(r.name)) {
+                LabeledContent(Safeguard.ruleTitle(r.name), "slider.horizontal.3") {
                     HStack(spacing: 8.pt) {
                         if r.firstToGo {
                             Image(systemName: "arrow.up.to.line").font(.system(size: 10.pt)).help("Stopped before others when memory is short")
@@ -191,7 +193,7 @@ struct SafeguardPage: View {
                 Button("Add", action: add).disabled(adding.trimmingCharacters(in: .whitespaces).count < 3 || model.busy)
             }
             if !p.onlySlowed.isEmpty {
-                LabeledContent("Only ever slowed", value: p.onlySlowed.contains { $0.hasPrefix("qemu") } ? "Android emulator" : p.onlySlowed.joined(separator: ", "))
+                LabeledContent("Only ever slowed", "tortoise", value: p.onlySlowed.contains { $0.hasPrefix("qemu") } ? "Android emulator" : p.onlySlowed.joined(separator: ", "))
             }
         }
         .confirmationDialog("Let the safeguard stop \(removing ?? "it")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } })) {

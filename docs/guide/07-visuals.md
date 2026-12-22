@@ -54,6 +54,10 @@ is closed. Bars slide on the graphics side, so motion costs the app almost nothi
 
 ## Rules for adding to it
 
+- Every choice between tabs is `UI/TintTabs.swift`. A tab that leads somewhere has an icon and a
+  name. A choice of a figure is the figure alone.
+- A setting's name has an icon, from `SettingLabel`. A section of the panel has its metric's.
+- A change of page, list or section moves. `--probe-motion` photographs each one on its way.
 - A size is written `12.pt`, so it follows the size setting.
 - An animation comes from `UI/Motion.swift`.
 - A colour for a metric comes from `UI/DesignTokens.swift`.
@@ -62,4 +66,4 @@ is closed. Bars slide on the graphics side, so motion costs the app almost nothi
 - A state is a word, a dot or a number, not a sentence.
 - Figures use digits of equal width, and never roll: rolling digits kept 85 MB of pictures.
 
-The self-test fails on the first two.
+The self-test fails on a bare size and on an animation from anywhere else.

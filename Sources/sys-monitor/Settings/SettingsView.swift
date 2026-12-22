@@ -34,18 +34,25 @@ struct SettingsView: View {
                     .padding(.horizontal, 20.pt)
                     .padding(.top, 40.pt)   // below the title bar, which keeps the app icon and title
                     .padding(.bottom, 2.pt)
+                ZStack(alignment: .topLeading) {
                 if page == .about {
-                    AboutPage(currentID: currentID).transition(.opacity)
+                    AboutPage(currentID: currentID).transition(Motion.swap)
                 } else if page == .docs {
-                    DocsPage(currentID: currentID).transition(.opacity)
+                    DocsPage(currentID: currentID).transition(Motion.swap)
                 } else {
-                    if PagePreview.exists(for: page) {
-                        PagePreview(page: page)
-                            .padding(.horizontal, 20.pt)
-                            .padding(.top, 8.pt)
+                    VStack(alignment: .leading, spacing: 0) {
+                        if PagePreview.exists(for: page) {
+                            PagePreview(page: page)
+                                .padding(.horizontal, 20.pt)
+                                .padding(.top, 8.pt)
+                        }
+                        form
                     }
-                    form
+                    .id(page)
+                    .transition(Motion.swap)
                 }
+                }
+                .animation(Motion.fast, value: page)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(Color(nsColor: .windowBackgroundColor))
@@ -66,9 +73,6 @@ struct SettingsView: View {
                 .scrollContentBackground(.hidden)
                 .font(.system(size: 13.pt))
                 .controlSize(settings.uiSize == .small ? .small : settings.uiSize == .large ? .large : .regular)
-                .id(page)
-                .transition(.opacity)
-                .animation(Motion.fast, value: page)
                 .onChange(of: currentID) { id in
                     guard let id else { return }
                     withAnimation(Motion.slow) { proxy.scrollTo(id, anchor: .center) }
@@ -148,7 +152,7 @@ struct SettingsView: View {
     private var appearanceTabs: some View {
         TintTabs(tabs: SettingsStore.Appearance.allCases.map {
             .init(id: $0, symbol: $0.symbol, hint: "\($0.displayName) appearance")
-        }, selection: $settings.appearance, fontSize: 11, inWindow: true)
+        }, selection: $settings.appearance, inWindow: true)
     }
 
     private var searchField: some View {
@@ -241,16 +245,15 @@ struct SettingsView: View {
         }
         .animation(Motion.slow, value: settings.barCells)
         Section("Style") {
-            Picker("Units", selection: $settings.throughputUnit) {
-                ForEach(ThroughputUnit.allCases, id: \.self) { Text($0.displayName).tag($0) }
+            LabeledContent("Units", "ruler") {
+                figures(ThroughputUnit.allCases, \.displayName, $settings.throughputUnit)
             }
-            .pickerStyle(.segmented)
             .found("units", currentID)
-            Toggle("Compact", isOn: $settings.compactGlyph).found("compact", currentID)
-            Toggle("Fewer readings on a notched display", isOn: $settings.adaptGlyphToDisplay)
+            Toggle("Compact", "rectangle.compress.vertical", isOn: $settings.compactGlyph).found("compact", currentID)
+            Toggle("Fewer readings on a notched display", "laptopcomputer", isOn: $settings.adaptGlyphToDisplay)
                 .found("adapt", currentID)
             if settings.adaptGlyphToDisplay {
-                LabeledContent("Kept there") {
+                LabeledContent("Kept there", "pin") {
                     HStack(spacing: 4.pt) {
                         ForEach(settings.barCells, id: \.self) { c in
                             Toggle(isOn: Binding(get: { settings.narrowBarCells.contains(c) },
@@ -264,7 +267,7 @@ struct SettingsView: View {
                 }
                 .found("narrow", currentID)
             }
-            Toggle("Brighter arrows for faster traffic", isOn: $settings.arrowActivityIndicator)
+            Toggle("Brighter arrows for faster traffic", "arrow.up.arrow.down", isOn: $settings.arrowActivityIndicator)
                 .found("arrows", currentID)
         }
     }
@@ -272,8 +275,8 @@ struct SettingsView: View {
     private func cellRow(_ cell: BarCell) -> some View {
         let at = settings.barCells.firstIndex(of: cell)
         let last = settings.barCells.count - 1
-        return HStack(spacing: 10.pt) {
-            Image(systemName: cell.symbol).foregroundStyle(cell.tint).frame(width: 18.pt)
+        return HStack(spacing: 9.pt) {
+            Image(systemName: cell.symbol).font(.system(size: 12.pt, weight: .medium)).foregroundStyle(cell.tint).frame(width: 18.pt)
             Text(cell.displayName)
             Spacer()
             if let at {
@@ -294,20 +297,20 @@ struct SettingsView: View {
 
     @ViewBuilder private var panelPage: some View {
         Section("Look") {
-            Toggle("Graphs", isOn: $settings.showSparklines).found("sparklines", currentID)
+            Toggle("Graphs", "chart.xyaxis.line", isOn: $settings.showSparklines).found("sparklines", currentID)
             if settings.showSparklines {
                 LookPicker(looks: GraphLook.allCases, name: \.displayName, selection: $settings.graphLook) { l in
                     GraphView(buffer: LookSample.buffer, height: 30, tint: DesignTokens.cpuTint, fixed: l)
                 }
                 .found("graph-look", currentID)
             }
-            LabeledContent("Bars") { EmptyView() }
+            LabeledContent("Bars", "chart.bar.fill") { EmptyView() }
             LookPicker(looks: BarLook.allCases, name: \.displayName, selection: $settings.barLook) { l in
                 BarLayers(values: [0.74, 0.42, 0.9], colors: [DesignTokens.cpuTint, DesignTokens.memTint, DesignTokens.diskTint].map { NSColor($0) },
                           gap: 4, track: NSColor.secondaryLabelColor.withAlphaComponent(0.18), look: l)
             }
             .found("bar-look", currentID)
-            Toggle("Cores", isOn: $settings.showPerCoreStrip).found("percore", currentID)
+            Toggle("Cores", "cpu", isOn: $settings.showPerCoreStrip).found("percore", currentID)
             if settings.showPerCoreStrip {
                 LookPicker(looks: CoreLook.allCases, name: \.displayName, selection: $settings.coreLook) { l in
                     let plan = CorePlan(look: l, count: LookSample.cores.count)
@@ -315,49 +318,49 @@ struct SettingsView: View {
                 }
                 .found("core-look", currentID)
             }
-            Toggle("Glow while the Mac is busy", isOn: $settings.verdictGlow).found("glow", currentID)
-            valueSlider("Graph length", "\(Int(settings.historyWindowSeconds)) s",
+            Toggle("Glow while the Mac is busy", "light.max", isOn: $settings.verdictGlow).found("glow", currentID)
+            valueSlider("Graph length", "clock", "\(Int(settings.historyWindowSeconds)) s",
                         $settings.historyWindowSeconds, 60...300, 30).found("history", currentID)
         }
         Section("Processes") {
-            stepper("Rows", "\(settings.processCount)", $settings.processCount, 5...25)
+            stepper("Rows", "list.number", "\(settings.processCount)", $settings.processCount, 5...25)
             .found("proc-count", currentID)
-            Picker("Sorted by", selection: $settings.defaultSort) {
+            Picker("Sorted by", "arrow.up.arrow.down.circle", selection: $settings.defaultSort) {
                 ForEach(SettingsStore.ProcSort.allCases, id: \.self) { Text($0.displayName).tag($0) }
             }
             .found("proc-sort", currentID)
-            LabeledContent("List shows") {
+            LabeledContent("List shows", "square.stack") {
                 TintTabs(tabs: [ListView.processes, .apps, .projects].map {
                     .init(id: $0, label: $0.displayName, symbol: $0.symbol, hint: $0 == .processes ? "Every process on its own" : "Added up by \($0 == .apps ? "app" : "project")")
-                }, selection: $settings.listView, fontSize: 11, inWindow: true)
+                }, selection: $settings.listView, inWindow: true)
             }
             .found("group", currentID)
-            Toggle("Process numbers", isOn: $settings.showPids).found("pids", currentID)
-            Toggle("Count of rows left out", isOn: $settings.showCoverageRow).found("coverage", currentID)
+            Toggle("Process numbers", "number", isOn: $settings.showPids).found("pids", currentID)
+            Toggle("Count of rows left out", "ellipsis", isOn: $settings.showCoverageRow).found("coverage", currentID)
         }
         Section("When CPU changes colour") {
-            LevelSlider(title: "Busy above", value: $settings.severityThresholds.cpuWarn, now: cpuNow, tint: .orange)
+            LevelSlider(title: "Busy above", symbol: "flame", value: $settings.severityThresholds.cpuWarn, now: cpuNow, tint: .orange)
                 .help("Above this, colour follows how much work is waiting")
                 .found("cpu-gate", currentID)
-            LevelSlider(title: "A core is full above", value: $settings.severityThresholds.cpuCritical, now: cpuNow, tint: .red)
+            LevelSlider(title: "A core is full above", symbol: "exclamationmark.triangle", value: $settings.severityThresholds.cpuCritical, now: cpuNow, tint: .red)
                 .found("core-critical", currentID)
         }
     }
 
     @ViewBuilder private var alertsPage: some View {
         Section {
-            Toggle("Notify me when the Mac stays busy", isOn: $settings.alertConfig.enabled).found("alerts-on", currentID)
+            Toggle("Notify me when the Mac stays busy", "bell", isOn: $settings.alertConfig.enabled).found("alerts-on", currentID)
         }
         // Always here, greyed out while alerts are off, so a search can land on them.
         Group {
             Section {
-                LevelSlider(title: "CPU above", value: $settings.alertConfig.cpuThreshold, now: cpuNow, tint: .orange)
+                LevelSlider(title: "CPU above", symbol: "cpu", value: $settings.alertConfig.cpuThreshold, now: cpuNow, tint: .orange)
                     .found("cpu-alert", currentID)
-                LevelSlider(title: "Memory above", value: $settings.alertConfig.memThreshold, now: memNow, tint: .orange)
+                LevelSlider(title: "Memory above", symbol: "memorychip", value: $settings.alertConfig.memThreshold, now: memNow, tint: .orange)
                     .found("mem-alert", currentID)
-                stepper("For at least", sustained, $settings.alertConfig.sustainTicks, 2...30)
+                stepper("For at least", "timer", sustained, $settings.alertConfig.sustainTicks, 2...30)
                     .found("sustain", currentID)
-                stepper("Then quiet for", "\(Int(settings.alertConfig.cooldownSeconds / 60)) min", cooldownMinutes, 1...60)
+                stepper("Then quiet for", "moon.zzz", "\(Int(settings.alertConfig.cooldownSeconds / 60)) min", cooldownMinutes, 1...60)
                     .found("quiet", currentID)
             }
         }
@@ -372,15 +375,13 @@ struct SettingsView: View {
 
     @ViewBuilder private var speedPage: some View {
         Section {
-            Picker("Menu bar updates every", selection: $settings.idleCadenceSeconds) {
-                ForEach(SettingsStore.idleCadenceChoices, id: \.self) { Text(formatSeconds($0)).tag($0) }
+            LabeledContent("Menu bar updates every", "menubar.rectangle") {
+                figures(SettingsStore.idleCadenceChoices, formatSeconds, $settings.idleCadenceSeconds)
             }
-            .pickerStyle(.segmented)
             .found("idle-cadence", currentID)
-            Picker("Open panel updates every", selection: $settings.openCadenceSeconds) {
-                ForEach(SettingsStore.openCadenceChoices, id: \.self) { Text(formatSeconds($0)).tag($0) }
+            LabeledContent("Open panel updates every", "rectangle.split.1x2") {
+                figures(SettingsStore.openCadenceChoices, formatSeconds, $settings.openCadenceSeconds)
             }
-            .pickerStyle(.segmented)
             .found("open-cadence", currentID)
         }
         Section { OwnCost() }
@@ -388,7 +389,7 @@ struct SettingsView: View {
 
     @ViewBuilder private var keyboardPage: some View {
         Section {
-            Picker(PanelKeys.open.shown.does, selection: $settings.hotkey) {
+            Picker(PanelKeys.open.shown.does, "keyboard", selection: $settings.hotkey) {
                 ForEach(PanelHotkey.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
             .found("key-open", currentID)
@@ -406,25 +407,25 @@ struct SettingsView: View {
 
     @ViewBuilder private var generalPage: some View {
         Section("Look") {
-            LabeledContent("Appearance") { appearanceTabs }
+            LabeledContent("Appearance", "circle.lefthalf.filled") { appearanceTabs }
                 .found("appearance", currentID)
-            LabeledContent("Size") { SizePicker(size: $settings.uiSize) }
+            LabeledContent("Size", "textformat.size") { SizePicker(size: $settings.uiSize) }
                 .found("size", currentID)
         }
         Section {
-            Toggle("Open at login", isOn: $settings.launchAtLogin).found("login", currentID)
+            Toggle("Open at login", "power", isOn: $settings.launchAtLogin).found("login", currentID)
             // Said only when macOS disagrees with the switch.
             if settings.launchAtLogin, settings.launchAtLoginStatus != "enabled", settings.launchAtLoginStatus != "—" {
                 Label(settings.launchAtLoginStatus, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.orange).font(.callout)
             }
-            Toggle("Show in Dock and app switcher", isOn: $showsInSwitcher).found("switcher", currentID)
+            Toggle("Show in Dock and app switcher", "dock.rectangle", isOn: $showsInSwitcher).found("switcher", currentID)
                 .onChange(of: showsInSwitcher) { _ in DockPresence.apply() }
                 .help("While this window is open")
         }
         Section {
             if !settings.keptLeftovers.isEmpty {
-                LabeledContent("Kept in left behind", value: "\(settings.keptLeftovers.count)")
+                LabeledContent("Kept in left behind", "eye.slash", value: "\(settings.keptLeftovers.count)")
                 Button("List them again") { settings.keptLeftovers = [] }
             }
             Button("Reset every setting", role: .destructive) { confirmReset = true }
@@ -433,6 +434,11 @@ struct SettingsView: View {
                     Button("Reset", role: .destructive) { settings.resetToDefaults() }
                 }
         }
+    }
+
+    /// A choice between figures, as tabs.
+    private func figures<V: Hashable>(_ all: [V], _ name: @escaping (V) -> String, _ value: Binding<V>) -> some View {
+        TintTabs(tabs: all.map { .init(id: $0, label: name($0), hint: name($0)) }, selection: value, inWindow: true)
     }
 
     private var cpuNow: Double? {
@@ -444,8 +450,8 @@ struct SettingsView: View {
         return nil
     }
 
-    private func stepper(_ title: String, _ shown: String, _ value: Binding<Int>, _ range: ClosedRange<Int>) -> some View {
-        LabeledContent(title) {
+    private func stepper(_ title: String, _ symbol: String, _ shown: String, _ value: Binding<Int>, _ range: ClosedRange<Int>) -> some View {
+        LabeledContent(title, symbol) {
             HStack(spacing: 6.pt) {
                 Text(shown).monospacedDigit().foregroundStyle(.secondary)
                 Stepper(title, value: value, in: range).labelsHidden()
@@ -453,9 +459,9 @@ struct SettingsView: View {
         }
     }
 
-    private func valueSlider(_ title: String, _ shown: String, _ value: Binding<Double>,
+    private func valueSlider(_ title: String, _ symbol: String, _ shown: String, _ value: Binding<Double>,
                              _ range: ClosedRange<Double>, _ step: Double) -> some View {
-        LabeledContent(title) {
+        LabeledContent(title, symbol) {
             HStack {
                 Slider(value: value, in: range, step: step).labelsHidden().frame(width: 180.pt)
                 Text(shown).monospacedDigit().foregroundStyle(.secondary).frame(width: 46.pt, alignment: .trailing)

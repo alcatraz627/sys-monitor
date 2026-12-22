@@ -729,6 +729,9 @@ MainActor.assumeIsolated {
     // edge stay where it hangs, and its content fit. Shows the panel for a few
     // seconds. Then asks GitHub once, as the About page does.
     //   --probe-size-change
+    if let i = CommandLine.arguments.firstIndex(of: "--probe-motion"), i + 1 < CommandLine.arguments.count {
+        exit(MotionProbe.run(into: CommandLine.arguments[i + 1]))
+    }
     if CommandLine.arguments.contains("--probe-size-change") {
         NSApplication.shared.setActivationPolicy(.accessory)
         let item = NSStatusBar.system.statusItem(withLength: 40)

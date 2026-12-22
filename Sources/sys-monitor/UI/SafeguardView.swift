@@ -265,7 +265,7 @@ struct HeldRow: View {
         let tint: Color = held.share >= 0.9 ? .red : held.near ? .orange : DesignTokens.memTint
         HStack(spacing: 6.pt) {
             Text(held.name).lineLimit(1).truncationMode(.middle).layoutPriority(1)
-            if let d = held.detail { Text(d).font(DesignTokens.numericFont(size: 9)).foregroundStyle(.secondary).lineLimit(1) }
+            if let d = held.detail { RowDetail(text: Text(d)) }
             Spacer(minLength: 2.pt)
             Text(String(format: "%.1f of %@", held.gb, Safeguard.formatGB(held.limit))).fixedSize()
                 .foregroundStyle(held.near ? tint : .secondary)
@@ -297,7 +297,7 @@ struct IconAction: View {
     var body: some View {
         Button(action: run) {
             Image(systemName: symbol).font(.system(size: 10.pt, weight: .semibold)).foregroundStyle(tint)
-                .frame(width: 20.pt, height: 18.pt)
+                .frame(width: 22.pt, height: 20.pt)
                 .background(RoundedRectangle(cornerRadius: 4.pt).fill(tint.opacity(0.12)))
         }
         .buttonStyle(PressStyle()).explain(hint).accessibilityLabel(hint)
@@ -325,7 +325,7 @@ struct ConfirmAction: View {
             run()
         } label: {
             Image(systemName: symbol).font(.system(size: 10.pt, weight: .semibold)).foregroundStyle(armed ? .white : tint)
-                .frame(width: 20.pt, height: 18.pt)
+                .frame(width: 22.pt, height: 20.pt)
                 .background(RoundedRectangle(cornerRadius: 4.pt).fill(tint.opacity(armed ? 0.85 : 0.12)))
         }
         .buttonStyle(PressStyle()).explain(armed ? armedHint : hint).accessibilityLabel(armed ? armedHint : hint)
