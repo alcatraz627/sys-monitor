@@ -101,6 +101,7 @@ main thread (AppKit + SwiftUI)                 background serial queue
 | `ProcessRows.swift` | Filter, order and cut the list, once per reading |
 | `BarLayers.swift` | Bars moved by Core Animation, so gliding costs the app nothing |
 | `GraphView.swift` · `GraphCursor.swift` | The sparkline renderer; the one moment every graph marks |
+| `Looks.swift` | How graphs, bars and cores are drawn; the picture buttons that choose |
 | `TintTabs.swift` | The tabs used in the panel and Settings |
 | `UISize.swift` | The three sizes; `12.pt` is a measurement that follows them |
 | `Motion.swift` | The two speeds, the curve and Reduce Motion; every animation comes from here |
@@ -110,7 +111,8 @@ main thread (AppKit + SwiftUI)                 background serial queue
 `SettingsStore.swift` (the stored settings), `SettingsView.swift` (the pages and the
 search), `SettingsParts.swift` (menu bar preview, sliders against the live reading,
 the history page), `Previews.swift` (what a page controls, above its controls),
-`LiveHeader.swift` (the live icon and the waves), `AboutPage.swift` (release notes, links,
+`LiveHeader.swift` (the live icon and the waves), `DocsPage.swift` (the Docs page: each file in
+`docs/guide/` is a tab), `AboutPage.swift` (release notes, links,
 places, the update check), `SafeguardPage.swift` (zrecover's policy; the app limits on
 the Alerts page).
 
@@ -124,6 +126,16 @@ validation; `--preview-widget` → the glyph design harness; `--probe-panel` →
 renders the panel itself to PNG, headless and without taking focus, so a layout
 can be looked at rather than reasoned about; `--dev-autoquit` → the isolated
 dev-build self-terminator.
+
+## To add one
+
+| Adding | Touch |
+|---|---|
+| A look | A case in `UI/Looks.swift` and its drawing. Settings and the docs list it |
+| A tab in Docs | A Markdown file in `docs/guide/`. Its number is its place |
+| A key | A case in `Shell/PanelKeys.swift`, and what it does in `PanelController.handle`. Check `~/.claude/conventions/shared-keys.md` first |
+| A setting | `SettingsStore`, its row in `SettingsView`, and a `SettingItem` so search finds it |
+| A list tab or a metric | Many places today: section "Two changes, traced" of the 2026-12-22 review, in `docs/21-architecture-plan.md` |
 
 ## Feature → where it lives
 

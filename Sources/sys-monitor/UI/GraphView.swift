@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A compact area-and-line sparkline over a `RingBuffer`. Hand-drawn via
+/// A compact sparkline over a `RingBuffer`, in the look chosen in Settings. Drawn via
 /// SwiftUI `Canvas` rather than Swift Charts because we want a tight,
 /// per-tick redraw without the framework overhead — a ~60-point Path is
 /// microseconds of work per update and adds essentially nothing to RSS.
@@ -38,6 +38,10 @@ struct GraphView: View {
     /// graph without a pointer.
     let readout: ((Double) -> String)?
     @Environment(\.graphCursor) private var cursor
+    @Environment(\.looks) private var looks
+    /// Drawn this way whatever the setting, for the pictures that offer it.
+    var fixed: GraphLook?
+    private var look: GraphLook { fixed ?? looks.graph }
 
     init(
         buffer: RingBuffer,
@@ -45,8 +49,10 @@ struct GraphView: View {
         scaleMode: ScaleMode = .fixed(0...1),
         showRangeLabels: Bool = false,
         tint: Color = .secondary,
-        readout: ((Double) -> String)? = nil
+        readout: ((Double) -> String)? = nil,
+        fixed: GraphLook? = nil
     ) {
+        self.fixed = fixed
         self.readout = readout
         self.tint = tint
         self.buffer = buffer
@@ -65,46 +71,15 @@ struct GraphView: View {
             // right" rather than spanning the whole width with a tiny
             // wavy line in the middle.
             let windowEnd = pts.last!.timestamp
-            let windowStart = windowEnd - buffer.windowSeconds
             let span = max(buffer.windowSeconds, 0.001)
             let valueRange = self.resolvedRange(points: pts)
             let valSpan = max(valueRange.upperBound - valueRange.lowerBound, 0.001)
 
-            let xFor: (TimeInterval) -> CGFloat = { t in
-                CGFloat((t - windowStart) / span) * size.width
-            }
-            let yFor: (Double) -> CGFloat = { v in
-                let clamped = min(max(v, valueRange.lowerBound), valueRange.upperBound)
-                let frac = (clamped - valueRange.lowerBound) / valSpan
-                // Inset by 1pt top and bottom so the stroke doesn't clip.
-                return (size.height - 2) - CGFloat(frac) * (size.height - 2) + 1
-            }
-
-            var line = Path()
-            for (i, p) in pts.enumerated() {
-                let x = xFor(p.timestamp)
-                let y = yFor(p.value)
-                if i == 0 { line.move(to: CGPoint(x: x, y: y)) }
-                else      { line.addLine(to: CGPoint(x: x, y: y)) }
-            }
-
-            // Filled area beneath the line, very faint — gives the graph
-            // visual weight at glance without competing with the stroke.
-            var area = line
-            area.addLine(to: CGPoint(x: xFor(pts.last!.timestamp),  y: size.height))
-            area.addLine(to: CGPoint(x: xFor(pts.first!.timestamp), y: size.height))
-            area.closeSubpath()
-
-            ctx.fill(area, with: .linearGradient(
-                Gradient(colors: [tint.opacity(0.34), tint.opacity(0.03)]),
-                startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)))
-            ctx.stroke(line, with: .color(tint.opacity(0.95)),
-                       style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
-            if let last = pts.last {
-                let c = CGPoint(x: xFor(last.timestamp) - 2.5, y: min(max(yFor(last.value), 3), size.height - 3))
-                ctx.fill(Path(ellipseIn: CGRect(x: c.x, y: c.y, width: 0, height: 0).insetBy(dx: -4.pt, dy: -4.pt)), with: .color(tint.opacity(0.25)))
-                ctx.fill(Path(ellipseIn: CGRect(x: c.x, y: c.y, width: 0, height: 0).insetBy(dx: -2.pt, dy: -2.pt)), with: .color(tint))
-            }
+            let trace = Trace(points: pts.map { p in
+                let v = min(max(p.value, valueRange.lowerBound), valueRange.upperBound)
+                return (p.timestamp, (v - valueRange.lowerBound) / valSpan)
+            }, end: windowEnd, window: span)
+            look.draw(trace, in: &ctx, size: size, tint: tint)
 
             if showRangeLabels {
                 let font = Font.system(size: 8.pt, design: .monospaced)

@@ -6,7 +6,8 @@ import SwiftUI
 /// starts its daemon again.
 struct SafeguardPage: View {
     let currentID: String?
-    @StateObject private var model = SafeguardModel()
+    @ObservedObject private var model = SafeguardModel.shared
+    @State private var askingToPause = false
     /// Changed here and not yet handed over, by zrecover's own names.
     @State private var numbers: [String: Double] = [:]
     @State private var profile: String?
@@ -55,6 +56,9 @@ struct SafeguardPage: View {
         .confirmationDialog("Allow more than now?", isPresented: $asking) {
             Button("Apply", role: .destructive) { apply() }
         } message: { Text(loosened.joined(separator: "\n")) }
+        .confirmationDialog("Pause the safeguard?", isPresented: $askingToPause) {
+            Button("Pause for an hour", role: .destructive) { model.tell([["pause", "--for", "1h"]]) }
+        } message: { Text("Nothing is slowed or stopped until then") }
     }
 
     // MARK: - State
@@ -65,7 +69,7 @@ struct SafeguardPage: View {
                 HStack(spacing: 8.pt) {
                     if model.busy || model.status == nil { ProgressView().controlSize(.small) }
                     if case .paused = model.status?.state { Button("Resume") { model.tell([["resume"]]) } }
-                    else if model.status?.state == .watching { Button("Pause for an hour") { model.tell([["pause", "--for", "1h"]]) } }
+                    else if model.status?.state == .watching { Button("Pause for an hour") { askingToPause = true } }
                     else if model.status?.state == .off { Button("Start") { model.tell([["daemon", "start"]]) } }
                 }
             } label: {

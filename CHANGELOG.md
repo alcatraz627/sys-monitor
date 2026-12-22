@@ -2,6 +2,35 @@
 
 Newest first. The version is in `VERSION`. `RELEASING.md` has the release steps.
 
+## 1.5.0 (2026-12-22)
+
+### Added
+
+- Looks. Graphs, bars and cores can each be drawn several ways. Choose by picture in
+  Settings > Panel.
+- A glow at the top of the panel while the Mac is busy. Off until you switch it on.
+- Docs in Settings, as tabs: using it, how each figure is measured, the safeguard,
+  commands, visuals and help. Search finds words in them.
+- Keys: ⌘K finds, ⌘/ lists the keys, ⌘[ and ⌘] change the list, ⌘+ ⌘− and ⌘0 change the size.
+
+### Changed
+
+- ⌘G goes to the next match. It used to change the list.
+- A search selects its best match, marks what matched and puts an exact name first.
+- The battery turns orange at 20% and red at 10%, the same in the menu bar and the panel.
+- Pausing the safeguard asks first in Settings too.
+
+### Fixed
+
+- A limit changed in Settings > Safeguard shows in the panel at once.
+- "Limits and rules" opens the Safeguard page.
+- An alert no longer comes sooner while the panel is open.
+- The notice count in Settings > Alerts leaves out a busy CPU with nothing waiting.
+- `--json` uses "Busy above" from Settings.
+- The widget and the panel use one rule for busy and overloaded.
+- Choosing another sort or list works with the pointer on the rows.
+- A pinned panel that is covered stops drawing.
+
 ## 1.4.1 (2026-12-22)
 
 ### Fixed

@@ -12,6 +12,8 @@ project was built from — accurate as history, but predates v2/v2.1 features) a
 | Doc | What it is |
 |-----|------------|
 | [00-overview.md](00-overview.md) | **Current** architecture + per-module map + feature→file index |
+| [guide/](guide/01-start.md) | **Current** the user's guide, a file a topic. Settings > Docs shows the same files |
+| [21-architecture-plan.md](21-architecture-plan.md) | An outside review of the code: what is fixed, and the steps that would make the next change smaller |
 | [14-panel-spec.md](14-panel-spec.md) | **Current** product spec of the panel: what each surface is, the principles behind the flow, what it is for, and the known divergences |
 | [18-ideas.md](18-ideas.md) | What to build next, the rules the look follows, and what was tried and dropped |
 | [19-phone-contract.md](19-phone-contract.md) | **Current** the JSON other tools read |

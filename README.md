@@ -104,8 +104,9 @@ Intel build.
 | **Colours that mean trouble** | CPU turns warm when work is queueing, not when it is busy. Memory turns warm when macOS is reclaiming it, not at a percentage. Storage goes by the room left. |
 | **Desktop widget** | The past day in three sizes, for the desktop or Notification Centre. macOS redraws it a few times an hour. |
 | **Alerts** | A notification when CPU or memory stays high, off until you switch it on, or when an app or project passes a memory limit you set. |
-| **Settings** | A live preview of the menu bar item, limits set against the current reading, light or dark, update speed with what the app itself costs, and search with ⌘F. |
-| **Keyboard** | ⌥⌘M, or another key you choose, opens the panel from any app. Arrows, Return, ⌘F and ⌘1 to ⌘5 work inside it. |
+| **Looks** | Five ways to draw graphs, four for bars and three for cores, chosen by picture. |
+| **Settings** | A live preview of what each page controls, light or dark, three sizes, the docs as tabs, and search with ⌘F. |
+| **Keyboard** | ⌥⌘M, or another key you choose, opens the panel from any app. Arrows, Return, ⌘F and ⌘1 to ⌘5 work inside it, and ⌘/ lists the rest. |
 
 ---
 
@@ -147,6 +148,7 @@ them.
 
 | Doc | What it is |
 |-----|------------|
+| [`docs/guide/`](docs/guide/01-start.md) | How to use it, how each figure is measured, the safeguard, commands and looks. Also in Settings > Docs |
 | [`docs/README.md`](docs/README.md) | The index |
 | [`docs/00-overview.md`](docs/00-overview.md) | The pieces, and where each feature lives |
 | [`docs/14-panel-spec.md`](docs/14-panel-spec.md) | What each part of the panel is for |

@@ -21,6 +21,8 @@ public enum ListView: String, CaseIterable, Sendable {
         case .safeguard: return "Safeguard"
         }
     }
+    /// The ones on this Mac: the safeguard has a list only where one runs.
+    static var shown: [ListView] { allCases.filter { $0 != .safeguard || Safeguard.exists } }
     var symbol: String {
         switch self {
         case .processes: return "list.bullet"
@@ -117,7 +119,7 @@ public final class SettingsStore: ObservableObject {
     private static let kPanelHeight = "panelHeight"
     private static let kPanelPinned = "panelPinned"
     private static let kThroughputUnit = "throughputUnit"
-    private static let kCpuWarn  = "sevCpuWarn"
+    fileprivate nonisolated static let kCpuWarn  = "sevCpuWarn"
     private static let kCpuCrit  = "sevCpuCritical"
     private static let kPinnedPids = "pinnedPids"
     private static let kExpanded   = "expandedSections"
@@ -128,6 +130,10 @@ public final class SettingsStore: ObservableObject {
     private static let kGroupProcs = "groupProcesses"
     private static let kListView   = "listView"
     private static let kLimits     = "appLimits"
+    private static let kGraphLook  = "graphLook"
+    private static let kBarLook    = "barLook"
+    private static let kCoreLook   = "coreLook"
+    private static let kGlow       = "verdictGlow"
     private static let kAdaptToDisplay = "adaptGlyphToDisplay"
     private static let kNarrowCells = "narrowBarCells"
     private static let kPerCore    = "showPerCoreStrip"
@@ -225,6 +231,15 @@ public final class SettingsStore: ObservableObject {
     @Published public var listView: ListView {
         didSet { defaults.set(listView.rawValue, forKey: Self.kListView) }
     }
+
+    /// How the graphs, the bars and the cores are drawn.
+    @Published public var graphLook: GraphLook { didSet { defaults.set(graphLook.rawValue, forKey: Self.kGraphLook) } }
+    @Published public var barLook: BarLook { didSet { defaults.set(barLook.rawValue, forKey: Self.kBarLook) } }
+    @Published public var coreLook: CoreLook { didSet { defaults.set(coreLook.rawValue, forKey: Self.kCoreLook) } }
+    var looks: Looks { Looks(graph: graphLook, bar: barLook, cores: coreLook) }
+
+    /// Light at the top of the panel while the Mac is busy or overloaded.
+    @Published public var verdictGlow: Bool { didSet { defaults.set(verdictGlow, forKey: Self.kGlow) } }
 
     /// Apps and projects to be told about, by memory.
     @Published public var appLimits: [AppLimit] {
@@ -375,6 +390,10 @@ public final class SettingsStore: ObservableObject {
         // Before 1.4 this was a switch between processes and apps.
         self.listView = ListView(rawValue: defaults.string(forKey: Self.kListView) ?? "")
             ?? (defaults.bool(forKey: Self.kGroupProcs) ? .apps : .processes)
+        self.graphLook = GraphLook(rawValue: defaults.string(forKey: Self.kGraphLook) ?? "") ?? .area
+        self.barLook = BarLook(rawValue: defaults.string(forKey: Self.kBarLook) ?? "") ?? .solid
+        self.coreLook = CoreLook(rawValue: defaults.string(forKey: Self.kCoreLook) ?? "") ?? .bars
+        self.verdictGlow = defaults.bool(forKey: Self.kGlow)
         self.appLimits = defaults.data(forKey: Self.kLimits)
             .flatMap { try? JSONDecoder().decode([AppLimit].self, from: $0) } ?? []
         self.adaptGlyphToDisplay = (defaults.object(forKey: Self.kAdaptToDisplay) as? Bool) ?? true
@@ -471,6 +490,10 @@ public final class SettingsStore: ObservableObject {
         compactGlyph = false
         listView = .processes
         appLimits = []
+        graphLook = .area
+        barLook = .solid
+        coreLook = .bars
+        verdictGlow = false
         adaptGlyphToDisplay = true
         narrowBarCells = Self.defaultNarrowBarCells
         showPerCoreStrip = true
@@ -500,5 +523,26 @@ public final class SettingsStore: ObservableObject {
         let j = up ? i - 1 : i + 1
         guard barCells.indices.contains(j) else { return }
         barCells.swapAt(i, j)
+    }
+}
+
+extension SettingsStore {
+    /// The list beside the one shown, going round at the ends.
+    func stepListView(_ by: Int) {
+        let all = ListView.shown, at = all.firstIndex(of: listView) ?? 0
+        listView = all[(at + by + all.count) % all.count]
+    }
+
+    /// One size up or down, stopping at the largest and the smallest.
+    func stepSize(_ by: Int) {
+        let all = UISize.allCases, at = all.firstIndex(of: uiSize) ?? 1
+        uiSize = all[min(max(at + by, 0), all.count - 1)]
+    }
+}
+
+extension SettingsStore {
+    /// "Busy above" as it was last set, for a run that has no settings open.
+    nonisolated static var savedBusyGate: Double {
+        UserDefaults.standard.object(forKey: kCpuWarn) as? Double ?? SeverityThresholds.defaults.cpuWarn
     }
 }

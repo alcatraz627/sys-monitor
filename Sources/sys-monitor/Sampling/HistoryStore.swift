@@ -229,3 +229,10 @@ struct HistorySummary: Equatable {
         return out
     }
 }
+
+public extension HistoryMinute {
+    /// How the CPU was doing in that minute, by the rule the panel uses. The
+    /// one-minute queue goes on for a while after the work ends, so the load
+    /// has to agree.
+    var cpuSeverity: MetricSeverity { RateMath.cpuSeverity(utilisation: cpu, runQueuePerCore: queue, gate: 0.60) }
+}

@@ -65,9 +65,13 @@ apart: TIME must not move.
 APP=~/Applications/sys-monitor.app/Contents/MacOS/sys-monitor
 $APP --probe-cpu 22                    # the open panel, sitting still
 $APP --probe-cpu 22 --still            # the same with nothing moving
+$APP --probe-cpu 22 --look neon,peaks,columns   # the same with other looks
 top -l 5 -s 4 -stats pid,cpu,mem -pid $(pgrep -f sys-monitor.app/Contents/MacOS)
 footprint -p $(pgrep -f sys-monitor.app/Contents/MacOS)
 ```
+
+On a busy Mac one run can differ from the next by two points. To compare versions, run the
+old and the new at the same moment, twice.
 
 For the closed state read `proc_pid_rusage` a second apart rather than one average: the
 trace shows at once whether something runs between updates, which is how the network

@@ -36,6 +36,8 @@ struct SettingsView: View {
                     .padding(.bottom, 2.pt)
                 if page == .about {
                     AboutPage(currentID: currentID).transition(.opacity)
+                } else if page == .docs {
+                    DocsPage(currentID: currentID).transition(.opacity)
                 } else {
                     if PagePreview.exists(for: page) {
                         PagePreview(page: page)
@@ -48,7 +50,7 @@ struct SettingsView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(Color(nsColor: .windowBackgroundColor))
         }
-        .frame(minWidth: 680.pt, minHeight: 500.pt)
+        .frame(minWidth: 730.pt, minHeight: 500.pt)
         .ignoresSafeArea(.container, edges: .top)
         .background(shortcuts)
         // Every measurement changes with the size, so the views are made again.
@@ -80,11 +82,25 @@ struct SettingsView: View {
             Button("") { searchFocused = true }.keyboardShortcut("f")
             Button("") { step(1) }.keyboardShortcut("g")
             Button("") { step(-1) }.keyboardShortcut("g", modifiers: [.command, .shift])
-            ForEach(Array(SettingsPage.shown.enumerated()), id: \.element) { i, p in
+            Button("") { searchFocused = true }.keyboardShortcut("k")
+            Button("") { query = ""; page = .keyboard }.keyboardShortcut("/")
+            Button("") { settings.stepSize(1) }.keyboardShortcut("=")
+            Button("") { settings.stepSize(-1) }.keyboardShortcut("-")
+            Button("") { settings.uiSize = .medium }.keyboardShortcut("0")
+            Button("") { turn(-1) }.keyboardShortcut("[")
+            Button("") { turn(1) }.keyboardShortcut("]")
+            // There is a key for each of the first nine.
+            ForEach(Array(SettingsPage.shown.prefix(9).enumerated()), id: \.element) { i, p in
                 Button("") { query = ""; page = p }.keyboardShortcut(KeyEquivalent(Character("\(i + 1)")))
             }
         }
         .opacity(0).allowsHitTesting(false).accessibilityHidden(true)
+    }
+
+    private func turn(_ by: Int) {
+        let all = SettingsPage.shown, at = all.firstIndex(of: page) ?? 0
+        query = ""
+        page = all[(at + by + all.count) % all.count]
     }
 
     private func step(_ delta: Int) {
@@ -210,7 +226,7 @@ struct SettingsView: View {
         case .speed:    speedPage
         case .keyboard: keyboardPage
         case .general:  generalPage
-        case .about:    EmptyView()
+        case .docs, .about: EmptyView()
         }
     }
 
@@ -279,7 +295,27 @@ struct SettingsView: View {
     @ViewBuilder private var panelPage: some View {
         Section("Look") {
             Toggle("Graphs", isOn: $settings.showSparklines).found("sparklines", currentID)
-            Toggle("One bar per core", isOn: $settings.showPerCoreStrip).found("percore", currentID)
+            if settings.showSparklines {
+                LookPicker(looks: GraphLook.allCases, name: \.displayName, selection: $settings.graphLook) { l in
+                    GraphView(buffer: LookSample.buffer, height: 30, tint: DesignTokens.cpuTint, fixed: l)
+                }
+                .found("graph-look", currentID)
+            }
+            LabeledContent("Bars") { EmptyView() }
+            LookPicker(looks: BarLook.allCases, name: \.displayName, selection: $settings.barLook) { l in
+                BarLayers(values: [0.74, 0.42, 0.9], colors: [DesignTokens.cpuTint, DesignTokens.memTint, DesignTokens.diskTint].map { NSColor($0) },
+                          gap: 4, track: NSColor.secondaryLabelColor.withAlphaComponent(0.18), look: l)
+            }
+            .found("bar-look", currentID)
+            Toggle("Cores", isOn: $settings.showPerCoreStrip).found("percore", currentID)
+            if settings.showPerCoreStrip {
+                LookPicker(looks: CoreLook.allCases, name: \.displayName, selection: $settings.coreLook) { l in
+                    let plan = CorePlan(look: l, count: LookSample.cores.count)
+                    plan.drawing(LookSample.cores, settings.barLook) { _ in NSColor(DesignTokens.cpuTint) }.frame(height: plan.height)
+                }
+                .found("core-look", currentID)
+            }
+            Toggle("Glow while the Mac is busy", isOn: $settings.verdictGlow).found("glow", currentID)
             valueSlider("Graph length", "\(Int(settings.historyWindowSeconds)) s",
                         $settings.historyWindowSeconds, 60...300, 30).found("history", currentID)
         }
@@ -520,12 +556,18 @@ extension SettingsStore.Appearance {
 
 /// The pages of the settings window, in sidebar order.
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case menubar, panel, history, alerts, safeguard, speed, keyboard, general, about
+    case menubar, panel, history, alerts, safeguard, speed, keyboard, general, docs, about
 
     /// The safeguard has a page only on a Mac that runs one.
     static var shown: [SettingsPage] { allCases.filter { $0 != .safeguard || Safeguard.exists } }
 
     var id: String { rawValue }
+
+    /// Makes Settings open here, with no search left over to pull it elsewhere.
+    func choose() {
+        UserDefaults.standard.set("", forKey: "settings.search")
+        UserDefaults.standard.set(rawValue, forKey: "settings.page")
+    }
 
     var title: String {
         switch self {
@@ -537,6 +579,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .speed:    return "Speed"
         case .keyboard: return "Keyboard"
         case .general:  return "General"
+        case .docs:     return "Docs"
         case .about:    return "About"
         }
     }
@@ -551,6 +594,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .speed:    return "speedometer"
         case .keyboard: return "keyboard"
         case .general:  return "gearshape"
+        case .docs:     return "book"
         case .about:    return "info"
         }
     }
@@ -566,6 +610,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .speed:    return .teal
         case .keyboard: return .gray
         case .general:  return .gray
+        case .docs:     return .brown
         case .about:    return .purple
         }
     }
@@ -589,7 +634,11 @@ struct SettingItem: Identifiable {
         .init(id: "appearance", title: "Appearance", page: .general, words: "dark light system theme"),
         .init(id: "size", title: "Size", page: .general, words: "text larger smaller zoom scale"),
         .init(id: "sparklines", title: "Graphs", page: .panel, words: "sparklines traces"),
-        .init(id: "percore", title: "One bar per core", page: .panel, words: "cores strip cpu"),
+        .init(id: "percore", title: "Cores", page: .panel, words: "one bar per core strip cpu"),
+        .init(id: "graph-look", title: "Graph look", page: .panel, words: "style area columns dots contour neon flair"),
+        .init(id: "bar-look", title: "Bar look", page: .panel, words: "style solid segments glow peaks flair"),
+        .init(id: "core-look", title: "Core look", page: .panel, words: "style bars columns tiles equalizer flair"),
+        .init(id: "glow", title: "Glow while the Mac is busy", page: .panel, words: "style light colour flair verdict"),
         .init(id: "history", title: "Graph length", page: .panel, words: "history window seconds"),
         .init(id: "proc-count", title: "Rows", page: .panel, words: "process list count number"),
         .init(id: "proc-sort", title: "Sorted by", page: .panel, words: "process list order cpu memory"),
@@ -624,7 +673,7 @@ struct SettingItem: Identifiable {
         .init(id: "reset", title: "Reset every setting", page: .general, words: "restore factory defaults"),
     ] + PanelKeys.allCases.map {
         .init(id: "key-\($0.rawValue)", title: $0.shown.does, page: .keyboard, words: "shortcut key \($0.shown.key)")
-    }
+    } + GuideTopic.all.flatMap(\.found)
 
     /// Pages match by their names too, so "alerts" finds the page as well as its settings.
     static func matching(_ query: String) -> [SettingItem] {

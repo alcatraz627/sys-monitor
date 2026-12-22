@@ -944,7 +944,7 @@ public final class SamplingCoordinator: @unchecked Sendable {
             guard case .ok(let v) = memory, v.totalBytes > 0, sev.mem != .normal else { return nil }
             return Double(v.usedBytes) / Double(v.totalBytes)
         }()
-        let alerts = alertEvaluator.evaluate(cpuLoad: cpuLoad, memLoad: memLoad, now: monoSeconds())
+        let alerts = alertEvaluator.evaluate(cpuLoad: cpuLoad, memLoad: memLoad, now: monoSeconds(), every: idleCadenceSeconds)
         let alertHandler = onAlert
 
         // The hop is an unordered Task — under main-thread starvation two

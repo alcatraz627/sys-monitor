@@ -3,8 +3,9 @@ import AppKit
 /// The keys the open panel answers. One table: the panel acts on it and
 /// Settings lists it, so a key cannot exist without being findable.
 enum PanelKeys: String, CaseIterable, Identifiable {
-    case open, up, down, toggle, copy, find, clear, close
-    case cpu, mem, disk, net, power, byApp, day, settings
+    case open, up, down, toggle, copy, find, nextMatch, previousMatch, clear, close
+    case cpu, mem, disk, net, power, previousView, nextView, day
+    case bigger, smaller, normalSize, settings, showKeys
 
     var id: String { rawValue }
 
@@ -16,7 +17,9 @@ enum PanelKeys: String, CaseIterable, Identifiable {
         case .down:     return ("↓", "Row below")
         case .toggle:   return ("↩", "Open or close the row")
         case .copy:     return ("⌘C", "Copy the row")
-        case .find:     return ("⌘F", "Find a process")
+        case .find:     return ("⌘F or ⌘K", "Find a process")
+        case .nextMatch: return ("⌘G", "Next match")
+        case .previousMatch: return ("⇧⌘G", "Match before")
         case .clear:    return ("esc", "Clear the search, then close")
         case .close:    return ("⌘W", "Close the panel")
         case .cpu:      return ("⌘1", "Sort by CPU")
@@ -24,9 +27,14 @@ enum PanelKeys: String, CaseIterable, Identifiable {
         case .disk:     return ("⌘3", "Sort by disk")
         case .net:      return ("⌘4", "Sort by network")
         case .power:    return ("⌘5", "Sort by power")
-        case .byApp:    return ("⌘G", "Processes, apps, then projects")
+        case .previousView: return ("⌘[", "List before: processes, apps, projects")
+        case .nextView: return ("⌘]", "Next list")
         case .day:      return ("⌘D", "Show the day")
+        case .bigger:   return ("⌘+", "Larger")
+        case .smaller:  return ("⌘−", "Smaller")
+        case .normalSize: return ("⌘0", "Medium size")
         case .settings: return ("⌘,", "Settings")
+        case .showKeys: return ("⌘/", "These keys")
         }
     }
 
@@ -35,11 +43,18 @@ enum PanelKeys: String, CaseIterable, Identifiable {
     static func action(code: UInt16, characters: String?, command: Bool, typing: Bool) -> PanelKeys? {
         if command {
             switch characters {
-            case "f", "l": return .find
+            case "f", "k": return .find
             case "w": return .close
             // While typing, ⌘C is for the selected text.
             case "c": return typing ? nil : .copy
-            case "g": return .byApp
+            case "g": return .nextMatch
+            case "G": return .previousMatch
+            case "[": return .previousView
+            case "]": return .nextView
+            case "=", "+": return .bigger
+            case "-": return .smaller
+            case "0": return .normalSize
+            case "/": return .showKeys
             case "d": return .day
             case "1": return .cpu
             case "2": return .mem

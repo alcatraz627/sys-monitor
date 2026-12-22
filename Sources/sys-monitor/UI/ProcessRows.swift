@@ -1,4 +1,4 @@
-import Foundation
+import SwiftUI
 
 /// Works out which process rows the panel shows, and in what order.
 ///
@@ -46,7 +46,10 @@ final class ProcessRows {
             let byPid = Dictionary(rows.map { ($0.pid, $0) }, uniquingKeysWith: { a, _ in a })
             answer.rows = held.compactMap { byPid[$0] }
         } else {
-            let ranked = matching.sorted { before($0, $1, request.sort, addedUp: request.view != .processes) }
+            let sorted = matching.sorted { before($0, $1, request.sort, addedUp: request.view != .processes) }
+            // Someone who typed a whole name or number means that one.
+            let exact = request.search.isEmpty ? [] : sorted.filter { Self.isExactly($0, request.search) }
+            let ranked = exact.isEmpty ? sorted : exact + sorted.filter { !Self.isExactly($0, request.search) }
             let pinned = request.pins.isEmpty ? [] : ranked.filter { request.pins.contains($0.pid) }
             let rest = request.pins.isEmpty ? ranked : ranked.filter { !request.pins.contains($0.pid) }
             answer.rows = pinned + rest.prefix(max(0, request.limit - pinned.count))
@@ -103,9 +106,33 @@ final class ProcessRows {
         }
         if let limit = ProcessList.thresholdFilter(raw) { return rows.filter(limit) }
         if raw.allSatisfy(\.isNumber) { return rows.filter { String($0.pid).contains(raw) } }
-        let needle = raw.lowercased()
+        let words = raw.lowercased().split(separator: " ")
         return rows.filter { p in
-            [p.name, p.title, p.identity?.detail ?? "", p.identity?.project ?? "", p.owner].contains { $0.lowercased().contains(needle) }
+            let names = [p.name, p.title, p.identity?.detail ?? "", p.identity?.project ?? "", p.owner].map { $0.lowercased() }
+            return words.allSatisfy { w in names.contains { $0.contains(w) } }
         }
+    }
+
+    static func isExactly(_ p: ProcSample, _ search: String) -> Bool {
+        let raw = search.trimmingCharacters(in: .whitespaces).lowercased()
+        return p.title.lowercased() == raw || String(p.pid) == raw
+    }
+
+    /// Plain text unless there is a search: marked text costs more to draw.
+    static func text(_ s: String, _ search: String) -> Text {
+        search.isEmpty ? Text(verbatim: s) : Text(marked(s, search))
+    }
+
+    /// The text with every searched word lit where it appears.
+    static func marked(_ text: String, _ search: String) -> AttributedString {
+        var out = AttributedString(text)
+        for word in search.split(separator: " ") where !word.contains(":") {
+            var from = out.startIndex
+            while from < out.endIndex, let r = out[from...].range(of: word, options: .caseInsensitive) {
+                out[r].backgroundColor = Color.accentColor.opacity(0.32)
+                from = r.upperBound
+            }
+        }
+        return out
     }
 }

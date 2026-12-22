@@ -58,6 +58,9 @@ public struct AlertEvaluator: Sendable {
 
     private var cpuStreak = 0
     private var memStreak = 0
+    /// When each high stretch began.
+    private var cpuSince: Double?
+    private var memSince: Double?
     private var cpuLastFired: Double?
     private var memLastFired: Double?
 
@@ -66,7 +69,16 @@ public struct AlertEvaluator: Sendable {
     /// `cpuLoad` / `memLoad` are nil when that metric is unavailable this
     /// tick (which resets its streak — we don't alert on missing data).
     /// `now` is monotonic seconds. Returns the events to post this tick.
-    public mutating func evaluate(cpuLoad: Double?, memLoad: Double?, now: Double) -> [AlertEvent] {
+    /// `every` is how far apart the readings are that "for at least" is counted
+    /// in. An open panel reads faster, and must not fire any sooner.
+    public mutating func evaluate(cpuLoad: Double?, memLoad: Double?, now: Double, every: Double = 0) -> [AlertEvent] {
+        let hold = Double(max(config.sustainTicks - 1, 0)) * every * 0.9
+        func held(_ load: Double?, _ threshold: Double, _ since: inout Double?) -> Bool {
+            guard let load, load >= threshold else { since = nil; return false }
+            if since == nil { since = now }
+            return now - (since ?? now) >= hold
+        }
+        let cpuHeld = held(cpuLoad, config.cpuThreshold, &cpuSince), memHeld = held(memLoad, config.memThreshold, &memSince)
         guard config.enabled else {
             cpuStreak = 0; memStreak = 0
             return []
@@ -77,12 +89,12 @@ public struct AlertEvaluator: Sendable {
         var events: [AlertEvent] = []
         if let e = Self.step(load: cpuLoad, threshold: config.cpuThreshold,
                              sustainTicks: config.sustainTicks, cooldown: config.cooldownSeconds,
-                             streak: &cpuStreak, lastFired: &cpuLastFired, now: now, kind: .cpu) {
+                             streak: &cpuStreak, lastFired: &cpuLastFired, now: now, held: cpuHeld, kind: .cpu) {
             events.append(e)
         }
         if let e = Self.step(load: memLoad, threshold: config.memThreshold,
                              sustainTicks: config.sustainTicks, cooldown: config.cooldownSeconds,
-                             streak: &memStreak, lastFired: &memLastFired, now: now, kind: .memory) {
+                             streak: &memStreak, lastFired: &memLastFired, now: now, held: memHeld, kind: .memory) {
             events.append(e)
         }
         return events
@@ -91,12 +103,12 @@ public struct AlertEvaluator: Sendable {
     private static func step(load: Double?, threshold: Double,
                              sustainTicks: Int, cooldown: Double,
                              streak: inout Int, lastFired: inout Double?,
-                             now: Double, kind: AlertKind) -> AlertEvent? {
+                             now: Double, held: Bool, kind: AlertKind) -> AlertEvent? {
         guard let load else { streak = 0; return nil }   // unavailable → reset
         guard load >= threshold else { streak = 0; return nil }
 
         streak += 1
-        guard streak >= sustainTicks else { return nil }
+        guard streak >= sustainTicks, held else { return nil }
 
         // Sustained. Fire unless still cooling down from the last one.
         if let last = lastFired, now - last < cooldown { return nil }

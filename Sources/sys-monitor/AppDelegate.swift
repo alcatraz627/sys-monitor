@@ -43,6 +43,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panelController.onShowSettings = { [weak settingsWindow] in
             settingsWindow?.show()
         }
+        panelController.onShowKeys = { [weak settingsWindow] in
+            SettingsPage.keyboard.choose()
+            settingsWindow?.show()
+        }
 
         let statusItemController = StatusItemController(
             store: store,

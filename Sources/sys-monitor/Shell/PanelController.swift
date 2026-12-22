@@ -51,6 +51,8 @@ final class PanelController {
     /// footer button has somewhere to dispatch. Captured weakly inside the
     /// SwiftUI view so a dead controller doesn't keep settings alive.
     var onShowSettings: (() -> Void)?
+    /// Opens Settings on the list of keys.
+    var onShowKeys: (() -> Void)?
 
     private var pinSync: AnyCancellable?
     private var sizeFeed: AnyCancellable?
@@ -115,16 +117,22 @@ final class PanelController {
 
     private var isVisible: Bool { panel?.isVisible == true }
 
+    /// Hands every reading to the panel, starting with the current one. A panel
+    /// nobody can see gets none, so it draws nothing.
+    private func feed(_ panel: DropPanel) {
+        panelFeed = store.$snapshot.sink { [weak panelStore, weak panel] snap in
+            panelStore?.snapshot = snap
+            panel?.contentMayHaveChanged()
+        }
+    }
+
     private func open() {
         let panel = panel ?? makePanel()
         self.panel = panel
         // Start feeding the panel before it is shown. A sink on a published
         // value fires at once with the current reading, so the first frame is
         // already up to date.
-        panelFeed = store.$snapshot.sink { [weak panelStore, weak panel] snap in
-            panelStore?.snapshot = snap
-            panel?.contentMayHaveChanged()
-        }
+        feed(panel)
         sectionFeed = settings.$expandedSections.sink { [weak panel] _ in
             // Published before the change lands, so wait for it.
             DispatchQueue.main.async { panel?.contentMayHaveChanged(settling: true) }
@@ -185,9 +193,11 @@ final class PanelController {
                     // resume when it can be seen again.
                     if visible {
                         self.coordinator.enterOpenTier()
+                        self.feed(p)
                         self.log.info("pinned panel visible again -> open tier")
                     } else {
                         self.coordinator.enterIdleTier()
+                        self.panelFeed = nil
                         self.log.info("pinned panel occluded -> idle tier (kept open)")
                     }
                 } else if !visible {
@@ -237,7 +247,11 @@ final class PanelController {
             history: history,
             onShowSettings: { [weak self] in self?.onShowSettings?() },
             onResizeDrag: { [weak self] dy in self?.resize(byDragging: dy) },
-            onResizeEnd: { [weak self] in self?.commitDraggedHeight() }
+            onResizeEnd: { [weak self] in self?.commitDraggedHeight() },
+            onShowSafeguard: { [weak self] in
+                SettingsPage.safeguard.choose()
+                self?.onShowSettings?()
+            }
         )
         .environmentObject(panelStore)
         .environmentObject(settings)
@@ -349,6 +363,9 @@ final class PanelController {
         let typing = panel.firstResponder is NSTextView
         guard let key = PanelKeys.action(code: e.keyCode, characters: e.charactersIgnoringModifiers,
                                          command: mods == .command, typing: typing) else { return false }
+        // The safeguard's list has no order to choose and no rows to step through.
+        if settings.listView == .safeguard, Safeguard.exists,
+           [.cpu, .mem, .disk, .net, .power, .up, .down, .nextMatch, .previousMatch, .toggle, .copy].contains(key) { return false }
         switch key {
         case .clear:
             if !panelState.search.isEmpty { panelState.search = "" }
@@ -360,9 +377,16 @@ final class PanelController {
         case .disk:   settings.defaultSort = .disk
         case .net:    settings.defaultSort = .net
         case .power:  settings.defaultSort = .pwr
-        case .byApp:  settings.listView = settings.listView == .processes ? .apps : settings.listView == .apps ? .projects : .processes
+        case .previousView: settings.stepListView(-1)
+        case .nextView: settings.stepListView(1)
+        case .bigger: settings.stepSize(1)
+        case .smaller: settings.stepSize(-1)
+        case .normalSize: settings.uiSize = .medium
+        case .showKeys: onShowKeys?()
         case .day:    settings.toggleSection(.day)
-        case .up, .down, .toggle, .copy: panelState.keys.send(key)
+        case .up, .previousMatch: panelState.keys.send(.up)
+        case .down, .nextMatch: panelState.keys.send(.down)
+        case .toggle, .copy: panelState.keys.send(key)
         case .open, .settings: return false
         }
         return true

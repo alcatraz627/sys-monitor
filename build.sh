@@ -125,6 +125,8 @@ stamp "${APP_DIR}/Contents/Info.plist"
 cp -f Resources/AppIcon.icns "${APP_DIR}/Contents/Resources/AppIcon.icns"
 # Read by Settings > About, so the notes shown are the ones for this build.
 cp -f CHANGELOG.md "${APP_DIR}/Contents/Resources/CHANGELOG.md"
+# Read by Settings > Docs: a file here is a tab there.
+rsync -a --delete docs/guide/ "${APP_DIR}/Contents/Resources/Guide/"
 
 # Ad-hoc sign so macOS does not refuse to launch unsigned + quarantined.
 codesign --force --sign - "${APP_DIR}" >/dev/null 2>&1 || true

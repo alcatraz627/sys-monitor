@@ -261,7 +261,7 @@ State changes move where they used to replace.
 | Drag bottom edge | Sets the height it opens at, 320 to 900 pt. Content that needs more gets it until the next open. Width is locked at 360. |
 | Double click anywhere | Nothing. The window is not resizable by AppKit, which is what re-framed it. |
 | Global hotkey | ⌥⌘M, changed in Settings > Keyboard, which says so when another app holds it |
-| Keys | ↑ ↓ ↩ on the rows, ⌘F, ⌘1 to ⌘5, ⌘G, ⌘D, ⌘C, ⌘W. `PanelKeys` is the table |
+| Keys | ↑ ↓ ↩ on the rows, ⌘F or ⌘K, ⌘G, ⌘1 to ⌘5, ⌘[ ⌘], ⌘D, ⌘C, ⌘+ ⌘− ⌘0, ⌘/, ⌘W. `PanelKeys` is the table |
 | Right-click the glyph | A menu headed by the app using the most CPU, from the last minute of history when the panel is closed |
 | Copy button | The whole current reading as text to the pasteboard |
 

@@ -38,7 +38,7 @@ for the minutes in which it was.
 | Key | Meaning |
 |---|---|
 | `at` | When it was read |
-| `state` | `calm`, `busy`, `overloaded` or `waiting` (no reading) |
+| `state` | `calm`, `busy`, `overloaded` or `waiting` (no reading). Uses "Busy above" from Settings (1.5) |
 | `state_text`, `state_who` | The headline the panel shows ("Short on memory"), and the app behind it or null |
 | `cpu_pct`, `cpu_cores` | Share of the whole CPU in use, over half a second; number of cores |
 | `cpu_waiting_per_core` | Work running or waiting, per core, averaged over a minute. Over 1 means a queue |

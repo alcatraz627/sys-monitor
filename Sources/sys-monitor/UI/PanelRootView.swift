@@ -286,7 +286,7 @@ struct PanelRootView: View {
     @State private var cursor = GraphCursor()
     @StateObject private var leftovers = LeftoverModel()
     @StateObject private var ports = PortModel()
-    @StateObject private var safeguard = SafeguardModel()
+    @ObservedObject private var safeguard = SafeguardModel.shared
     @ObservedObject private var paused = PauseModel.shared
     @State private var diagnosis = DiagnosisState.idle
     var onShowSafeguard: (() -> Void)? = nil
@@ -334,6 +334,7 @@ struct PanelRootView: View {
             // through is a dark terminal or a bright page.
             VisualEffectBackground()
                 .overlay(Color(nsColor: .windowBackgroundColor).opacity(scheme == .light ? 0.55 : 0.30))
+                .overlay(alignment: .top) { if settings.verdictGlow { VerdictGlow(level: verdict.level) } }
                 .clipShape(RoundedRectangle(cornerRadius: 10.pt))
         )
         .clipShape(RoundedRectangle(cornerRadius: 10.pt))
@@ -373,6 +374,7 @@ struct PanelRootView: View {
         }
         .environment(\.hoverHelp, hoverHelp)
         .environment(\.graphCursor, cursor)
+        .environment(\.looks, settings.looks)
         .onAppear {
             if let h = previewHint { hoverHelp.enter(UUID(), h) }
             if let c = previewCursor { cursor.point(at: c, from: UUID()) }
@@ -763,9 +765,7 @@ struct PanelRootView: View {
 
     private static func batteryTint(_ b: BatterySample) -> Color {
         if b.charging || b.charged { return .green }
-        if !b.onAC && b.percent <= 15 { return .red }     // low and draining
-        if !b.onAC && b.percent <= 30 { return .orange }
-        return .secondary
+        return b.severity == .normal ? .secondary : DesignTokens.severityColor(b.severity)
     }
 
     private static func batteryHelp(_ b: BatterySample) -> String {
@@ -900,6 +900,8 @@ struct PanelRootView: View {
             // search box and nothing happens until they move away.
             hoverFrozenPids = nil
         }
+        .onChange(of: sortBy) { _ in hoverFrozenPids = nil }
+        .onChange(of: view) { _ in hoverFrozenPids = nil }
     }
 
     private var viewTabs: [TintTab<ListView>] {
@@ -1611,6 +1613,7 @@ private struct LeftoverRow: View {
 // MARK: - Reusable cells
 
 private struct UsageBar: View {
+    @Environment(\.looks) private var looks
     let load: Double
     let height: CGFloat
     let color: Color
@@ -1618,7 +1621,7 @@ private struct UsageBar: View {
     var body: some View {
         // No minimum width: an empty bar must read as empty.
         BarLayers(values: [load], colors: [NSColor(color)],
-                  track: NSColor.secondaryLabelColor.withAlphaComponent(0.18))
+                  track: NSColor.secondaryLabelColor.withAlphaComponent(0.18), look: looks.bar)
         .frame(height: height.pt)
     }
 }
@@ -1865,10 +1868,10 @@ private struct MemoryPoolsView: View {
     }
 }
 
-/// One bar per core. A single drawing: eighteen bars that each laid themselves
-/// out on every reading were a good part of what the open panel cost.
+/// Every core at a glance, in the layout chosen in Settings.
 private struct CoreStrip: View {
     @EnvironmentObject var settings: SettingsStore
+    @Environment(\.looks) private var looks
     let loads: [Double]
     /// A full core on a Mac that is keeping up is the Mac doing its job, so
     /// the strip takes trouble's colours only when the CPU figure does.
@@ -1880,34 +1883,28 @@ private struct CoreStrip: View {
         // Before the first reading, empty bars hold the strip's real size.
         let count = loads.isEmpty ? ProcessInfo.processInfo.activeProcessorCount : loads.count
         let values = loads.isEmpty ? Array(repeating: 0.0, count: count) : loads
-        let rows = count <= 9 ? 1 : (count <= 18 ? 2 : 3)
-        let perRow = Int((Double(count) / Double(rows)).rounded(.up))
+        let plan = CorePlan(look: looks.cores, count: count)
         let warn = settings.severityThresholds.cpuWarn, critical = settings.severityThresholds.cpuCritical
-        BarLayers(values: values,
-                  colors: values.map { calm ? NSColor(DesignTokens.cpuTint) : DesignTokens.loadNSColor($0, warn: warn, critical: critical) },
-                  perRow: perRow, track: NSColor.secondaryLabelColor.withAlphaComponent(0.18))
+        plan.drawing(values, looks.bar) { calm ? NSColor(DesignTokens.cpuTint) : DesignTokens.loadNSColor($0, warn: warn, critical: critical) }
         .overlay {
             GeometryReader { geo in
-                let gap = 2.0, w = (geo.size.width - gap * Double(perRow - 1)) / Double(perRow)
-                let h = (geo.size.height - gap * Double(rows - 1)) / Double(rows)
                 ZStack(alignment: .topLeading) {
                     Color.clear
-                    if let i = pointed {
+                    if let i = pointed, case let s = plan.slot(i, in: geo.size) {
                         RoundedRectangle(cornerRadius: 2.5.pt)
                             .strokeBorder(Color.primary.opacity(0.85), lineWidth: 1)
-                            .frame(width: w + 2, height: h + 2)
-                            .offset(x: Double(i % perRow) * (w + gap) - 1, y: Double(i / perRow) * (h + gap) - 1)
+                            .frame(width: s.width + 2, height: s.height + 2)
+                            .offset(x: s.minX - 1, y: s.minY - 1)
                     }
                 }
                 .contentShape(Rectangle())
                 .onContinuousHover { phase in
                     guard case .active(let p) = phase else { pointed = nil; return }
-                    let i = min(Int(p.y / (h + gap)), rows - 1) * perRow + min(Int(p.x / (w + gap)), perRow - 1)
-                    pointed = values.indices.contains(i) ? i : nil
+                    pointed = plan.index(at: p, in: geo.size)
                 }
             }
         }
-        .frame(height: (rows * 8 + (rows - 1) * 2).pt)
+        .frame(height: plan.height)
         .explain(pointed.map { PanelHints.core($0, kind: kind(of: $0), load: values[min($0, values.count - 1)]) }
                  ?? PanelHints.coreStrip)
     }
@@ -2114,6 +2111,7 @@ struct ProcessList: View {
     /// The last list that had rows, shown dimmed while a fresh one is measured.
     @State private var lastRanked: [ProcSample] = []
     @State private var hovered: Int32?
+    @State private var beforeSearch: Int32?
     @EnvironmentObject var panelState: PanelState
 
     var body: some View {
@@ -2122,6 +2120,16 @@ struct ProcessList: View {
                 .onReceive(panelState.keys) { key in
                     act(on: key)
                     if let id = panelState.selected { withAnimation(Motion.fast) { proxy.scrollTo(id) } }
+                }
+                // A search starts on its best match, and gives back the row
+                // that was selected before it.
+                .onChange(of: panelState.search) { [old = panelState.search] new in
+                    if old.isEmpty { beforeSearch = panelState.selected }
+                    panelState.selected = new.isEmpty ? beforeSearch : list.rows.first?.pid
+                }
+                .onChange(of: list.rows.map(\.pid)) { pids in
+                    guard !panelState.search.isEmpty else { return }
+                    if panelState.selected.map({ !pids.contains($0) }) ?? true { panelState.selected = pids.first }
                 }
         }
     }
@@ -2255,12 +2263,12 @@ struct ProcessList: View {
                 }
             }
             .frame(width: 14.pt, height: 14.pt)
-            Text(p.title)
+            ProcessRows.text(p.title, panelState.search)
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .layoutPriority(1)
             if let detail = p.identity?.detail, p.title.count < 24 {
-                Text(detail)
+                ProcessRows.text(detail, panelState.search)
                     .font(DesignTokens.numericFont(size: 9))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -2311,7 +2319,7 @@ struct ProcessList: View {
         .background {
             BarLayers(values: [list.top > 0 ? ProcessRows.value(p, sortBy) / list.top : 0],
                       colors: [NSColor(Self.tint(sortBy)).withAlphaComponent(hovered == p.pid ? 0.30 : 0.15)],
-                      radius: 4.pt)
+                      radius: 4.pt, look: settings.looks.wash)
         }
         .onHover { over in if over { hovered = p.pid } else if hovered == p.pid { hovered = nil } }
         .contentShape(Rectangle())
@@ -2867,6 +2875,8 @@ func formatDisk(_ bytes: UInt64) -> String {
 }
 
 private func formatBytes(_ bytes: Double) -> String {
+    // Three figures at most, so it fits its column.
+    if bytes >= 10 * 1_073_741_824 { return String(format: "%.1f GB", bytes / 1_073_741_824) }
     if bytes >= 1_073_741_824 { return String(format: "%.2f GB", bytes / 1_073_741_824) }
     if bytes >= 1_048_576     { return String(format: "%.0f MB", bytes / 1_048_576) }
     if bytes >= 1_024         { return String(format: "%.0f KB", bytes / 1_024) }

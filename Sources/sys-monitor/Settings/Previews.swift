@@ -78,9 +78,10 @@ struct PanelPreview: View {
                         .transition(.opacity)
                 }
                 if settings.showPerCoreStrip {
-                    BarLayers(values: cores, colors: cores.map { DesignTokens.loadNSColor($0, warn: warn, critical: full) },
-                              perRow: 9, track: NSColor.secondaryLabelColor.withAlphaComponent(0.18))
-                        .frame(height: 18.pt)
+                    let plan = CorePlan(look: settings.coreLook, count: cores.count)
+                    // Warm colours only once the Mac is busy, as in the panel.
+                    plan.drawing(cores, settings.barLook) { load < warn ? NSColor(DesignTokens.cpuTint) : DesignTokens.loadNSColor($0, warn: warn, critical: full) }
+                        .frame(height: plan.height)
                         .transition(.opacity)
                 }
                 Spacer(minLength: 0)
@@ -98,7 +99,7 @@ struct PanelPreview: View {
                     .padding(.horizontal, 4.pt)
                     .frame(height: 14.pt)
                     .background {
-                        BarLayers(values: [r.share], colors: [NSColor(ProcessList.tint(settings.defaultSort)).withAlphaComponent(0.2)], radius: 3)
+                        BarLayers(values: [r.share], colors: [NSColor(ProcessList.tint(settings.defaultSort)).withAlphaComponent(0.2)], radius: 3, look: settings.looks.wash)
                     }
                 }
                 Text(settings.showCoverageRow ? "top \(settings.processCount) of 412 visible" : " ")
@@ -107,6 +108,7 @@ struct PanelPreview: View {
             .frame(maxWidth: .infinity)
         }
         .frame(height: 92.pt)
+        .environment(\.looks, settings.looks)
         .animation(Motion.slow, value: settings.showSparklines)
         .animation(Motion.slow, value: settings.showPerCoreStrip)
         .accessibilityElement()
@@ -157,7 +159,7 @@ struct AlertPreview: View {
                             line(c.memThreshold, DesignTokens.memTint, g.size)
                         }
                     }
-                Text(history.minutes.isEmpty ? "No history yet" : n == 0 ? "No notices in the past day" : n == 1 ? "1 notice in the past day" : "\(n) notices in the past day")
+                Text(history.minutes.isEmpty ? "No history yet" : n == 0 ? "No notices in the past day" : n == 1 ? "At most 1 notice in the past day" : "At most \(n) notices in the past day")
                     .font(.system(size: 11.pt, weight: .medium)).foregroundStyle(.secondary)
             }
         }
@@ -187,7 +189,9 @@ struct AlertPreview: View {
             for m in minutes where high(m) && Double(m.t - last) >= c.cooldownSeconds { n += 1; last = m.t }
             return n
         }
-        return times { $0.cpu >= c.cpuThreshold } + times { $0.mem >= c.memThreshold }
+        // A CPU notice needs work waiting as well as the figure. How short of
+        // memory the Mac was is not in the history, so that part is a ceiling.
+        return times { $0.cpu >= c.cpuThreshold && $0.queue >= 1 } + times { $0.mem >= c.memThreshold }
     }
 }
 

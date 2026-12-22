@@ -393,12 +393,18 @@ final class SafeguardModel: ObservableObject {
     /// What went wrong with the last thing asked of it.
     @Published var problem: String?
 
+    /// The panel and Settings read the same one, so a limit changed in either
+    /// shows in both.
+    static let shared = SafeguardModel()
+
     struct Fixture { var status: Safeguard.Status; var policy: Safeguard.Policy; var events: [Safeguard.Event]; var pending: [Safeguard.Event]; var slowed: [Safeguard.Event] }
     /// Set by a render, which must not ask the real one.
     static var fixture: Fixture?
 
     private var lastPeek = Date.distantPast, lastAsk = Date.distantPast
     private var asking = false
+    /// Something changed while an answer was on its way, so ask once more.
+    private var owed = false
 
     /// The cheap look: has a countdown begun?
     func peek(now: Date = Date()) {
@@ -417,7 +423,8 @@ final class SafeguardModel: ObservableObject {
     /// The full look, for its own screen.
     func ask(force: Bool = false, now: Date = Date()) {
         if show(Self.fixture) { return }
-        guard Safeguard.exists, !asking, force || now.timeIntervalSince(lastAsk) >= 15 else { return }
+        if asking { owed = owed || force; return }
+        guard Safeguard.exists, force || now.timeIntervalSince(lastAsk) >= 15 else { return }
         asking = true
         lastAsk = now
         let known = force ? nil : policy
@@ -434,6 +441,7 @@ final class SafeguardModel: ObservableObject {
             let names = known == nil ? (try? Safeguard.run(["profile", "list"]).get()).map(Self.profileNames) : nil
             await MainActor.run {
                 self.asking = false
+                defer { if self.owed { self.owed = false; self.ask(force: true) } }
                 self.events = day.reversed()
                 self.slowed = Safeguard.slowed(day)
                 self.pending = Safeguard.pending(day)

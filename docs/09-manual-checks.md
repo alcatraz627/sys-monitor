@@ -158,3 +158,11 @@ pending" — the headless-screenshot limitation. This consolidates them.*
 - [ ] Settings > Safeguard: raise "Stop above", Apply asks first. Discard leaves zrecover as it was.
 - [ ] Press the bell on a row, set the limit under what it uses: a notice comes within a minute.
 - [ ] The copy button at the foot of the panel: paste it somewhere and read it.
+
+## 1.5.0, by hand
+
+- Settings > Panel: choose each look with the panel pinned beside it. The panel follows at once.
+- Peaks, on a busy Mac: the marks sink without jumping.
+- In the panel: ⌘K, type a name, ↓, ↩, esc, esc. Then ⌘[ and ⌘], ⌘+ and ⌘0, ⌘/.
+- Settings: ⌘K, type "swap". A docs page opens at the right heading.
+- A pinned panel covered by a full window, then uncovered: it is live again at once.

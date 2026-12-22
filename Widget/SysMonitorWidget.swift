@@ -43,9 +43,9 @@ struct WidgetReading: TimelineEntry {
 
     var state: (word: String, color: Color) {
         guard let m = latest else { return (minutes.isEmpty ? "No history yet" : "Not recording", .secondary) }
-        if m.queue >= 1.5 { return ("Overloaded", .red) }
+        if m.cpuSeverity == .critical { return ("Overloaded", .red) }
         if m.hot == 1 { return ("Slowed by heat", .orange) }
-        if m.queue >= 1 { return ("Busy", .orange) }
+        if m.cpuSeverity == .warn { return ("Busy", .orange) }
         return (m.cpu >= 0.5 ? "Working" : "Calm", .green)
     }
 }
@@ -167,7 +167,7 @@ struct SysMonitorWidgetView: View {
         }
         if family == .systemLarge, let b = reading.battery {
             Figure(symbol: b.onAC ? "battery.100percent.bolt" : "battery.75percent", value: "\(b.percent)%",
-                   tint: !b.onAC && b.percent <= 20 ? .red : .green, name: "Battery")
+                   tint: b.severity == .critical ? .red : b.severity == .warn ? .orange : .green, name: "Battery")
         }
     }
 

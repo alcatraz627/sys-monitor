@@ -174,8 +174,11 @@ func runSelfTest() -> Int32 {
         let raw = try! NSRegularExpression(pattern:
             #"(\.system\(size: |[wW]idth: |[hH]eight: |cornerRadius: |spacing: |minLength: |\.padding\((\.\w+, )?)-?[1-9][0-9]*(\.[0-9]+)?[,)]"#)
         var stray: [String] = []
+        var read = 0
         for dir in ["UI", "Settings"] {
-            for f in (try? FileManager.default.contentsOfDirectory(at: here.appendingPathComponent(dir), includingPropertiesForKeys: nil)) ?? [] {
+            // Every folder below, so a view moved into a new one is still read.
+            for f in (FileManager.default.enumerator(at: here.appendingPathComponent(dir), includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []) where f.pathExtension == "swift" {
+                read += 1
                 for (n, line) in ((try? String(contentsOf: f, encoding: .utf8)) ?? "").components(separatedBy: "\n").enumerated() {
                     let code = line.components(separatedBy: "//")[0]
                     if code.contains("lineWidth") || code.contains("GraphView(") || code.contains("bar(width") || code.contains("UsageBar(") { continue }
@@ -185,6 +188,8 @@ func runSelfTest() -> Int32 {
                 }
             }
         }
+        let hasSources = FileManager.default.fileExists(atPath: here.path)
+        check("the check on measurements found the sources", !hasSources || read >= 20, "\(read) files")
         check("every measurement goes through the size", stray.isEmpty, stray.prefix(12).joined(separator: ", "))
     }
 
@@ -227,6 +232,11 @@ func runSelfTest() -> Int32 {
         _ = ev.evaluate(cpuLoad: 0.10, memLoad: 0.1, now: 3)   // drop resets
         check("drop below threshold resets streak",
               ev.evaluate(cpuLoad: 0.85, memLoad: 0.1, now: 4).isEmpty)
+        // The menu bar reads every 2 s and "for at least" is three of those. An
+        // open panel reads every second.
+        var quick = AlertEvaluator(config: cfg)
+        let fired = (0...6).map { !quick.evaluate(cpuLoad: 0.9, memLoad: nil, now: Double($0), every: 2).isEmpty }
+        check("an open panel does not make an alert come sooner", fired == [false, false, false, false, true, false, false], "\(fired)")
         var ev2 = AlertEvaluator(config: cfg)
         _ = ev2.evaluate(cpuLoad: 0.85, memLoad: nil, now: 1)
         _ = ev2.evaluate(cpuLoad: nil, memLoad: nil, now: 2)   // unavailable resets
@@ -1560,14 +1570,49 @@ func runSelfTest() -> Int32 {
         check("a line that runs on is one line", notes.first?.groups.first?.items == ["One thing that runs on.", "Two"])
         check("1.10 is newer than 1.9, and nothing is newer than itself",
               UpdateCheck.isNewer("v1.10.0", than: "1.9.2") && !UpdateCheck.isNewer("v1.2.1", than: "1.2.1") && !UpdateCheck.isNewer("1.2", than: "1.2.0"))
-        func minute(_ t: Int, _ cpu: Double) -> HistoryMinute {
-            HistoryMinute(t: t, cpu: cpu, mem: 0.5, swap: 0, down: 0, up: 0, read: 0, write: 0, bat: nil, queue: 0, hot: nil, span: 60, who: [])
+        func minute(_ t: Int, _ cpu: Double, queue: Double = 1.2) -> HistoryMinute {
+            HistoryMinute(t: t, cpu: cpu, mem: 0.5, swap: 0, down: 0, up: 0, read: 0, write: 0, bat: nil, queue: queue, hot: nil, span: 60, who: [])
         }
         let limits = AlertConfig(enabled: true, cpuThreshold: 0.8, memThreshold: 0.9, sustainTicks: 5, cooldownSeconds: 300)
         check("notices are counted with the quiet time between them",
               AlertPreview.count([minute(0, 0.9), minute(60, 0.9), minute(360, 0.9), minute(420, 0.1)], limits) == 2)
+        check("a busy CPU with nothing waiting sends no notice", AlertPreview.count([minute(0, 0.95, queue: 0.3)], limits) == 0)
+        check("the widget calls a minute what the panel would", minute(0, 0.2, queue: 3).cpuSeverity == .normal && minute(0, 0.9, queue: 1.6).cpuSeverity == .warn && minute(0, 0.9, queue: 2.4).cpuSeverity == .critical)
         check("the live icon shows the busiest core of each quarter",
               LiveIcon.bars([0.1, 0.9, 0.2, 0.3, 0, 0, 1, 0]) == [0.9, 0.3, 0, 1])
+    }
+
+    print("Looks and docs")
+    do {
+        func trace(_ end: Double, _ at: [Double]) -> Trace { Trace(points: at.map { ($0, $0 / 100) }, end: end, window: 10) }
+        let all = (0...30).map(Double.init)
+        check("a column is the highest reading in its part of the window", trace(30, all).columns(5).last == 0.30 && trace(30, all).columns(5).first == 0.23, "\(trace(30, all).columns(5))")
+        check("a column keeps its height as it moves left", trace(31, all).columns(5) == trace(30, all).columns(5))
+        check("a short hole is filled and a long one is left", trace(30, [21, 25, 30]).columns(10).compactMap { $0 }.count > 3
+              && Trace(points: [(1, 0.5)], end: 60, window: 60).columns(60).compactMap { $0 }.count <= 7)
+        let size = CGSize(width: 200, height: 40)
+        for look in CoreLook.allCases {
+            for n in [1, 8, 10, 18, 24] {
+                let plan = CorePlan(look: look, count: n), hit = (0..<n).map { i in plan.index(at: CGPoint(x: plan.slot(i, in: size).midX, y: plan.slot(i, in: size).midY), in: size) }
+                check("\(look.rawValue), \(n) cores: pointing at a core finds it", hit == (0..<n).map { $0 })
+            }
+        }
+        let tall = BarPlan(bars: BarLayers(values: [0.25], colors: [.red], vertical: true), bounds: CGRect(x: 0, y: 0, width: 10, height: 40))
+        check("a standing bar grows from its foot", tall.filled(0) == CGRect(x: 0, y: 30, width: 10, height: 10), "\(tall.filled(0))")
+
+        let t = GuideTopic.parse(id: "x", "---\nsymbol: bolt\n---\n# Title\n\nOne\ntwo.\n\n## Part\n\n- a\n- b\n  runs on\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n```bash\n# not a title\n```\n<!-- live: keys -->\n")
+        check("a guide reads as its parts", t == GuideTopic(id: "x", title: "Title", symbol: "bolt", blocks: [
+            .text("One two."), .heading("Part"), .list(["a", "b runs on"], numbered: false), .table([["A", "B"], ["1", "2"]]), .code("# not a title"), .live("keys")]), "\(t)")
+        let known = Set(LiveFigure.names)
+        for g in GuideTopic.all {
+            let odd = g.blocks.filter { b in
+                if case .live(let n) = b { return !known.contains(n) }
+                if case .table(let rows) = b { return Set(rows.map(\.count)).count != 1 }
+                if case .text(let s) = b { return s.hasPrefix("|") || s.hasPrefix("#") }
+                return false
+            }
+            check("guide \(g.id) has nothing the page cannot draw", odd.isEmpty && !g.title.isEmpty && g.blocks.count > 3, "\(odd)")
+        }
     }
 
     print("Graph pointer")
@@ -1605,6 +1650,12 @@ func runSelfTest() -> Int32 {
         check("under the pointer rows keep their places",
               rows.answer(ask, from: .ok([sample(1, 9), sample(2, 0.1), sample(3, 0.5)])).rows.map(\.pid) == [2, 3])
         ask.held = nil; ask.pins = [1]; ask.generation = 3
+        var find = ProcessRows.Request(generation: 9, search: "2", limit: 3)
+        check("an exact number comes first", rows.answer(find, from: .ok([sample(12, 0.9), sample(2, 0.1), sample(3, 0.5)])).rows.map(\.pid) == [2, 12])
+        find.generation = 10
+        check("every word has to match", ProcessRows.filter([sample(1, 0)], by: sample(1, 0).name + " zzz").isEmpty)
+        let lit = ProcessRows.marked("server.js", "SERV").runs.filter { $0.backgroundColor != nil }
+        check("the match is marked", lit.count == 1)
         check("a pinned row comes first", rows.answer(ask, from: .ok([sample(1, 0), sample(2, 0.9), sample(3, 0.5)])).rows.first?.pid == 1)
     }
 
@@ -1615,6 +1666,16 @@ func runSelfTest() -> Int32 {
               && PanelKeys.action(code: 8, characters: "c", command: true, typing: true) == nil)
         check("a plain letter is left for the search field",
               PanelKeys.action(code: 3, characters: "f", command: false, typing: false) == nil)
+        // The keys every app the owner uses shares: ~/.claude/conventions/shared-keys.md
+        func key(_ c: String) -> PanelKeys? { PanelKeys.action(code: 0, characters: c, command: true, typing: true) }
+        check("the shared keys do the shared things, typing or not",
+              key("k") == .find && key("f") == .find && key("/") == .showKeys && key("g") == .nextMatch && key("G") == .previousMatch
+              && key("[") == .previousView && key("]") == .nextView && key("=") == .bigger && key("-") == .smaller && key("0") == .normalSize)
+        let views = freshStore("selftest.views")
+        views.stepListView(-1); let wrapped = views.listView
+        views.stepListView(1); views.stepSize(1); views.stepSize(1)
+        check("lists go round and sizes stop at the end", wrapped == ListView.shown.last && views.listView == .processes && views.uiSize == .large)
+        views.uiSize = .medium
         let ids = SettingItem.all.map(\.id)
         check("every setting is findable once", Set(ids).count == ids.count)
         check("search finds a setting by a word it does not show", SettingItem.matching("theme").first?.id == "appearance")
@@ -1626,6 +1687,7 @@ func runSelfTest() -> Int32 {
                 let text = (try? String(contentsOf: f, encoding: .utf8)) ?? ""
                 return [".easeInOut", ".easeOut", ".spring(", ".timingCurve(", "numericText"].contains(where: text.contains)
             }
+        check("the check on motion found the sources", files.isEmpty && !FileManager.default.fileExists(atPath: here.path) || files.count >= 50, "\(files.count) files")
         check("every animation comes from Motion", stray.isEmpty, stray.map(\.lastPathComponent).joined(separator: ", "))
     }
 

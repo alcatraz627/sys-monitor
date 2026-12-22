@@ -16,6 +16,7 @@ that it must not add to the load it measures.
 | UI | `Sources/sys-monitor/UI/`, `Settings/` | The SwiftUI panel and settings. `UISize.swift` scales both |
 | Self-test | `Sources/sys-monitor/SelfTest.swift` | The decision and parsing checks, run by `--self-test` |
 | Widget | `Widget/` | The desktop widget, built into the installed copy and the release only |
+| Guide | `docs/guide/` | What Settings > Docs shows, a tab a file. Change it with the feature |
 | Icon | `assets/icon.svg`, `assets/make-icon.sh` | The app icon source and the script that makes the `.icns` |
 | Version | `VERSION` | The one place it is written; `build.sh` stamps it |
 
@@ -51,6 +52,7 @@ A bare `swift build` fails on `@State` with the command line tools' newest SDK.
 |---|---|
 | Panel closed, 5 s updates, 1.4.0 | 0.30% |
 | Panel open, `--probe-cpu 22`, 1.4.0 | 9.5% |
+| The same for 1.4.1, 1.5.0 and 1.5.0's dearest look, side by side under a load of 70 | 11.8%, 11.8%, 11.8% |
 | Memory with the panel closed | 68 MB |
 | Settings open, 1.3.0 | 1.2%, 146 MB |
 | Safeguard list open, on top of the panel | about 1.7%, in zrecover's own process |
@@ -64,6 +66,7 @@ commit.
 | Kind | What |
 |---|---|
 | Live | The verdict dot with one ring when it changes; the day as a strip of light; the icon in Settings drawn from the live readings |
+| Looks | Graphs, bars and cores each drawn several ways, chosen in Settings > Panel; a glow while the Mac is busy, off by default |
 | Material | Soft fills under the graphs, a dot at "now", rows washed to their share of the top one |
 | Motion | Rows slide to a new rank, sections lift into place, bars glide, the lit tab slides, waves drift behind the name in Settings |
 

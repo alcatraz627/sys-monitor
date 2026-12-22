@@ -202,6 +202,14 @@ MainActor.assumeIsolated {
         let suite = "probe.cpu"
         let defaults = ScratchDefaults.make(suite)
         let settings = SettingsStore(defaults: defaults)
+        // --look dots,segments,columns measures those in place of the usual ones.
+        if let l = CommandLine.arguments.firstIndex(of: "--look"), l + 1 < CommandLine.arguments.count {
+            let names = CommandLine.arguments[l + 1].split(separator: ",").map(String.init)
+            settings.graphLook = names.first.flatMap(GraphLook.init) ?? .area
+            settings.barLook = names.dropFirst().first.flatMap(BarLook.init) ?? .solid
+            settings.coreLook = names.dropFirst(2).first.flatMap(CoreLook.init) ?? .bars
+            settings.verdictGlow = true
+        }
         let store = MetricsStore()
         let coordinator = SamplingCoordinator(store: store)
         coordinator.startIdleTier()
@@ -425,6 +433,10 @@ MainActor.assumeIsolated {
             var open: Int32? = nil
             var limits: [AppLimit] = []
             var change: String? = nil
+            var looks = Looks()
+            var glow = false
+            /// Typed once the panel is up, as a person would.
+            var search = ""
         }
         let calm = ReclaimRate(stallPagesPerSec: 0, evictPagesPerSec: 0)
         let busy = ReclaimRate(stallPagesPerSec: 640, evictPagesPerSec: 900)
@@ -570,6 +582,11 @@ MainActor.assumeIsolated {
         cases.append(PanelCase(name: "safeguard-soon", snap: plain, expanded: [], sort: .cpu, view: .safeguard, guarding: true, soon: true))
         cases.append(PanelCase(name: "safeguard-alarm", snap: plain, expanded: [], sort: .cpu, guarding: true, soon: true))
         cases.append(PanelCase(name: "paused", snap: plain, expanded: [], sort: .cpu, paused: true))
+        for (name, looks) in [("look-studio", Looks(graph: .columns, bar: .peaks, cores: .columns)), ("look-board", Looks(graph: .dots, bar: .segments, cores: .bars)),
+                              ("look-map", Looks(graph: .contour, bar: .solid, cores: .tiles)), ("look-night", Looks(graph: .neon, bar: .glow, cores: .columns))] {
+            cases.append(PanelCase(name: name, snap: name == "look-night" ? busy2 : plain, expanded: [.mem], sort: .cpu, looks: looks, glow: name == "look-night"))
+        }
+        cases.append(PanelCase(name: "search", snap: plain, expanded: [], sort: .cpu, search: "chrome"))
         // `--case <name>` renders one state, for looking at a change quickly.
         if let ci = CommandLine.arguments.firstIndex(of: "--case"), ci + 1 < CommandLine.arguments.count {
             cases = cases.filter { $0.name.contains(CommandLine.arguments[ci + 1]) }
@@ -599,6 +616,8 @@ MainActor.assumeIsolated {
             SafeguardView.previewOpen = c.soon ? nil : SafeguardModel.fixture?.events[1].id
             ProcessList.previewOpen = c.open
             settings.appLimits = c.limits
+            (settings.graphLook, settings.barLook, settings.coreLook) = (c.looks.graph, c.looks.bar, c.looks.cores)
+            settings.verdictGlow = c.glow
             PauseModel.shared.show(c.paused ? [.init(pid: 102, title: "server.js", members: [.init(pid: 102, started: 0)])] : [])
             let history = HistoryModel()
             history.load()
@@ -631,6 +650,10 @@ MainActor.assumeIsolated {
                             display: true)
             window.displayIfNeeded()
             RunLoop.main.run(until: Date().addingTimeInterval(c.guarding || c.open != nil ? 1.5 : 0.6))
+            if !c.search.isEmpty {
+                panelState.search = c.search
+                RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+            }
             if let later = c.then {
                 store.snapshot = later
                 RunLoop.main.run(until: Date().addingTimeInterval(1.0))

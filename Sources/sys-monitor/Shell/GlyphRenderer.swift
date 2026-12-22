@@ -764,10 +764,10 @@ public struct GlyphRenderer {
     private static func batteryColor(_ s: MetricsSnapshot) -> NSColor {
         guard let b = s.battery else { return .secondaryLabelColor }
         if b.charging || b.charged || b.onAC { return .systemGreen }
-        switch b.percent {
-        case ..<20: return .systemRed
-        case ..<40: return .systemOrange
-        default:    return .labelColor
+        switch b.severity {
+        case .critical: return .systemRed
+        case .warn:     return .systemOrange
+        case .normal:   return .labelColor
         }
     }
 }

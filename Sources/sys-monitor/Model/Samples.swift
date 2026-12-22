@@ -155,3 +155,11 @@ public struct LoadAverage: Sendable, Equatable {
     public let fifteen: Double
     public let uptimeSeconds: TimeInterval
 }
+
+public extension BatterySample {
+    /// Low while it drains, at the two levels where macOS itself warns.
+    var severity: MetricSeverity {
+        if charging || charged || onAC { return .normal }
+        return percent <= 10 ? .critical : percent <= 20 ? .warn : .normal
+    }
+}

@@ -173,7 +173,7 @@ enum Headless {
         let mem = m1.toSample(pressure: pressure, reclaim: ReclaimRate(stallPagesPerSec: stall, evictPagesPerSec: 0))
         let heat = HeatSampler().read()
         let verdict = Verdict.make(
-            cpu: RateMath.cpuSeverity(utilisation: load, runQueuePerCore: queue, gate: SeverityThresholds.defaults.cpuWarn),
+            cpu: RateMath.cpuSeverity(utilisation: load, runQueuePerCore: queue, gate: SettingsStore.savedBusyGate),
             memory: mem.severity, utilisation: load, users: apps, heat: heat)
         let space = DiskSpaceSampler().read(), battery = BatterySampler().read()
 

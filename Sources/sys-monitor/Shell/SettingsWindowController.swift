@@ -51,6 +51,9 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         feed = live.$snapshot.sink { [weak shown] in shown?.snapshot = $0 }
         DockPresence.windowOpened()
         window?.makeKeyAndOrderFront(nil)
+        // Nothing starts with a focus ring: on a page of tabs it reads as a
+        // second lit tab. Tab still walks the controls.
+        DispatchQueue.main.async { [weak self] in self?.window?.makeFirstResponder(nil) }
     }
 
     func windowWillClose(_ notification: Notification) {

@@ -42,6 +42,15 @@ Glances, MacThrottle, LeftOpen, Process Explorer.
 | Limits for one app or project | "Tell me if Chrome passes 12 GB" |
 | Since yesterday | "Is today different?" |
 
+## Built in 1.5.0
+
+| Idea | What it answers |
+|---|---|
+| Five looks for graphs, four for bars, three for cores | Chosen by picture in Settings > Panel. Area, solid and bars stay the default |
+| Peaks that sink slowly | "What just spiked?" |
+| Light from the top edge while the Mac is busy | Trouble seen from the corner of an eye. Off until switched on |
+| Docs in Settings, from the files in [guide/](guide/) | "How is this figure measured?" |
+
 What each of these leaves to Switchboard and zrecover: [20-coherence-spec.md](20-coherence-spec.md).
 
 ## Next, most useful first
@@ -74,8 +83,12 @@ of the top one, sections that lift into place, bars that glide on the graphics s
 |---|---|
 | Point at an app in the list and its share lights up in the graph above | Best of these. Needs history per app in memory while open |
 | The strip of light in the menu bar, as an optional reading | 24 bars fit in 40 pt. A new image costs about 14 ms, so once a minute at most |
-| The panel's edge takes a faint tint of the verdict | Cheap. Needs an eye on it in both themes |
-| Bars for cores that keep a falling peak mark, like a mixing desk | Pretty, and says "it just spiked". Core Animation only |
+| NET and DISK as twins: in above a middle line, out below it | Next best. Shows direction, which one line cannot. Needs both histories kept apart |
+| Storage as a ring that fills, with the largest folder as its bright part | Reads well small. The bar beside it already says the same |
+| Memory's five pools as one liquid level that settles | Pretty. The bar of pools is easier to read exactly |
+| The largest row's icon glowing in its metric's colour | Cheap, but one more light in a panel that keeps light for meaning |
+| Section names with their metric's icon, as the tabs have | Cheap. Ties the graph to its tab. Costs width beside the figures |
+| Looks as named sets: Studio, Board, Map, Night | One click for all three. Worth it once the owner has favourites |
 | A week as a grid, hour by day | Fits Settings > History better than the panel |
 
 Tried and dropped: digits that roll to the next value. `.contentTransition(.numericText())`
