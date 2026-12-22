@@ -123,6 +123,8 @@ cp -f Resources/Info.plist "${APP_DIR}/Contents/Info.plist"
 stamp "${APP_DIR}/Contents/Info.plist"
 # The app icon, made from assets/icon.svg by assets/make-icon.sh.
 cp -f Resources/AppIcon.icns "${APP_DIR}/Contents/Resources/AppIcon.icns"
+# Read by Settings > About, so the notes shown are the ones for this build.
+cp -f CHANGELOG.md "${APP_DIR}/Contents/Resources/CHANGELOG.md"
 
 # Ad-hoc sign so macOS does not refuse to launch unsigned + quarantined.
 codesign --force --sign - "${APP_DIR}" >/dev/null 2>&1 || true

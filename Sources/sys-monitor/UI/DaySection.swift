@@ -62,26 +62,27 @@ struct VerdictRow: View {
     var body: some View {
         HStack(spacing: DesignTokens.Space.s) {
             Circle().fill(tint)
-                .frame(width: 8, height: 8)
+                .frame(width: 8.pt, height: 8.pt)
                 .overlay(Ring(tint: tint, level: verdict.level))
             Text(verdict.headline)
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: 13.pt, weight: .semibold))
+                .explain(PanelHints.verdict(verdict.headline))
                 .contentTransition(.opacity)
                 .animation(Motion.slow, value: verdict.headline)
                 .fixedSize()
             if heat >= .slowed {
                 Image(systemName: "thermometer.high")
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.system(size: 11.pt, weight: .medium))
                     .foregroundStyle(heat == .severe ? Color.red : Color.orange)
                     .explain("macOS is slowing the Mac to cool it")
                     .accessibilityLabel("The Mac is \(heat.word)")
                     .transition(.opacity)
             }
             if expanded { Spacer(minLength: 0) } else {
-                DayRibbon(history: history).frame(height: 12)
+                DayRibbon(history: history).frame(height: 12.pt)
             }
         }
-        .frame(height: 18)
+        .frame(height: 18.pt)
     }
 
     private var tint: Color { Self.color(verdict.level) }
@@ -117,6 +118,7 @@ struct VerdictRow: View {
 /// where work was queueing, empty where it was asleep.
 struct DayRibbon: View {
     @ObservedObject var history: HistoryModel
+    @State private var pointer: Double?
     private static let slots = 72
 
     var body: some View {
@@ -127,9 +129,20 @@ struct DayRibbon: View {
                 let rect = CGRect(x: Double(i) * (w + gap), y: size.height - h, width: w, height: h)
                 let color = s.map { $0.queue >= 1.5 ? Color.red.opacity(0.85) : DesignTokens.cpuTint.opacity(0.35 + 0.6 * $0.cpu) }
                     ?? Color.secondary.opacity(0.25)
-                ctx.fill(Path(roundedRect: rect, cornerRadius: min(w, 2) / 2), with: .color(color))
+                let lit = pointer.map { Int($0 * Double(Self.slots)) == i } ?? false
+                ctx.fill(Path(roundedRect: rect, cornerRadius: min(w, 2) / 2), with: .color(lit ? Color.primary : color))
             }
         }
+        .overlay {
+            GeometryReader { geo in
+                Color.clear.contentShape(Rectangle())
+                    .onContinuousHover { phase in
+                        if case .active(let p) = phase { pointer = min(max(p.x / max(geo.size.width, 1), 0), 0.999) }
+                        else { pointer = nil }
+                    }
+            }
+        }
+        .explain(pointer.map { DayDetail.says(history, at: $0) } ?? PanelHints.dayHeader(open: false))
         .accessibilityHidden(true)
     }
 }
@@ -144,14 +157,16 @@ struct DayDetail: View {
     static var previewPointer: Double?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 5.pt) {
             HStack(spacing: DesignTokens.Space.s) {
                 Text(readout)
                     .font(DesignTokens.numericFont(size: 10))
                     .foregroundStyle(pointer == nil ? Color.secondary : Color.primary)
                     .lineLimit(1).truncationMode(.tail)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                RangePicker(range: $history.range)
+                TintTabs(tabs: HistoryModel.Range.allCases.map {
+                    .init(id: $0, label: $0.label, tint: DesignTokens.cpuTint, hint: "Show the last \($0.label)")
+                }, selection: $history.range, fontSize: 9, tall: 15)
             }
             chart
             if history.summary.users.isEmpty {
@@ -162,21 +177,22 @@ struct DayDetail: View {
             }
             if let last = history.stops.last { stopped(last) }
         }
-        .padding(.top, 2)
+        .padding(.top, 2.pt)
         .onAppear { pointer = Self.previewPointer }
     }
 
-    private var pointed: HistoryMinute? { pointer.flatMap(history.minute(at:)) }
+    /// The minute at a point along the day: when, how hard, and who.
+    static func says(_ history: HistoryModel, at fraction: Double) -> String {
+        guard let m = history.minute(at: fraction) else { return "Asleep or not recorded" }
+        let who = m.who.prefix(2).map(\.n).joined(separator: ", ")
+        return "\(clock(m.t, days: history.range == .week)) \u{00B7} CPU \(Int((m.cpu * 100).rounded()))%"
+            + (who.isEmpty ? "" : " \u{00B7} \(who)")
+    }
 
     /// What the line above the chart says: the minute under the pointer, or
     /// the stretch worth knowing about.
     private var readout: String {
-        if pointer != nil {
-            guard let m = pointed else { return "Asleep or not recorded" }
-            let who = m.who.prefix(2).map(\.n).joined(separator: ", ")
-            return "\(Self.clock(m.t, days: history.range == .week)) \u{00B7} CPU \(Int((m.cpu * 100).rounded()))%"
-                + (who.isEmpty ? "" : " \u{00B7} \(who)")
-        }
+        if let pointer { return Self.says(history, at: pointer) }
         if let b = history.summary.longestBusy {
             return "Busiest \(Self.clock(b.from, days: history.range == .week)) to \(Self.clock(b.to, days: false))"
                 + (b.who.map { " \u{00B7} \($0)" } ?? "")
@@ -191,7 +207,7 @@ struct DayDetail: View {
                 .overlay(alignment: .topLeading) {
                     if let x = pointer {
                         Rectangle().fill(Color.primary.opacity(0.55))
-                            .frame(width: 1)
+                            .frame(width: 1.pt)
                             .offset(x: x * geo.size.width)
                             .allowsHitTesting(false)
                     }
@@ -204,7 +220,7 @@ struct DayDetail: View {
                     }
                 }
         }
-        .frame(height: 54)
+        .frame(height: 54.pt)
         .accessibilityElement()
         .accessibilityLabel("CPU and memory over the last \(history.range.label)")
         .accessibilityValue(readout)
@@ -212,18 +228,18 @@ struct DayDetail: View {
 
     private var users: some View {
         let top = Array(history.summary.users.prefix(5)), most = max(top.first?.seconds ?? 1, 1)
-        return VStack(spacing: 1) {
+        return VStack(spacing: 1.pt) {
             ForEach(top) { u in
                 HStack(spacing: DesignTokens.Space.s) {
                     Text(u.name).lineLimit(1).truncationMode(.middle)
-                    Spacer(minLength: 4)
+                    Spacer(minLength: 4.pt)
                     Text(Self.duration(u.seconds)).foregroundStyle(.secondary)
                 }
                 .font(DesignTokens.numericFont(size: 10))
-                .padding(.horizontal, 4)
-                .frame(height: 16)
+                .padding(.horizontal, 4.pt)
+                .frame(height: 16.pt)
                 .background(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: 3)
+                    RoundedRectangle(cornerRadius: 3.pt)
                         .fill(DesignTokens.cpuTint.opacity(lit == u.name ? 0.30 : 0.14))
                         .scaleEffect(x: u.seconds / most, anchor: .leading)
                 }
@@ -232,13 +248,13 @@ struct DayDetail: View {
                 .explain("\(u.name): \(Self.duration(u.seconds)) of CPU, up to \(Self.megabytes(u.peakMB))")
             }
         }
-        .padding(.horizontal, -4)
+        .padding(.horizontal, -4.pt)
     }
 
     /// The last thing zrecover stopped, and how many there were.
     private func stopped(_ last: ZrecoverLog.Stop) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: "stop.circle").foregroundStyle(.red).font(.system(size: 9))
+        HStack(spacing: 4.pt) {
+            Image(systemName: "stop.circle").foregroundStyle(.red).font(.system(size: 9.pt))
             Text("\(last.name) stopped \(Self.clock(last.at, days: history.range == .week))")
                 .lineLimit(1).truncationMode(.middle)
             if history.stops.count > 1 { Text("+\(history.stops.count - 1)").foregroundStyle(.tertiary) }
@@ -263,29 +279,6 @@ struct DayDetail: View {
 
     static func megabytes(_ mb: Int) -> String {
         mb >= 1024 ? String(format: "%.1f GB", Double(mb) / 1024) : "\(mb) MB"
-    }
-}
-
-private struct RangePicker: View {
-    @Binding var range: HistoryModel.Range
-    var body: some View {
-        HStack(spacing: 1) {
-            ForEach(HistoryModel.Range.allCases) { r in
-                Button { range = r } label: {
-                    Text(r.label)
-                        .font(DesignTokens.numericFont(size: 9, weight: r == range ? .semibold : .medium))
-                        .foregroundStyle(r == range ? Color.primary : Color.secondary)
-                        .padding(.horizontal, 5).frame(height: 15)
-                        .background(RoundedRectangle(cornerRadius: 4).fill(Color.primary.opacity(r == range ? 0.14 : 0)))
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(PressStyle())
-                .accessibilityLabel("Show the last \(r.label)")
-                .accessibilityAddTraits(r == range ? .isSelected : [])
-            }
-        }
-        .fixedSize()
-        .animation(Motion.fast, value: range)
     }
 }
 
@@ -349,8 +342,8 @@ struct DayChart: View {
                 }, with: .color(.red))
             }
         }
-        .background(RoundedRectangle(cornerRadius: 4).fill(Color.secondary.opacity(0.06)))
-        .clipShape(RoundedRectangle(cornerRadius: 4))
+        .background(RoundedRectangle(cornerRadius: 4.pt).fill(Color.secondary.opacity(0.06)))
+        .clipShape(RoundedRectangle(cornerRadius: 4.pt))
     }
 
     static func marks(from: Date, to: Date) -> [Int] {

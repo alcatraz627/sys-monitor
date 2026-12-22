@@ -29,7 +29,7 @@ struct MenuBarPreview: View {
     let snapshot: MetricsSnapshot
 
     var body: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 6.pt) {
             bar(.dark)
             bar(.light)
         }
@@ -44,12 +44,12 @@ struct MenuBarPreview: View {
         // Every reading switched on is wider than this page, so it shrinks to fit.
         return Image(nsImage: image).resizable().scaledToFit()
             .frame(maxWidth: image.size.width, maxHeight: image.size.height)
-            .padding(.horizontal, 8)
+            .padding(.horizontal, 8.pt)
             .frame(maxWidth: .infinity)
-        .frame(height: 30)
-        .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
+        .frame(height: 30.pt)
+        .background(RoundedRectangle(cornerRadius: 7.pt, style: .continuous)
             .fill(dark ? Color(white: 0.13) : Color(white: 0.93)))
-        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
+        .overlay(RoundedRectangle(cornerRadius: 7.pt, style: .continuous)
             .strokeBorder(Color.primary.opacity(0.08)))
     }
 
@@ -80,17 +80,17 @@ struct LevelSlider: View {
 
     var body: some View {
         LabeledContent(title) {
-            VStack(spacing: 3) {
+            VStack(spacing: 3.pt) {
                 HStack {
-                    Slider(value: $value, in: 0.30...0.99, step: 0.05).labelsHidden().frame(width: 180)
+                    Slider(value: $value, in: 0.30...0.99, step: 0.05).labelsHidden().frame(width: 180.pt)
                     Text("\(Int((value * 100).rounded()))%").monospacedDigit()
-                        .foregroundStyle(.secondary).frame(width: 46, alignment: .trailing)
+                        .foregroundStyle(.secondary).frame(width: 46.pt, alignment: .trailing)
                 }
                 BarLayers(values: [now.map { ($0 - 0.30) / 0.69 } ?? 0],
                           colors: [NSColor((now ?? 0) >= value ? tint : .green)],
-                          radius: 1.5, track: NSColor.secondaryLabelColor.withAlphaComponent(0.18))
-                    .frame(width: 166, height: 3)
-                    .padding(.trailing, 54)
+                          radius: 1.5.pt, track: NSColor.secondaryLabelColor.withAlphaComponent(0.18))
+                    .frame(width: 166.pt, height: 3.pt)
+                    .padding(.trailing, 54.pt)
                     .help(now.map { "Now \(Int(($0 * 100).rounded()))%" } ?? "Not read yet")
             }
         }
@@ -101,11 +101,11 @@ struct KeyCap: View {
     let text: String
     var body: some View {
         Text(text)
-            .font(.system(size: 11, weight: .medium, design: .rounded))
-            .padding(.horizontal, 7).padding(.vertical, 2)
-            .frame(minWidth: 26)
-            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.primary.opacity(0.08)))
-            .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color.primary.opacity(0.14)))
+            .font(.system(size: 11.pt, weight: .medium, design: .rounded))
+            .padding(.horizontal, 7.pt).padding(.vertical, 2.pt)
+            .frame(minWidth: 26.pt)
+            .background(RoundedRectangle(cornerRadius: 5.pt, style: .continuous).fill(Color.primary.opacity(0.08)))
+            .overlay(RoundedRectangle(cornerRadius: 5.pt, style: .continuous).strokeBorder(Color.primary.opacity(0.14)))
     }
 }
 
@@ -144,7 +144,7 @@ struct HistoryPage: View {
         if !history.minutes.isEmpty {
             Section("Last 7 days") {
                 DayChart(minutes: history.minutes, from: history.from, to: history.to)
-                    .frame(height: 90)
+                    .frame(height: 90.pt)
                 ForEach(history.summary.users.prefix(6)) { u in
                     LabeledContent(u.name, value: DayDetail.duration(u.seconds))
                 }

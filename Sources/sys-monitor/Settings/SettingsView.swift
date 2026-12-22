@@ -30,32 +30,48 @@ struct SettingsView: View {
             Divider()
             VStack(alignment: .leading, spacing: 0) {
                 Text(page.title)
-                    .font(.title2.weight(.semibold))
-                    .padding(.horizontal, 20)
-                    .padding(.top, 40)   // below the title bar, which keeps the app icon and title
-                    .padding(.bottom, 2)
-                ScrollViewReader { proxy in
-                    Form {
-                        pageContent
+                    .font(.system(size: 17.pt, weight: .semibold))
+                    .padding(.horizontal, 20.pt)
+                    .padding(.top, 40.pt)   // below the title bar, which keeps the app icon and title
+                    .padding(.bottom, 2.pt)
+                if page == .about {
+                    AboutPage(currentID: currentID).transition(.opacity)
+                } else {
+                    if PagePreview.exists(for: page) {
+                        PagePreview(page: page)
+                            .padding(.horizontal, 20.pt)
+                            .padding(.top, 8.pt)
                     }
-                    .formStyle(.grouped)
-                    .id(page)
-                    .transition(.opacity)
-                    .animation(Motion.fast, value: page)
-                    .onChange(of: currentID) { id in
-                        guard let id else { return }
-                        withAnimation(Motion.slow) { proxy.scrollTo(id, anchor: .center) }
-                    }
+                    form
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(Color(nsColor: .windowBackgroundColor))
         }
-        .frame(minWidth: 680, minHeight: 500)
+        .frame(minWidth: 680.pt, minHeight: 500.pt)
         .ignoresSafeArea(.container, edges: .top)
         .background(shortcuts)
+        // Every measurement changes with the size, so the views are made again.
+        .id(settings.uiSize)
         // A search kept from last time opens on the page it points at.
         .onAppear { if let first = matches.first { page = first.page } }
+    }
+
+    private var form: some View {
+        ScrollViewReader { proxy in
+            Form { pageContent }
+                .formStyle(.grouped)
+                .scrollContentBackground(.hidden)
+                .font(.system(size: 13.pt))
+                .controlSize(settings.uiSize == .small ? .small : settings.uiSize == .large ? .large : .regular)
+                .id(page)
+                .transition(.opacity)
+                .animation(Motion.fast, value: page)
+                .onChange(of: currentID) { id in
+                    guard let id else { return }
+                    withAnimation(Motion.slow) { proxy.scrollTo(id, anchor: .center) }
+                }
+        }
     }
 
     /// Cmd-F finds, Cmd-G and Shift-Cmd-G step through what it found.
@@ -79,68 +95,47 @@ struct SettingsView: View {
 
     /// The list of pages, on the system's translucent sidebar material.
     private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 2.pt) {
             header
-            searchField.padding(.bottom, 6)
+            searchField.padding(.bottom, 6.pt)
             if !query.isEmpty {
                 results
             } else {
             ForEach(SettingsPage.allCases) { p in
-                Button { page = p } label: {
-                    HStack(spacing: 9) {
-                        Image(systemName: p.symbol)
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(page == p ? Color.white : Color.accentColor)
-                            .frame(width: 22, height: 22)
-                        Text(p.title)
-                            .font(.system(size: 13))
-                            .foregroundStyle(page == p ? Color.white : Color.primary)
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 5)
-                    .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(page == p ? Color.accentColor : Color.clear))
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(p.title)
+                SidebarRow(page: p, on: page == p) { page = p }
             }
             }
             Spacer()
+            foot
         }
-        .padding(.horizontal, 10)
-        .padding(.top, 40)   // clears the window buttons in the see-through title bar
-        .frame(width: 200)
+        .padding(.horizontal, 10.pt)
+        .padding(.top, 40.pt)   // clears the window buttons in the see-through title bar
+        .frame(width: 200.pt)
         .frame(maxHeight: .infinity)
         .background(VisualEffect(material: .sidebar).ignoresSafeArea())
     }
 
-    /// Who this window belongs to: the app icon, name and version, so the
-    /// sidebar does not open on a bare list.
     private var header: some View {
-        HStack(spacing: 10) {
-            Image(nsImage: NSApp.applicationIconImage)
-                .resizable().frame(width: 34, height: 34)
-            VStack(alignment: .leading, spacing: 1) {
-                Text("sys-monitor").font(.system(size: 13, weight: .semibold))
-                Text("Settings · v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")")
-                    .font(.system(size: 10.5)).foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
+        LiveHeader(snapshot: store.snapshot).padding(.bottom, 8.pt)
+    }
+
+    /// Size and appearance, within reach from every page.
+    private var foot: some View {
+        HStack(spacing: 6.pt) {
+            TintTabs(tabs: SettingsStore.Appearance.allCases.map {
+                .init(id: $0, symbol: $0.symbol, hint: "\($0.displayName) appearance")
+            }, selection: $settings.appearance, fontSize: 11, inWindow: true)
             Spacer(minLength: 0)
+            SizePicker(size: $settings.uiSize)
         }
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.06)))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
-        .padding(.bottom, 8)
+        .padding(.bottom, 12.pt)
     }
 
     private var searchField: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(.secondary)
+        HStack(spacing: 6.pt) {
+            Image(systemName: "magnifyingglass").font(.system(size: 11.pt)).foregroundStyle(.secondary)
             TextField("Search  ⌘F", text: $query)
-                .textFieldStyle(.plain).font(.system(size: 12))
+                .textFieldStyle(.plain).font(.system(size: 12.pt))
                 .focused($searchFocused)
                 // Return steps forward, Shift-Return back.
                 .onSubmit { step(NSApp.currentEvent?.modifierFlags.contains(.shift) == true ? -1 : 1) }
@@ -154,17 +149,17 @@ struct SettingsView: View {
                     .accessibilityLabel("Clear the search")
             }
         }
-        .padding(.horizontal, 8).padding(.vertical, 5)
-        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.primary.opacity(0.07)))
+        .padding(.horizontal, 8.pt).padding(.vertical, 5.pt)
+        .background(RoundedRectangle(cornerRadius: 7.pt, style: .continuous).fill(Color.primary.opacity(0.07)))
     }
 
     /// What the search found, each with the page it lives on. The current one
     /// is highlighted; Return or Cmd-G moves on, Shift-Cmd-G goes back.
     private var results: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 2.pt) {
             HStack {
                 Text(matches.isEmpty ? "No matches" : "\(min(matchIndex, matches.count - 1) + 1) of \(matches.count)")
-                    .font(.system(size: 10.5)).foregroundStyle(.secondary)
+                    .font(.system(size: 10.5.pt)).foregroundStyle(.secondary)
                 Spacer()
                 Button { step(-1) } label: { Image(systemName: "chevron.up") }
                     .buttonStyle(.borderless).disabled(matches.isEmpty)
@@ -175,22 +170,22 @@ struct SettingsView: View {
                     .help(matches.isEmpty ? "No matches to step through" : "Next match (Cmd-G)")
                     .accessibilityLabel("Next match")
             }
-            .padding(.horizontal, 6).padding(.bottom, 2)
+            .padding(.horizontal, 6.pt).padding(.bottom, 2.pt)
             ScrollView {
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 2.pt) {
                     ForEach(Array(matches.enumerated()), id: \.element.id) { i, m in
                         Button { matchIndex = i; page = m.page } label: {
-                            HStack(spacing: 8) {
-                                Image(systemName: m.page.symbol).font(.system(size: 12, weight: .medium))
-                                    .foregroundStyle(Color.accentColor).frame(width: 18, height: 18)
+                            HStack(spacing: 8.pt) {
+                                Image(systemName: m.page.symbol).font(.system(size: 12.pt, weight: .medium))
+                                    .foregroundStyle(Color.accentColor).frame(width: 18.pt, height: 18.pt)
                                 VStack(alignment: .leading, spacing: 0) {
-                                    Text(m.title).font(.system(size: 12))
-                                    Text(m.page.title).font(.system(size: 10)).foregroundStyle(.secondary)
+                                    Text(m.title).font(.system(size: 12.pt))
+                                    Text(m.page.title).font(.system(size: 10.pt)).foregroundStyle(.secondary)
                                 }
                                 Spacer(minLength: 0)
                             }
-                            .padding(.horizontal, 6).padding(.vertical, 4)
-                            .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .padding(.horizontal, 6.pt).padding(.vertical, 4.pt)
+                            .background(RoundedRectangle(cornerRadius: 6.pt, style: .continuous)
                                 .fill(i == matchIndex ? Color.accentColor.opacity(0.25) : Color.clear))
                             .contentShape(Rectangle())
                         }
@@ -210,13 +205,13 @@ struct SettingsView: View {
         case .speed:    speedPage
         case .keyboard: keyboardPage
         case .general:  generalPage
+        case .about:    EmptyView()
         }
     }
 
     // MARK: - Pages
 
     @ViewBuilder private var menuBarPage: some View {
-        Section { MenuBarPreview(snapshot: store.snapshot) }
         Section("Shown, left to right") {
             // The ones in use, in their order, then the rest.
             ForEach(settings.barCells + BarCell.allCases.filter { !settings.barCells.contains($0) }, id: \.self) { cell in
@@ -235,11 +230,11 @@ struct SettingsView: View {
                 .found("adapt", currentID)
             if settings.adaptGlyphToDisplay {
                 LabeledContent("Kept there") {
-                    HStack(spacing: 4) {
+                    HStack(spacing: 4.pt) {
                         ForEach(settings.barCells, id: \.self) { c in
                             Toggle(isOn: Binding(get: { settings.narrowBarCells.contains(c) },
                                                  set: { settings.setNarrowCell(c, enabled: $0) })) {
-                                Image(systemName: c.symbol).frame(width: 18)
+                                Image(systemName: c.symbol).frame(width: 18.pt)
                             }
                             .toggleStyle(.button)
                             .help(c.displayName).accessibilityLabel(c.displayName)
@@ -256,8 +251,8 @@ struct SettingsView: View {
     private func cellRow(_ cell: BarCell) -> some View {
         let at = settings.barCells.firstIndex(of: cell)
         let last = settings.barCells.count - 1
-        return HStack(spacing: 10) {
-            Image(systemName: cell.symbol).foregroundStyle(cell.tint).frame(width: 18)
+        return HStack(spacing: 10.pt) {
+            Image(systemName: cell.symbol).foregroundStyle(cell.tint).frame(width: 18.pt)
             Text(cell.displayName)
             Spacer()
             if let at {
@@ -278,11 +273,6 @@ struct SettingsView: View {
 
     @ViewBuilder private var panelPage: some View {
         Section("Look") {
-            Picker("Appearance", selection: $settings.appearance) {
-                ForEach(SettingsStore.Appearance.allCases, id: \.self) { Text($0.displayName).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .found("appearance", currentID)
             Toggle("Graphs", isOn: $settings.showSparklines).found("sparklines", currentID)
             Toggle("One bar per core", isOn: $settings.showPerCoreStrip).found("percore", currentID)
             valueSlider("Graph length", "\(Int(settings.historyWindowSeconds)) s",
@@ -368,6 +358,18 @@ struct SettingsView: View {
     }
 
     @ViewBuilder private var generalPage: some View {
+        Section("Look") {
+            Picker("Appearance", selection: $settings.appearance) {
+                ForEach(SettingsStore.Appearance.allCases, id: \.self) { Text($0.displayName).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .found("appearance", currentID)
+            Picker("Size", selection: $settings.uiSize) {
+                ForEach(UISize.allCases, id: \.self) { Text($0.displayName).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .found("size", currentID)
+        }
         Section {
             Toggle("Open at login", isOn: $settings.launchAtLogin).found("login", currentID)
             // Said only when macOS disagrees with the switch.
@@ -380,9 +382,10 @@ struct SettingsView: View {
                 .help("While this window is open")
         }
         Section {
-            LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")
-            Link("See releases on GitHub", destination: URL(string: "https://github.com/alcatraz627/sys-monitor/releases")!)
-                .found("releases", currentID)
+            if !settings.keptLeftovers.isEmpty {
+                LabeledContent("Kept in left behind", value: "\(settings.keptLeftovers.count)")
+                Button("List them again") { settings.keptLeftovers = [] }
+            }
             Button("Reset every setting", role: .destructive) { confirmReset = true }
                 .found("reset", currentID)
                 .confirmationDialog("Reset every setting?", isPresented: $confirmReset) {
@@ -402,7 +405,7 @@ struct SettingsView: View {
 
     private func stepper(_ title: String, _ shown: String, _ value: Binding<Int>, _ range: ClosedRange<Int>) -> some View {
         LabeledContent(title) {
-            HStack(spacing: 6) {
+            HStack(spacing: 6.pt) {
                 Text(shown).monospacedDigit().foregroundStyle(.secondary)
                 Stepper(title, value: value, in: range).labelsHidden()
             }
@@ -413,8 +416,8 @@ struct SettingsView: View {
                              _ range: ClosedRange<Double>, _ step: Double) -> some View {
         LabeledContent(title) {
             HStack {
-                Slider(value: value, in: range, step: step).labelsHidden().frame(width: 180)
-                Text(shown).monospacedDigit().foregroundStyle(.secondary).frame(width: 46, alignment: .trailing)
+                Slider(value: value, in: range, step: step).labelsHidden().frame(width: 180.pt)
+                Text(shown).monospacedDigit().foregroundStyle(.secondary).frame(width: 46.pt, alignment: .trailing)
             }
         }
     }
@@ -443,9 +446,76 @@ struct SettingsView: View {
     }
 }
 
+/// One page in the sidebar: a coloured tile and a name, as in System Settings.
+private struct SidebarRow: View {
+    let page: SettingsPage
+    let on: Bool
+    let open: () -> Void
+    @State private var over = false
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: 8.pt) {
+                Image(systemName: page.symbol)
+                    .font(.system(size: 11.pt, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 21.pt, height: 21.pt)
+                    .background(RoundedRectangle(cornerRadius: 5.5.pt, style: .continuous)
+                        .fill(page.tint.gradient)
+                        .shadow(color: .black.opacity(0.18), radius: 0.75, y: 0.5))
+                    .scaleEffect(over && !on ? 1.06 : 1)
+                Text(page.title).font(.system(size: 13.pt))
+                    .foregroundStyle(on ? Color.white : Color.primary)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 7.pt)
+            .padding(.vertical, 4.pt)
+            .background(RoundedRectangle(cornerRadius: 7.pt, style: .continuous)
+                .fill(on ? Color.accentColor : Color.primary.opacity(over ? 0.07 : 0)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { over = $0 }
+        .animation(Motion.fast, value: over)
+        .accessibilityLabel(page.title)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// Three letters, each as large as the size it sets.
+private struct SizePicker: View {
+    @Binding var size: UISize
+    @State private var over: UISize?
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 1.pt) {
+            ForEach(UISize.allCases, id: \.self) { s in
+                Button { size = s } label: {
+                    Text("A")
+                        .font(.system(size: (s == .small ? 10 : s == .medium ? 13 : 16).pt, weight: size == s ? .bold : .medium))
+                        .foregroundStyle(size == s ? Color.accentColor : over == s ? Color.primary : Color.secondary)
+                        .frame(width: 20.pt, height: 22.pt)
+                        .background(RoundedRectangle(cornerRadius: 5.pt, style: .continuous)
+                            .fill(Color.accentColor.opacity(size == s ? 0.16 : 0)))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PressStyle())
+                .onHover { over = $0 ? s : nil }
+                .help("\(s.displayName) size")
+                .accessibilityLabel("\(s.displayName) size")
+                .accessibilityAddTraits(size == s ? .isSelected : [])
+            }
+        }
+    }
+}
+
+extension SettingsStore.Appearance {
+    var symbol: String { self == .system ? "circle.lefthalf.filled" : self == .light ? "sun.max" : "moon" }
+}
+
 /// The pages of the settings window, in sidebar order.
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case menubar, panel, history, alerts, speed, keyboard, general
+    case menubar, panel, history, alerts, speed, keyboard, general, about
 
     var id: String { rawValue }
 
@@ -458,6 +528,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .speed:    return "Speed"
         case .keyboard: return "Keyboard"
         case .general:  return "General"
+        case .about:    return "About"
         }
     }
 
@@ -470,6 +541,21 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .speed:    return "speedometer"
         case .keyboard: return "keyboard"
         case .general:  return "gearshape"
+        case .about:    return "info"
+        }
+    }
+
+    /// The colour of its tile in the sidebar.
+    var tint: Color {
+        switch self {
+        case .menubar:  return .blue
+        case .panel:    return .indigo
+        case .history:  return .orange
+        case .alerts:   return .red
+        case .speed:    return .teal
+        case .keyboard: return .gray
+        case .general:  return .gray
+        case .about:    return .purple
         }
     }
 }
@@ -489,7 +575,8 @@ struct SettingItem: Identifiable {
         .init(id: "adapt", title: "Fewer readings on a notched display", page: .menubar, words: "narrow laptop cramped"),
         .init(id: "narrow", title: "Kept on a notched display", page: .menubar, words: "narrow laptop cramped cells"),
         .init(id: "arrows", title: "Brighter arrows for faster traffic", page: .menubar, words: "activity network disk"),
-        .init(id: "appearance", title: "Appearance", page: .panel, words: "dark light system theme"),
+        .init(id: "appearance", title: "Appearance", page: .general, words: "dark light system theme"),
+        .init(id: "size", title: "Size", page: .general, words: "text larger smaller zoom scale"),
         .init(id: "sparklines", title: "Graphs", page: .panel, words: "sparklines traces"),
         .init(id: "percore", title: "One bar per core", page: .panel, words: "cores strip cpu"),
         .init(id: "history", title: "Graph length", page: .panel, words: "history window seconds"),
@@ -510,7 +597,9 @@ struct SettingItem: Identifiable {
         .init(id: "open-cadence", title: "Open panel updates every", page: .speed, words: "cadence interval refresh"),
         .init(id: "login", title: "Open at login", page: .general, words: "launch startup start"),
         .init(id: "switcher", title: "Show in Dock and app switcher", page: .general, words: "alt tab cmd tab dock icon"),
-        .init(id: "releases", title: "See releases on GitHub", page: .general, words: "update version new download"),
+        .init(id: "updates", title: "Check for updates", page: .about, words: "version new download release"),
+        .init(id: "notes", title: "What's new", page: .about, words: "changelog release notes version"),
+        .init(id: "places", title: "Where files are kept", page: .about, words: "path folder finder history location"),
         .init(id: "reset", title: "Reset every setting", page: .general, words: "restore factory defaults"),
     ] + PanelKeys.allCases.map {
         .init(id: "key-\($0.rawValue)", title: $0.shown.does, page: .keyboard, words: "shortcut key \($0.shown.key)")
@@ -536,9 +625,9 @@ private struct Found: ViewModifier {
     func body(content: Content) -> some View {
         content
             .id(id)
-            .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
+            .background(RoundedRectangle(cornerRadius: 6.pt, style: .continuous)
                 .fill(current == id ? Color.accentColor.opacity(0.22) : Color.clear)
-                .padding(-5))
+                .padding(-5.pt))
     }
 }
 

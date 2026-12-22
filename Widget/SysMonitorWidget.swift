@@ -63,7 +63,9 @@ struct ReadingProvider: TimelineProvider {
 
 private let gold = Color(red: 0.93, green: 0.68, blue: 0.13)
 
-/// The day as bars, taller where the Mac worked harder, red where work queued.
+/// The day as bars, taller where the Mac worked harder. An hour when work
+/// queued is red and carries a dot, because macOS greys a desktop widget while
+/// another window is in use.
 private struct DayBars: View {
     let reading: WidgetReading
     let slots: Int
@@ -74,10 +76,15 @@ private struct DayBars: View {
         GeometryReader { g in
             HStack(alignment: .bottom, spacing: 1.5) {
                 ForEach(Array(bars.enumerated()), id: \.offset) { _, m in
-                    RoundedRectangle(cornerRadius: 1.5)
-                        .fill(m.map { $0.queue >= 1.5 ? Color.red.opacity(0.9) : gold.opacity(0.4 + 0.6 * $0.cpu) }
-                              ?? Color.primary.opacity(0.12))
-                        .frame(height: m.map { max(3, g.size.height * (0.12 + 0.88 * $0.cpu)) } ?? 2)
+                    let queued = (m?.queue ?? 0) >= 1.5
+                    VStack(spacing: 2) {
+                        if queued { Circle().fill(Color.red).frame(width: 4, height: 4) }
+                        RoundedRectangle(cornerRadius: 1.5)
+                            .fill(m.map { queued ? Color.red.opacity(0.9) : gold.opacity(0.4 + 0.6 * $0.cpu) }
+                                  ?? Color.primary.opacity(0.12))
+                            // Room is left above every bar for the dot.
+                            .frame(height: m.map { max(3, (g.size.height - 6) * (0.12 + 0.88 * $0.cpu)) } ?? 2)
+                    }
                 }
             }
             .frame(maxHeight: .infinity, alignment: .bottom)

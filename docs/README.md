@@ -15,7 +15,7 @@ project was built from — accurate as history, but predates v2/v2.1 features) a
 | [14-panel-spec.md](14-panel-spec.md) | **Current** product spec of the panel: what each surface is, the principles behind the flow, what it is for, and the known divergences |
 | [18-ideas.md](18-ideas.md) | What to build next, the rules the look follows, and what was tried and dropped |
 | [19-phone-contract.md](19-phone-contract.md) | **Current** the JSON other tools read |
-| [15-zoom.md](15-zoom.md) | **Current** why panel zoom is off, the seven approaches that failed and what killed each, and the metric-scaling path that remains |
+| [15-zoom.md](15-zoom.md) | **Current** how the three sizes work, and the seven zoom approaches that failed before them |
 | [09-manual-checks.md](09-manual-checks.md) | The human-glance checklist — pixel/interaction items automated checks can't cover |
 | [11-perf-audit.md](11-perf-audit.md) | What it costs, measured, and why |
 | [17-audit-2026-11.md](17-audit-2026-11.md) | Accuracy and usability audit, 2026-11-12, with the widget's state |

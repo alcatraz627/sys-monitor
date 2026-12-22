@@ -161,35 +161,32 @@ func runSelfTest() -> Int32 {
           s2.severityThresholds == SeverityThresholds(cpuWarn: 0.50, cpuCritical: 0.80),
           "got \(s2.severityThresholds)")
 
-    print("SettingsStore — panel zoom bounds and snapping")
-    let z0 = freshStore("selftest.zoom.empty")
-    check("zoom defaults to 100%", z0.panelZoom == 1.0, "got \(z0.panelZoom)")
-    check("zoom clamps above the ceiling", SettingsStore.clampZoom(9.0) == 2.0,
-          "got \(SettingsStore.clampZoom(9.0))")
-    check("zoom clamps below the floor", SettingsStore.clampZoom(0.01) == 0.5,
-          "got \(SettingsStore.clampZoom(0.01))")
-    check("zoom snaps to the nearest 10%",
-          abs(SettingsStore.clampZoom(1.234) - 1.2) < 0.0001,
-          "got \(SettingsStore.clampZoom(1.234))")
-    // Stepping must stop at the rails rather than drift past them, and must
-    // report that it did nothing so a held key is not a silent no-op.
-    let zs = freshStore("selftest.zoom.step")
-    zs.panelZoom = 2.0
-    check("stepping up at the ceiling does not move", zs.stepZoom(1) == false)
-    check("zoom is still the ceiling after a refused step", zs.panelZoom == 2.0,
-          "got \(zs.panelZoom)")
-    zs.panelZoom = 0.5
-    check("stepping down at the floor does not move", zs.stepZoom(-1) == false)
-    zs.panelZoom = 1.0
-    check("a step moves exactly one increment", zs.stepZoom(1) && abs(zs.panelZoom - 1.1) < 0.0001,
-          "got \(zs.panelZoom)")
-    // A stale or hand-edited value between steps is snapped on load, not kept.
-    let zsuite = "selftest.zoom.rt"
-    let zd = ScratchDefaults.make(zsuite)
-    zd.set(1.37, forKey: "panelZoom")
-    check("a stored off-step value is snapped on load",
-          abs(SettingsStore(defaults: zd).panelZoom - 1.4) < 0.0001,
-          "got \(SettingsStore(defaults: zd).panelZoom)")
+    print("Size")
+    do {
+        let d = ScratchDefaults.make("selftest.size"), s = SettingsStore(defaults: d)
+        check("size starts at medium, which changes nothing", s.uiSize == .medium && 12.pt == 12)
+        s.uiSize = .large
+        check("a measurement follows the size", abs(10.pt - 12) < 0.001)
+        check("the size is kept", SettingsStore(defaults: d).uiSize == .large)
+        s.uiSize = .medium
+        // Read from the sources, so it runs only on a Mac that has them.
+        let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        let raw = try! NSRegularExpression(pattern:
+            #"(\.system\(size: |[wW]idth: |[hH]eight: |cornerRadius: |spacing: |minLength: |\.padding\((\.\w+, )?)-?[1-9][0-9]*(\.[0-9]+)?[,)]"#)
+        var stray: [String] = []
+        for dir in ["UI", "Settings"] {
+            for f in (try? FileManager.default.contentsOfDirectory(at: here.appendingPathComponent(dir), includingPropertiesForKeys: nil)) ?? [] {
+                for (n, line) in ((try? String(contentsOf: f, encoding: .utf8)) ?? "").components(separatedBy: "\n").enumerated() {
+                    let code = line.components(separatedBy: "//")[0]
+                    if code.contains("lineWidth") || code.contains("GraphView(") || code.contains("bar(width") || code.contains("UsageBar(") { continue }
+                    if raw.firstMatch(in: code, range: NSRange(code.startIndex..., in: code)) != nil {
+                        stray.append("\(f.lastPathComponent):\(n + 1)")
+                    }
+                }
+            }
+        }
+        check("every measurement goes through the size", stray.isEmpty, stray.prefix(12).joined(separator: ", "))
+    }
 
     print("SettingsStore — alert config persistence (6.1 / 9.5)")
     let ac0 = freshStore("selftest.alert.empty")
@@ -286,19 +283,7 @@ func runSelfTest() -> Int32 {
               PanelRootView.formatWatts(3.5) == "3.50W",
               "got \(PanelRootView.formatWatts(3.5))")
 
-        // The shipped widths, unchanged. The original ternary encoded exactly
-        // this, and reverting to a formula must not move either value.
-        check("three segments keep their shipped width",
-              PanelRootView.pickerWidth(segments: 3) == 124,
-              "got \(PanelRootView.pickerWidth(segments: 3))")
-        check("four segments keep their shipped width",
-              PanelRootView.pickerWidth(segments: 4) == 156,
-              "got \(PanelRootView.pickerWidth(segments: 4))")
-
-        // Five segments with per-process network up, four without. The fifth
-        // is the reason the picker takes its intrinsic width there: a fixed
-        // frame wider than the space left draws past the panel edge instead
-        // of shrinking, which clipped PWR at 187, 170, 153 and 140 pt alike.
+        // Per-process network comes and goes with the system; its tab with it.
         check("the control offers five segments when per-process net is up",
               PanelRootView.pickerSorts(perProcessNet: true).count == 5,
               "got \(PanelRootView.pickerSorts(perProcessNet: true))")
@@ -1391,6 +1376,11 @@ func runSelfTest() -> Int32 {
         help.enter(inner, "Pin the panel open")
         check("innermost hover wins", help.text == "Pin the panel open")
         help.leave(inner)
+        do {
+            let h = HoverHelp(), outer = UUID(), inner = UUID()
+            h.enter(outer, "outer"); h.enter(inner, "inner"); h.enter(outer, "outer, updated")
+            check("an outer hint that updates stays behind the inner one", h.text == "inner")
+        }
         check("leaving the inner one restores the outer", help.text == "Show per-core history")
         help.leave(outer)
         check("leaving the last one clears the line", help.text == nil)
@@ -1497,6 +1487,90 @@ func runSelfTest() -> Int32 {
         check("time adds up by app", s.users.first?.name == "build" && s.minutes == 40, "\(s.users)")
         let thin = Headless.points(day, atMost: 10)
         check("thinning keeps the spikes", thin.count <= 10 && thin.contains { $0.cpu == 0.9 }, "\(thin.count)")
+    }
+
+    print("Left behind")
+    do {
+        let now = Date(), old = now.addingTimeInterval(-3 * 3600)
+        func facts(_ path: String = "/opt/homebrew/bin/node") -> Leftovers.Facts {
+            .init(pid: 500, path: path, title: "server.js", hasTerminal: false, started: old)
+        }
+        func left(_ f: Leftovers.Facts, cpu: Double = 0, tty: Bool = false, jobs: Set<Int32> = [], live: Set<Int32> = [500, 501]) -> Bool {
+            Leftovers.isLeftBehind(f, treeCPU: cpu, treeHasTerminal: tty, jobs: jobs, live: live, now: now)
+        }
+        check("an old, idle dev server with no session is listed", left(facts()))
+        // Each sign on its own must be enough to leave a process off the list.
+        var f = facts(); f.hasTerminal = true
+        check("one with a terminal is not", !left(f))
+        check("nor one whose helper has a terminal", !left(facts(), tty: true))
+        check("nor one that is doing something", !left(facts(), cpu: 0.3))
+        check("nor a job macOS looks after", !left(facts(), jobs: [500]))
+        f = facts(); f.started = now.addingTimeInterval(-60)
+        check("nor one started a minute ago", !left(f))
+        f = facts("/bin/bash"); f.numbers = [501]
+        check("nor a helper serving a process that still runs", !left(f))
+        f.numbers = [777]
+        check("a helper whose process has gone is listed", left(f))
+        f = facts(); f.isKeeper = Leftovers.isKeeper("PM2 v7.0.1: God Daemon (/Users/x/.pm2)")
+        check("a manager that is meant to stay is not", !left(f))
+        check("apps, databases and macOS are never candidates",
+              !["/Applications/Slack.app/Contents/MacOS/Slack", "/usr/libexec/trustd", "/opt/homebrew/bin/postgres",
+                "/System/Library/CoreServices/Dock.app/Contents/MacOS/Dock"].contains(where: Leftovers.isDevTool))
+        check("Homebrew's python is a tool though it lives in an app",
+              Leftovers.isDevTool("/opt/homebrew/Frameworks/Python.framework/Versions/3.15/Resources/Python.app/Contents/MacOS/Python"))
+        check("the number of the process served is found in an argument",
+              Leftovers.numbers(in: ["crashpad", "--monitor-pid=55927", "--quiet", "42"]) == [55927, 42])
+
+        // Two real ones with the same shape: quitting the first must reach its
+        // helper and leave the second alone.
+        func spawn() -> Process {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/bin/sh")
+            p.arguments = ["-c", "sleep 30 & wait"]
+            try? p.run()
+            return p
+        }
+        let a = spawn(), b = spawn()
+        usleep(300_000)
+        let helper = ((try? ProcessSampler().read()) ?? []).first { $0.ppid == a.processIdentifier }?.pid ?? 0
+        let started = Leftovers.basics(a.processIdentifier)?.started ?? now
+        let item = Leftover(pid: a.processIdentifier, title: "sh", detail: nil, symbol: "", started: started, bytes: 0,
+                            members: [a.processIdentifier, helper])
+        let stranger = Leftover(pid: a.processIdentifier, title: "sh", detail: nil, symbol: "",
+                                started: started.addingTimeInterval(-500), bytes: 0, members: item.members)
+        check("a number that passed to another process is left alone", !Leftovers.quit(stranger) && a.isRunning)
+        check("quitting one ends it", { Leftovers.quit(item); a.waitUntilExit(); return !a.isRunning }())
+        usleep(200_000)
+        check("and what it started", helper > 1 && kill(helper, 0) != 0)
+        check("and nothing else", b.isRunning)
+        b.terminate()
+        _ = ((try? ProcessSampler().read()) ?? []).filter { $0.ppid == b.processIdentifier }.map { kill($0.pid, SIGTERM) }
+    }
+
+    print("About and previews")
+    do {
+        let notes = ReleaseNotes.parse("# Changelog\n\n## Unreleased\n\n- not yet\n\n## 1.10.0 (2026-12-22)\n\n### Added\n- One thing\n  that runs on.\n- Two\n\n### Fixed\n- Three\n\n## 1.0.0\nFirst.\n")
+        check("release notes read by version, without what is unreleased", notes.map(\.version) == ["1.10.0", "1.0.0"])
+        check("a line that runs on is one line", notes.first?.groups.first?.items == ["One thing that runs on.", "Two"])
+        check("1.10 is newer than 1.9, and nothing is newer than itself",
+              UpdateCheck.isNewer("v1.10.0", than: "1.9.2") && !UpdateCheck.isNewer("v1.2.1", than: "1.2.1") && !UpdateCheck.isNewer("1.2", than: "1.2.0"))
+        func minute(_ t: Int, _ cpu: Double) -> HistoryMinute {
+            HistoryMinute(t: t, cpu: cpu, mem: 0.5, swap: 0, down: 0, up: 0, read: 0, write: 0, bat: nil, queue: 0, hot: nil, span: 60, who: [])
+        }
+        let limits = AlertConfig(enabled: true, cpuThreshold: 0.8, memThreshold: 0.9, sustainTicks: 5, cooldownSeconds: 300)
+        check("notices are counted with the quiet time between them",
+              AlertPreview.count([minute(0, 0.9), minute(60, 0.9), minute(360, 0.9), minute(420, 0.1)], limits) == 2)
+        check("the live icon shows the busiest core of each quarter",
+              LiveIcon.bars([0.1, 0.9, 0.2, 0.3, 0, 0, 1, 0]) == [0.9, 0.3, 0, 1])
+    }
+
+    print("Graph pointer")
+    do {
+        let points = [0.0, 1, 2, 30].map { HistoryPoint(timestamp: 100 + $0, value: $0 / 100) }
+        check("the nearest reading answers", GraphCursor.reading(in: points, ago: 28.2)?.value == 0.02)
+        check("a gap says there was no reading", GraphCursor.reading(in: points, ago: 14) == nil)
+        check("a height on the traffic graph turns back into its rate",
+              abs(SamplingCoordinator.throughput(at: SamplingCoordinator.throughputFrac(1_500_000)) - 1_500_000) < 1)
     }
 
     print("Verdict")

@@ -15,6 +15,16 @@ enum PanelFixture {
         .init("a-very-long-script-name-that-has-to-truncate.py", detail: "python in web-shop", symbol: "curlybraces"),
     ]
 
+    static func leftovers(now: Date = Date()) -> [Leftover] {
+        [("Gradle", "Android build", "hammer", 1_442, 3.0, 1), ("server.js", "node in web-shop", "curlybraces", 763, 52, 4),
+         ("a-very-long-script-name-that-has-to-truncate.py", "python in web-shop", "curlybraces", 96, 0.7, 2)]
+            .enumerated().map { i, l in
+                Leftover(pid: Int32(9000 + i), title: l.0, detail: l.1, symbol: l.2,
+                         started: now.addingTimeInterval(-l.4 * 3600), bytes: UInt64(l.3) << 20,
+                         members: Array(0..<Int32(l.5)))
+            }
+    }
+
     /// Twenty-four hours with a quiet night, a busy morning and one bad hour.
     static func day(now: Date = Date()) -> (minutes: [HistoryMinute], stops: [ZrecoverLog.Stop]) {
         let end = Int(now.timeIntervalSince1970)

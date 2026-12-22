@@ -14,8 +14,10 @@ final class HoverHelp: ObservableObject {
     private var active: [(id: UUID, text: String)] = []
 
     func enter(_ id: UUID, _ text: String) {
-        active.removeAll { $0.id == id }
-        active.append((id, text))
+        // New words for an element already pointed at keep its place, so an
+        // outer one that updates does not cover the inner one.
+        if let i = active.firstIndex(where: { $0.id == id }) { active[i].text = text }
+        else { active.append((id, text)) }
         publish()
     }
 
@@ -86,7 +88,7 @@ private struct HintLine: View {
             .font(DesignTokens.numericFont(size: 10))
             .foregroundStyle(help.text == nil ? Color.secondary.opacity(0.6) : Color.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(height: 13)
+            .frame(height: 13.pt)
             .accessibilityHidden(true)
     }
 }
@@ -98,6 +100,42 @@ enum PanelHints {
     /// What fits the line at 10 pt monospaced in the 344 pt of panel content,
     /// read off the render: 54 characters end 20 px short of the right edge.
     static let maxLength = 54
+
+    /// Why the word at the top is what it is.
+    static func verdict(_ headline: String) -> String {
+        switch headline {
+        case "Calm":            return "Nothing is waiting for the CPU or for memory"
+        case "Working":         return "Working hard and keeping up"
+        case "Busy":            return "Work is starting to queue for the CPU"
+        case "Overloaded":      return "Far more work is waiting than the cores can take"
+        case "Short on memory": return "macOS is moving memory around to make room"
+        case "Slowed by heat":  return "macOS is slowing the Mac to cool it"
+        default:                return "Reading the Mac for the first time"
+        }
+    }
+    static let headlines = ["Calm", "Working", "Busy", "Overloaded", "Short on memory", "Slowed by heat", "Reading"]
+
+    static func core(_ i: Int, kind: String?, load: Double) -> String {
+        "Core \(i + 1)" + (kind.map { ", \($0)" } ?? "") + ": \(Int((load * 100).rounded()))%"
+    }
+
+    /// What one band of the memory bar is, for someone who has not met the word.
+    static func band(_ name: String) -> String {
+        switch name {
+        case "app":        return "App: what open apps are using themselves"
+        case "wired":      return "Wired: held by macOS, cannot be moved"
+        case "compressed": return "Compressed: squeezed to make room"
+        case "cached":     return "Cached: recent files, given up when room is needed"
+        default:           return "Free: not used for anything yet"
+        }
+    }
+
+    static func leftHeader(open: Bool) -> String {
+        open ? "Hide what closed sessions left running" : "Show what closed sessions left running"
+    }
+    static let keepLeftover = "Keep it, and stop listing it here"
+    static let quitLeftover = "Ask it to quit, with everything it started"
+    static let quitLeftoverArmed = "Press again to ask it to quit"
 
     static func cpuHeader(open: Bool) -> String { open ? "Hide per-core history" : "Show per-core history" }
     static let cpuValue = "Overall CPU load across all cores"
@@ -182,7 +220,10 @@ enum PanelHints {
          restrictedColumn, netPending, groupBadge(99), pinRow, unpinRow, bringToFront,
          terminate, terminateArmed, forceQuit, forceQuitArmed, copyPath, reveal,
          selfCost, openSettings, copySnapshot, openActivityMonitor, quit, grip,
-         load(cores: 24), storage(used: "994.00 GB", total: "994.00 GB")]
+         load(cores: 24), storage(used: "994.00 GB", total: "994.00 GB"),
+         leftHeader(open: true), leftHeader(open: false), keepLeftover, quitLeftover, quitLeftoverArmed,
+         core(23, kind: "Performance", load: 1)]
+            + headlines.map(verdict) + ["app", "wired", "compressed", "cached", "free"].map(band)
     }
 }
 
@@ -228,6 +269,15 @@ struct PanelRootView: View {
 
     typealias ProcSort = SettingsStore.ProcSort
 
+    /// The panel's one width, at the size in use.
+    static var width: CGFloat { 360.pt }
+
+    /// The moment pointed at, shared by the graphs. Held, not observed.
+    @State private var cursor = GraphCursor()
+    @StateObject private var leftovers = LeftoverModel()
+    /// Rest the graphs' pointer here, for the render probe.
+    var previewCursor: Double? = nil
+
     /// How long the first process reading may take before skeleton rows show.
     /// A variable only so the render probe can ask for them at once.
     static var skeletonDelayNanos: UInt64 = 1_000_000_000
@@ -241,6 +291,7 @@ struct PanelRootView: View {
     @State private var hoverHelp = HoverHelp()
     @StateObject private var diskUsage = DiskUsageScanner()
     @State private var gripHover = false
+    @State private var storageLit = false
     @FocusState private var searching: Bool
     @Environment(\.colorScheme) private var scheme
     /// True once a process reading has been pending for over half a second.
@@ -268,9 +319,9 @@ struct PanelRootView: View {
             // through is a dark terminal or a bright page.
             VisualEffectBackground()
                 .overlay(Color(nsColor: .windowBackgroundColor).opacity(scheme == .light ? 0.55 : 0.30))
-                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .clipShape(RoundedRectangle(cornerRadius: 10.pt))
         )
-        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .clipShape(RoundedRectangle(cornerRadius: 10.pt))
     }
 
     @ViewBuilder
@@ -292,6 +343,7 @@ struct PanelRootView: View {
                 divider
                 energyRow
             }
+            leftoverSection
             divider
             processSection
             divider
@@ -304,14 +356,19 @@ struct PanelRootView: View {
             resizeGrip
         }
         .environment(\.hoverHelp, hoverHelp)
-        .onAppear { if let h = previewHint { hoverHelp.enter(UUID(), h) } }
+        .environment(\.graphCursor, cursor)
+        .onAppear {
+            if let h = previewHint { hoverHelp.enter(UUID(), h) }
+            if let c = previewCursor { cursor.point(at: c, from: UUID()) }
+            leftovers.look(at: store.snapshot.processes)
+        }
+        .onChange(of: store.snapshot.processGeneration) { _ in leftovers.look(at: store.snapshot.processes) }
         .padding(DesignTokens.Space.s)
         // Opening or closing a section moves everything below it, so the move
         // is animated for the eye to follow.
         .animation(Motion.slow, value: settings.expandedSections)
-        // The panel at its natural 360 pt. `body` owns sizing and zoom, because
-        // scaling a finished layout carries every raw literal here (a 5 pt heat
-        // row, a 3 pt capsule) by construction, and proportions cannot drift.
+        // Every measurement changes with the size, so the views are made again.
+        .id(settings.uiSize)
     }
 
     // MARK: - Sections
@@ -348,11 +405,11 @@ struct PanelRootView: View {
     private var pinButton: some View {
         Button(action: { panelState.isPinned.toggle() }) {
             Image(systemName: panelState.isPinned ? "pin.fill" : "pin")
-                .font(.system(size: 11, weight: .medium))
+                .font(.system(size: 11.pt, weight: .medium))
                 .foregroundStyle(panelState.isPinned ? Color.accentColor : Color.secondary)
                 .rotationEffect(.degrees(45))
-                .frame(width: 22, height: 18)
-                .background(RoundedRectangle(cornerRadius: 4)
+                .frame(width: 22.pt, height: 18.pt)
+                .background(RoundedRectangle(cornerRadius: 4.pt)
                     .fill(Color.accentColor.opacity(panelState.isPinned ? 0.15 : 0)))
         }
         .buttonStyle(.plain)
@@ -386,12 +443,13 @@ struct PanelRootView: View {
             // distribution. The overall bar was a third encoding of "now"
             // and ate vertical real estate for no extra signal.
             if settings.showSparklines {
-                GraphView(buffer: store.snapshot.cpuHistory, tint: DesignTokens.cpuTint)
+                GraphView(buffer: store.snapshot.cpuHistory, tint: DesignTokens.cpuTint,
+                          readout: { "\(Int(($0 * 100).rounded()))%" })
                     .explain(PanelHints.cpuGraph(window: Int(settings.historyWindowSeconds)))
                     .accessibilityLabel(PanelHints.cpuGraph(window: Int(settings.historyWindowSeconds)))
             }
             if settings.showPerCoreStrip {
-                CoreStrip(loads: cpuPerCore, calm: cpuSeverity == .normal)
+                CoreStrip(loads: cpuPerCore, calm: cpuSeverity == .normal, clusters: Self.clusters)
             }
             if settings.expandedSections.contains(.cpu) {
                 CoreHeatmap(histories: store.snapshot.perCoreHistory,
@@ -427,7 +485,7 @@ struct PanelRootView: View {
             if settings.showSparklines {
                 GraphView(buffer: store.snapshot.memHistory,
                           scaleMode: .auto(minSpan: 0.05),
-                          showRangeLabels: true, tint: DesignTokens.memTint)
+                          showRangeLabels: true, tint: DesignTokens.memTint, readout: memReadout)
                     .explain(PanelHints.memGraph(window: Int(settings.historyWindowSeconds)))
                     .accessibilityLabel(PanelHints.memGraph(window: Int(settings.historyWindowSeconds)))
             }
@@ -445,7 +503,7 @@ struct PanelRootView: View {
                 Text(memReclaimText)
                     .explain(PanelHints.reclaim)
                 Spacer()
-                HStack(spacing: 4) {
+                HStack(spacing: 4.pt) {
                     Text("pressure").foregroundStyle(.secondary)
                     Text(pressureText).foregroundStyle(pressureColor)
                 }
@@ -470,7 +528,7 @@ struct PanelRootView: View {
                 .font(DesignTokens.numericFont(size: 10))
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .frame(height: 12)
+                .frame(height: 12.pt)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -516,14 +574,14 @@ struct PanelRootView: View {
     private var netInterfaceBreakdown: some View {
         let ifaces = store.snapshot.perInterfaceNet
         if ifaces.count >= 2 {
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: 1.pt) {
                 ForEach(ifaces, id: \.name) { i in
-                    HStack(spacing: 6) {
+                    HStack(spacing: 6.pt) {
                         Text(InterfaceNames.shown(i.name))
                             .font(DesignTokens.numericFont(size: 9, weight: .medium))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
-                            .frame(width: 76, alignment: .leading)
+                            .frame(width: 76.pt, alignment: .leading)
                         Text("↓\(formatBps(i.inPerSec, unit: settings.throughputUnit).trimmingCharacters(in: .whitespaces))")
                             .font(DesignTokens.numericFont(size: 9))
                             .foregroundStyle(.secondary)
@@ -534,7 +592,7 @@ struct PanelRootView: View {
                     }
                 }
             }
-            .padding(.top, 1)
+            .padding(.top, 1.pt)
             .explain(PanelHints.interfaces)
         }
     }
@@ -625,9 +683,9 @@ struct PanelRootView: View {
     @ViewBuilder
     private var batteryElement: some View {
         if let b = store.snapshot.battery {
-            HStack(spacing: 4) {
+            HStack(spacing: 4.pt) {
                 Image(systemName: Self.batteryGlyph(b))
-                    .font(.system(size: 12))
+                    .font(.system(size: 12.pt))
                     .foregroundStyle(Self.batteryTint(b))
                 Text("\(b.percent)%")
                     .font(DesignTokens.numericFont(size: 11))
@@ -674,7 +732,7 @@ struct PanelRootView: View {
     }
 
     private func powerCell(_ label: String, _ watts: Double, _ tint: Color) -> some View {
-        HStack(spacing: 3) {
+        HStack(spacing: 3.pt) {
             Text(label).foregroundStyle(.tertiary)
             Text(String(format: "%.2fW", watts)).foregroundStyle(tint)
         }
@@ -688,9 +746,9 @@ struct PanelRootView: View {
         if settings.showCoverageRow, case let (shown, total) = (list.rows.count, list.matching), total > shown {
             HStack(spacing: DesignTokens.Space.s) {
                 Image(systemName: "ellipsis")
-                    .font(.system(size: 9))
+                    .font(.system(size: 9.pt))
                     .foregroundStyle(.quaternary)
-                    .frame(width: 10)
+                    .frame(width: 10.pt)
                 Text(panelState.search.isEmpty
                      ? "top \(shown) of \(total) visible"
                      : "\(shown) of \(total) matching")
@@ -698,7 +756,7 @@ struct PanelRootView: View {
             }
             .font(DesignTokens.numericFont(size: 10))
             .foregroundStyle(.tertiary)
-            .padding(.top, 2)
+            .padding(.top, 2.pt)
             .overlay(alignment: .top) {
                 Rectangle().fill(Color.secondary.opacity(0.15)).frame(height: 0.5)
             }
@@ -716,45 +774,21 @@ struct PanelRootView: View {
         let list = rowMaker.answer(rowRequest, from: store.snapshot.processes)
         return VStack(alignment: .leading, spacing: DesignTokens.Space.xs) {
             HStack(spacing: DesignTokens.Space.s) {
-                Button { settings.groupProcesses.toggle() } label: {
-                    HStack(spacing: 3) {
-                        Text(settings.groupProcesses ? "APPS" : "PROCESSES")
-                            .font(DesignTokens.numericFont(size: 11, weight: .semibold))
-                        Image(systemName: "chevron.up.chevron.down").font(.system(size: 7, weight: .semibold))
-                    }
-                    .foregroundStyle(.secondary)
-                    .contentShape(Rectangle())
-                }
-                    .buttonStyle(PressStyle())
-                    .explain(settings.groupProcesses ? PanelHints.listProcesses : PanelHints.groupByApp)
-                    .accessibilityLabel(settings.groupProcesses ? PanelHints.listProcesses : PanelHints.groupByApp)
-                    // Never the element that gives way. Left flexible it wraps
-                    // to "PROCESSE / S" once a fifth segment tightens the row;
-                    // the filter box is the one thing here that shrinks
-                    // gracefully, so it does the absorbing.
-                    .fixedSize()
-                Spacer()
+                TintTabs(tabs: [
+                    .init(id: false, label: "Processes", symbol: "list.bullet", tint: ProcessList.tint(sortBy),
+                          hint: PanelHints.listProcesses),
+                    .init(id: true, label: "Apps", symbol: "square.grid.2x2", tint: ProcessList.tint(sortBy),
+                          hint: PanelHints.groupByApp),
+                ], selection: $settings.groupProcesses, tall: 18)
+                Spacer(minLength: 0)
                 searchField
-                Picker("", selection: Binding(
-                    get: { sortBy },
-                    set: { setSortBy($0) }
-                )) {
-                    ForEach(availableSorts, id: \.self) { s in
-                        Text(s.segmentLabel).tag(s)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .controlSize(.mini)
-                // A fixed frame wider than the space left does not shrink the
-                // control, it draws past the panel edge, which is how five
-                // segments clipped at 187, 170, 153 and 140 pt alike. Below
-                // five the shipped frame is kept exactly; at five the control
-                // takes its intrinsic width and the flexible filter box gives
-                // up the difference.
-                .modifier(PickerWidth(segments: availableSorts.count))
-                .explain(PanelHints.sortPicker)
-                .accessibilityLabel("Sort the list by")
             }
+            // Each tab carries its own metric's level, so the row is a small
+            // reading of the Mac as well as a way to sort.
+            TintTabs(tabs: availableSorts.map { s in
+                .init(id: s, label: s.segmentLabel, symbol: s.symbol, tint: ProcessList.tint(s),
+                      level: level(of: s), hint: sortHint(s))
+            }, selection: Binding(get: { sortBy }, set: { setSortBy($0) }), fills: true)
             ProcessList(
                 metric: store.snapshot.processes,
                 list: list,
@@ -785,16 +819,16 @@ struct PanelRootView: View {
         // header keeps its width.
         .overlay(alignment: .bottomTrailing) {
             if slowRefresh {
-                HStack(spacing: 4) {
-                    ProgressView().controlSize(.mini).frame(width: 12, height: 12)
+                HStack(spacing: 4.pt) {
+                    ProgressView().controlSize(.mini).frame(width: 12.pt, height: 12.pt)
                     Text("Reading")
                         .font(DesignTokens.numericFont(size: 10))
                         .foregroundStyle(.secondary)
                 }
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
+                .padding(.horizontal, 6.pt)
+                .padding(.vertical, 2.pt)
                 .background(Capsule().fill(Color.primary.opacity(0.10)))
-                .padding(.trailing, 4)
+                .padding(.trailing, 4.pt)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Reading processes")
                 .explain("Reading processes again")
@@ -824,9 +858,9 @@ struct PanelRootView: View {
     }
 
     private var searchField: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 4.pt) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 10))
+                .font(.system(size: 10.pt))
                 .foregroundStyle(.tertiary)
             // "find" rather than "filter": the box is the element that gives
             // way when a fifth sort segment tightens the row, and six
@@ -835,7 +869,7 @@ struct PanelRootView: View {
             TextField("find", text: $panelState.search)
                 .textFieldStyle(.plain)
                 .font(DesignTokens.numericFont(size: 11))
-                .frame(maxWidth: 80)
+                .frame(maxWidth: 80.pt)
                 .focused($searching)
                 .onChange(of: panelState.findRequests) { _ in searching = true }
                 .explain(PanelHints.filterField)
@@ -843,7 +877,7 @@ struct PanelRootView: View {
             if !panelState.search.isEmpty {
                 Button(action: { panelState.search = "" }) {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 10))
+                        .font(.system(size: 10.pt))
                         .foregroundStyle(.tertiary)
                 }
                 .buttonStyle(.plain)
@@ -851,10 +885,10 @@ struct PanelRootView: View {
                 .explain(PanelHints.clearFilter)
             }
         }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 2)
+        .padding(.horizontal, 6.pt)
+        .padding(.vertical, 2.pt)
         .background(
-            RoundedRectangle(cornerRadius: 4)
+            RoundedRectangle(cornerRadius: 4.pt)
                 .fill(Color.secondary.opacity(0.12))
         )
     }
@@ -891,6 +925,49 @@ struct PanelRootView: View {
         return "Live, updating every \(every)"
     }
 
+    private var leftBehind: [Leftover] {
+        leftovers.found.filter { !settings.keptLeftovers.contains($0.key) }
+    }
+
+    /// What closed sessions left running. Absent when there is nothing.
+    @ViewBuilder
+    private var leftoverSection: some View {
+        let list = leftBehind
+        if !list.isEmpty {
+            let expanded = settings.expandedSections.contains(.leftovers)
+            VStack(alignment: .leading, spacing: DesignTokens.Space.xs) {
+                divider
+                SectionHeader(expanded: expanded, onTap: { settings.toggleSection(.leftovers) }) {
+                    Text("LEFT BEHIND")
+                        .font(DesignTokens.numericFont(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Text("\(list.count) \u{00B7} \(formatBytes(Double(list.reduce(0) { $0 &+ $1.bytes })))")
+                        .font(DesignTokens.numericFont(size: 11))
+                }
+                .frame(height: 16.pt)
+                .explain(PanelHints.leftHeader(open: expanded))
+                if expanded {
+                    VStack(spacing: 1.pt) {
+                        ForEach(list.prefix(6)) { l in
+                            LeftoverRow(item: l, leaving: leftovers.leaving.contains(l.pid),
+                                        keep: { settings.keptLeftovers.insert(l.key) },
+                                        quit: { leftovers.quit(l) })
+                        }
+                        if list.count > 6 {
+                            Text("\(list.count - 6) smaller")
+                                .font(DesignTokens.numericFont(size: 10)).foregroundStyle(.tertiary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    .transition(Motion.arrive)
+                }
+            }
+            .transition(Motion.arrive)
+            .animation(Motion.slow, value: list.map(\.pid))
+        }
+    }
+
     /// Boot-volume capacity (distinct from the DISK throughput row above,
     /// which is read/write *rate*). The bar fills and colours with how full
     /// the disk is, so a nearly-full disk reads red.
@@ -907,13 +984,15 @@ struct PanelRootView: View {
                     Text("STORAGE")
                         .font(DesignTokens.numericFont(size: 11, weight: .semibold))
                         .foregroundStyle(.secondary)
-                    UsageBar(load: frac, height: 6, color: room == .normal ? DesignTokens.diskTint : DesignTokens.severityColor(room))
+                    UsageBar(load: frac, height: storageLit ? 9 : 6, color: room == .normal ? DesignTokens.diskTint : DesignTokens.severityColor(room))
                     Spacer()
-                    Text("\(formatDisk(d.freeBytes)) free")
+                    Text(storageLit ? "\(Int((frac * 100).rounded()))% used" : "\(formatDisk(d.freeBytes)) free")
                         .font(DesignTokens.numericFont(size: 10))
                         .foregroundStyle(room == .normal ? Color.secondary : DesignTokens.severityColor(room))
                 }
-                .frame(height: 16)
+                .frame(height: 16.pt)
+                .onHover { storageLit = $0 }
+                .animation(Motion.fast, value: storageLit)
                 .explain(PanelHints.storage(used: formatDisk(used),
                                             total: formatDisk(d.totalBytes)))
                 if expanded {
@@ -938,15 +1017,15 @@ struct PanelRootView: View {
     /// section is its final height from the start. A re-scan keeps the list
     /// already shown, dimmed, until the new one replaces it whole.
     private var storageUsage: some View {
-        VStack(alignment: .leading, spacing: 1) {
+        VStack(alignment: .leading, spacing: 1.pt) {
             let rows = Array(diskUsage.entries.prefix(6))
             ForEach(rows) { e in
                 Button(action: {
                     NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: e.path)])
                 }) {
-                    HStack(spacing: 4) {
+                    HStack(spacing: 4.pt) {
                         Text("~/\(e.name)").lineLimit(1).truncationMode(.middle)
-                        Spacer(minLength: 2)
+                        Spacer(minLength: 2.pt)
                         Text(formatDisk(e.bytes)).foregroundStyle(.secondary)
                     }
                     .contentShape(Rectangle())
@@ -957,35 +1036,35 @@ struct PanelRootView: View {
             .opacity(diskUsage.refreshingOldList ? 0.55 : 1)
             if diskUsage.scanning && !diskUsage.refreshingOldList {
                 ForEach(0..<max(0, 6 - rows.count), id: \.self) { i in
-                    HStack(spacing: 4) {
-                        RoundedRectangle(cornerRadius: 3).fill(Color.primary.opacity(0.10))
-                            .frame(width: CGFloat(60 + (i * 29) % 70), height: 8)
-                        Spacer(minLength: 2)
-                        RoundedRectangle(cornerRadius: 3).fill(Color.primary.opacity(0.10))
-                            .frame(width: 44, height: 8)
+                    HStack(spacing: 4.pt) {
+                        RoundedRectangle(cornerRadius: 3.pt).fill(Color.primary.opacity(0.10))
+                            .frame(width: (60 + (i * 29) % 70).pt, height: 8.pt)
+                        Spacer(minLength: 2.pt)
+                        RoundedRectangle(cornerRadius: 3.pt).fill(Color.primary.opacity(0.10))
+                            .frame(width: 44.pt, height: 8.pt)
                     }
-                    .frame(height: 13)
+                    .frame(height: 13.pt)
                     .accessibilityHidden(true)
                 }
             }
-            HStack(alignment: .top, spacing: 5) {
+            HStack(alignment: .top, spacing: 5.pt) {
                 if diskUsage.scanning {
                     ProgressView().controlSize(.mini)
-                        .frame(width: 12, height: 12)
+                        .frame(width: 12.pt, height: 12.pt)
                         .accessibilityLabel("Reading folders")
                 }
                 // Past ten seconds the wait is named, so nobody wonders whether
                 // it has stopped. A full home folder took 2 minutes here.
-                VStack(alignment: .leading, spacing: 1) {
+                VStack(alignment: .leading, spacing: 1.pt) {
                     Text(storageScanStatus)
                     if let detail = storageScanDetail { Text(detail) }
                 }
                 .lineLimit(1)
                 .truncationMode(.middle)
                 if !diskUsage.scanning, let at = diskUsage.finishedAt {
-                    Spacer(minLength: 4)
+                    Spacer(minLength: 4.pt)
                     Button(action: { diskUsage.scanIfStale(maxAge: 0) }) {
-                        HStack(spacing: 3) {
+                        HStack(spacing: 3.pt) {
                             Text(at.timeIntervalSinceNow > -60 ? "now" : at.formatted(.relative(presentation: .numeric, unitsStyle: .narrow)))
                             Image(systemName: "arrow.clockwise")
                         }
@@ -997,7 +1076,7 @@ struct PanelRootView: View {
                 }
             }
             .foregroundStyle(.tertiary)
-            .padding(.top, 1)
+            .padding(.top, 1.pt)
         }
         .font(DesignTokens.numericFont(size: 10))
         .animation(Motion.slow, value: diskUsage.entries)
@@ -1063,9 +1142,9 @@ struct PanelRootView: View {
             Color.primary.opacity(gripHover ? 0.06 : 0.001)
             Capsule()
                 .fill(Color.primary.opacity(gripHover ? 0.45 : 0.22))
-                .frame(width: 34, height: 3)
+                .frame(width: 34.pt, height: 3.pt)
         }
-        .frame(height: 12)
+        .frame(height: 12.pt)
         .contentShape(Rectangle())
         .onHover { h in
             gripHover = h
@@ -1188,10 +1267,10 @@ struct PanelRootView: View {
                               help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: icon)
-                .font(.system(size: 13, weight: .medium))
+                .font(.system(size: 13.pt, weight: .medium))
                 .foregroundStyle(tint)
-                .frame(width: 26, height: 22)
-                .background(RoundedRectangle(cornerRadius: 5).fill(tint.opacity(0.10)))
+                .frame(width: 26.pt, height: 22.pt)
+                .background(RoundedRectangle(cornerRadius: 5.pt).fill(tint.opacity(0.10)))
         }
         .buttonStyle(PressStyle())
         .accessibilityLabel(help)
@@ -1287,6 +1366,31 @@ struct PanelRootView: View {
         }
     }
 
+    private func memReadout(_ fraction: Double) -> String {
+        guard case .ok(let m) = store.snapshot.memory else { return "\(Int((fraction * 100).rounded()))%" }
+        return "\(Int((fraction * 100).rounded()))%  " + formatBytes(fraction * Double(m.totalBytes))
+    }
+
+    /// How high a metric is now, 0 to 1, on the scale its own graph uses.
+    private func level(of s: ProcSort) -> Double? {
+        switch s {
+        case .cpu:  return cpuLoad
+        case .mem:  return memLoad
+        case .disk: return store.snapshot.diskHistory.points.last?.value ?? 0
+        case .net:  return store.snapshot.netHistory.points.last?.value ?? 0
+        // Power has no top to measure against, so it draws no line.
+        case .pwr:  return nil
+        }
+    }
+
+    /// Says who is first by a metric before you sort by it.
+    private func sortHint(_ s: ProcSort) -> String {
+        guard case .ok(let all) = store.snapshot.processes,
+              let top = all.max(by: { ProcessRows.value($0, s) < ProcessRows.value($1, s) }),
+              ProcessRows.value(top, s) > 0 else { return PanelHints.sortPicker }
+        return "Sort by \(s.displayName.lowercased().replacingOccurrences(of: "cpu", with: "CPU")): \(top.title) is first"
+    }
+
     private var memReclaimText: String {
         guard case .ok(let s) = store.snapshot.memory else { return "" }
         return Self.reclaimPhrase(s.reclaim)
@@ -1312,12 +1416,6 @@ struct PanelRootView: View {
     static func formatWatts(_ w: Double) -> String {
         if w < 1 { return String(format: "%.0fmW", w * 1000) }
         return String(format: "%.2fW", w)
-    }
-
-    /// Picker width from the number of segments, which is what the original
-    /// availability ternary encoded: 3 segments 124 pt, 4 segments 156 pt.
-    static func pickerWidth(segments: Int) -> CGFloat {
-        CGFloat(max(1, segments)) * 32 + 28
     }
 
     @ViewBuilder
@@ -1401,6 +1499,70 @@ struct PanelRootView: View {
 
 }
 
+/// One process a closed session left, with the two things to do about it.
+private struct LeftoverRow: View {
+    let item: Leftover
+    let leaving: Bool
+    let keep: () -> Void
+    let quit: () -> Void
+    @State private var over = false
+    @State private var armed = false
+
+    var body: some View {
+        HStack(spacing: 6.pt) {
+            Image(systemName: item.symbol).font(.system(size: 10.pt)).foregroundStyle(.tertiary).frame(width: 14.pt)
+            Text(item.title).lineLimit(1).truncationMode(.middle).layoutPriority(1)
+            if let d = item.detail, item.title.count < 24 {
+                Text(d).font(DesignTokens.numericFont(size: 9)).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer(minLength: 2.pt)
+            if leaving {
+                Text("Quitting").foregroundStyle(.secondary)
+            } else {
+                Text(Self.age(item.started)).foregroundStyle(.tertiary).fixedSize().layoutPriority(2)
+                Text(formatBytes(Double(item.bytes))).frame(width: 50.pt, alignment: .trailing)
+                action("eye.slash", .secondary, PanelHints.keepLeftover, keep)
+                action(armed ? "xmark.circle.fill" : "xmark.circle", armed ? .red : .orange,
+                       armed ? PanelHints.quitLeftoverArmed : PanelHints.quitLeftover) {
+                    guard armed else {
+                        armed = true
+                        Task { @MainActor in
+                            try? await Task.sleep(nanoseconds: 3_000_000_000)
+                            armed = false
+                        }
+                        return
+                    }
+                    armed = false
+                    quit()
+                }
+            }
+        }
+        .font(DesignTokens.numericFont(size: 11))
+        .frame(height: 20.pt)
+        .padding(.horizontal, 4.pt)
+        .background(RoundedRectangle(cornerRadius: 4.pt).fill(Color.primary.opacity(over ? 0.07 : 0)))
+        .padding(.horizontal, -4.pt)
+        .contentShape(Rectangle())
+        .onHover { over = $0 }
+        .explain("\(item.title): no session, idle, \(item.members.count == 1 ? "1 process" : "\(item.members.count) processes")")
+    }
+
+    private func action(_ symbol: String, _ tint: Color, _ hint: String, _ run: @escaping () -> Void) -> some View {
+        Button(action: run) {
+            Image(systemName: symbol).font(.system(size: 11.pt, weight: .medium)).foregroundStyle(tint)
+                .frame(width: 18.pt, height: 18.pt).contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+        .explain(hint)
+        .accessibilityLabel(hint)
+    }
+
+    static func age(_ start: Date, now: Date = Date()) -> String {
+        let m = Int(now.timeIntervalSince(start) / 60)
+        return m >= 1440 ? "\(m / 1440)d" : m >= 60 ? "\(m / 60)h" : "\(m)m"
+    }
+}
+
 // MARK: - Reusable cells
 
 private struct UsageBar: View {
@@ -1412,7 +1574,7 @@ private struct UsageBar: View {
         // No minimum width: an empty bar must read as empty.
         BarLayers(values: [load], colors: [NSColor(color)],
                   track: NSColor.secondaryLabelColor.withAlphaComponent(0.18))
-        .frame(height: height)
+        .frame(height: height.pt)
     }
 }
 
@@ -1432,20 +1594,20 @@ private struct CoreHeatmap: View {
     /// Rows grouped by cluster, so the break lands where the hardware says.
     /// A trailing group catches any core the topology did not account for,
     /// because losing a row silently is worse than an unlabelled one.
-    private var groups: [(name: String, rows: [RingBuffer])] {
-        var out: [(String, [RingBuffer])] = []
+    private var groups: [(name: String, first: Int, rows: [RingBuffer])] {
+        var out: [(String, Int, [RingBuffer])] = []
         var i = 0
         for c in clusters where i < histories.count {
             let end = min(i + c.cores, histories.count)
-            out.append((c.name, Array(histories[i..<end])))
+            out.append((c.name, i, Array(histories[i..<end])))
             i = end
         }
-        if i < histories.count { out.append(("other", Array(histories[i...]))) }
+        if i < histories.count { out.append(("other", i, Array(histories[i...]))) }
         return out
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 5.pt) {
             // With no histories `groups` is empty and this VStack drew nothing,
             // so opening the section looked identical to leaving it closed.
             if histories.isEmpty {
@@ -1454,13 +1616,13 @@ private struct CoreHeatmap: View {
                     .foregroundStyle(.tertiary)
             }
             ForEach(Array(groups.enumerated()), id: \.offset) { _, g in
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 2.pt) {
                     Text("\(g.name.lowercased()) · \(g.rows.count)")
                         .font(DesignTokens.numericFont(size: 9))
                         .foregroundStyle(.tertiary)
                     VStack(spacing: 0) {
-                        ForEach(Array(g.rows.enumerated()), id: \.offset) { _, h in
-                            CoreHeatRow(history: h)
+                        ForEach(Array(g.rows.enumerated()), id: \.offset) { n, h in
+                            CoreHeatRow(history: h, index: g.first + n)
                         }
                     }
                 }
@@ -1474,6 +1636,10 @@ private struct CoreHeatmap: View {
 /// never a second metric's colour.
 private struct CoreHeatRow: View {
     let history: RingBuffer
+    let index: Int
+    @State private var pointed: Double?
+    @Environment(\.graphCursor) private var cursor
+    @State private var id = UUID()
 
     /// One `Canvas`, following `GraphView`'s precedent, because a Rectangle per
     /// point per core rebuilt every tick is 1080 views a second at the default
@@ -1504,20 +1670,30 @@ private struct CoreHeatRow: View {
                          with: .color(DesignTokens.cpuHeat(p.value)))
             }
         }
-        .frame(height: 5)
-    }
-}
-
-/// Shipped frame below five segments, intrinsic width at five.
-private struct PickerWidth: ViewModifier {
-    let segments: Int
-
-    func body(content: Content) -> some View {
-        if segments >= 5 {
-            content.fixedSize()
-        } else {
-            content.frame(width: PanelRootView.pickerWidth(segments: segments))
+        .frame(height: 5.pt)
+        .overlay(Rectangle().strokeBorder(Color.primary.opacity(pointed == nil ? 0 : 0.7), lineWidth: 1))
+        .overlay {
+            GeometryReader { geo in
+                Color.clear.contentShape(Rectangle())
+                    .onContinuousHover { phase in
+                        switch phase {
+                        case .active(let p):
+                            let ago = (1 - min(max(p.x / max(geo.size.width, 1), 0), 1)) * history.windowSeconds
+                            pointed = ago
+                            cursor?.point(at: ago, from: id)
+                        case .ended:
+                            pointed = nil
+                            cursor?.leave(id)
+                        }
+                    }
+            }
         }
+        .explain(says)
+    }
+
+    private var says: String {
+        guard let ago = pointed, let r = GraphCursor.reading(in: history.points, ago: ago) else { return PanelHints.heatmap }
+        return PanelHints.core(index, kind: nil, load: r.value) + ", \(Int(ago.rounded())) s ago"
     }
 }
 
@@ -1526,11 +1702,11 @@ private struct SectionCaret: View {
 
     var body: some View {
         Image(systemName: "chevron.right")
-            .font(.system(size: 9, weight: .medium))
+            .font(.system(size: 9.pt, weight: .medium))
             .foregroundStyle(.tertiary)
             .rotationEffect(.degrees(expanded ? 90 : 0))
             .animation(Motion.slow, value: expanded)
-            .frame(width: 10)
+            .frame(width: 10.pt)
     }
 }
 
@@ -1553,10 +1729,10 @@ private struct SectionHeader<Content: View>: View {
             SectionCaret(expanded: expanded)
         }
         .background(
-            RoundedRectangle(cornerRadius: 4)
+            RoundedRectangle(cornerRadius: 4.pt)
                 .fill(Color.primary.opacity(hovering ? 0.07 : 0))
-                .padding(.horizontal, -4)
-                .padding(.vertical, -3)
+                .padding(.horizontal, -4.pt)
+                .padding(.vertical, -3.pt)
         )
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
@@ -1574,6 +1750,7 @@ private struct SectionHeader<Content: View>: View {
 private struct MemoryPoolsView: View {
     let pools: MemoryPools
     let format: (Double) -> String
+    @State private var lit: String?
 
     private var bands: [(String, UInt64, Double)] {
         [("app",        pools.appBytes,          1.00),
@@ -1590,40 +1767,56 @@ private struct MemoryPoolsView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 5.pt) {
             GeometryReader { geo in
-                HStack(spacing: 1) {
+                HStack(spacing: 1.pt) {
                     ForEach(bands, id: \.0) { name, bytes, opacity in
                         Rectangle()
                             .fill(Color.teal.opacity(opacity))
+                            .opacity(lit == nil || lit == name ? 1 : 0.3)
                             .frame(width: max(0, geo.size.width * Double(bytes) / total))
                             .animation(Motion.slow, value: bytes)
+                            .contentShape(Rectangle())
+                            .onHover { point(name, $0) }
+                            .explain(PanelHints.band(name))
                             .accessibilityLabel(name)
                     }
                 }
             }
-            .frame(height: 8)
-            .clipShape(RoundedRectangle(cornerRadius: 2))
+            .frame(height: 10.pt)
+            .clipShape(RoundedRectangle(cornerRadius: 3.pt))
 
             // Two columns so five bands do not run the panel tall. Numbers
             // rather than area comparison, per the stacking caveat above.
             let cols = [GridItem(.flexible(), alignment: .leading),
                         GridItem(.flexible(), alignment: .leading)]
-            LazyVGrid(columns: cols, alignment: .leading, spacing: 2) {
+            LazyVGrid(columns: cols, alignment: .leading, spacing: 2.pt) {
                 ForEach(bands, id: \.0) { name, bytes, opacity in
-                    HStack(spacing: 4) {
-                        RoundedRectangle(cornerRadius: 1)
+                    HStack(spacing: 4.pt) {
+                        RoundedRectangle(cornerRadius: 1.pt)
                             .fill(Color.teal.opacity(opacity))
-                            .frame(width: 6, height: 6)
-                        Text(name).foregroundStyle(.secondary)
+                            .frame(width: 6.pt, height: 6.pt)
+                        Text(name).foregroundStyle(lit == name ? .primary : .secondary)
                         Text(format(Double(bytes)))
+                        if lit == name {
+                            Text("\(Int((Double(bytes) / total * 100).rounded()))%").foregroundStyle(Color.teal)
+                        }
                     }
+                    .opacity(lit == nil || lit == name ? 1 : 0.5)
+                    .contentShape(Rectangle())
+                    .onHover { point(name, $0) }
+                    .explain(PanelHints.band(name))
                 }
             }
             .font(DesignTokens.numericFont(size: 10))
         }
-        .padding(.top, 1)
+        .padding(.top, 1.pt)
+        .animation(Motion.fast, value: lit)
         .explain(PanelHints.memPools)
+    }
+
+    private func point(_ name: String, _ inside: Bool) {
+        if inside { lit = name } else if lit == name { lit = nil }
     }
 }
 
@@ -1635,6 +1828,8 @@ private struct CoreStrip: View {
     /// A full core on a Mac that is keeping up is the Mac doing its job, so
     /// the strip takes trouble's colours only when the CPU figure does.
     let calm: Bool
+    let clusters: [(name: String, cores: Int)]
+    @State private var pointed: Int?
 
     var body: some View {
         // Before the first reading, empty bars hold the strip's real size.
@@ -1646,8 +1841,40 @@ private struct CoreStrip: View {
         BarLayers(values: values,
                   colors: values.map { calm ? NSColor(DesignTokens.cpuTint) : DesignTokens.loadNSColor($0, warn: warn, critical: critical) },
                   perRow: perRow, track: NSColor.secondaryLabelColor.withAlphaComponent(0.18))
-        .frame(height: CGFloat(rows * 8 + (rows - 1) * 2))
-        .explain(PanelHints.coreStrip)
+        .overlay {
+            GeometryReader { geo in
+                let gap = 2.0, w = (geo.size.width - gap * Double(perRow - 1)) / Double(perRow)
+                let h = (geo.size.height - gap * Double(rows - 1)) / Double(rows)
+                ZStack(alignment: .topLeading) {
+                    Color.clear
+                    if let i = pointed {
+                        RoundedRectangle(cornerRadius: 2.5.pt)
+                            .strokeBorder(Color.primary.opacity(0.85), lineWidth: 1)
+                            .frame(width: w + 2, height: h + 2)
+                            .offset(x: Double(i % perRow) * (w + gap) - 1, y: Double(i / perRow) * (h + gap) - 1)
+                    }
+                }
+                .contentShape(Rectangle())
+                .onContinuousHover { phase in
+                    guard case .active(let p) = phase else { pointed = nil; return }
+                    let i = min(Int(p.y / (h + gap)), rows - 1) * perRow + min(Int(p.x / (w + gap)), perRow - 1)
+                    pointed = values.indices.contains(i) ? i : nil
+                }
+            }
+        }
+        .frame(height: (rows * 8 + (rows - 1) * 2).pt)
+        .explain(pointed.map { PanelHints.core($0, kind: kind(of: $0), load: values[min($0, values.count - 1)]) }
+                 ?? PanelHints.coreStrip)
+    }
+
+    /// Which kind of core this is, as the hardware names it.
+    private func kind(of core: Int) -> String? {
+        var end = 0
+        for c in clusters {
+            end += c.cores
+            if core < end { return c.name }
+        }
+        return nil
     }
 }
 
@@ -1669,7 +1896,7 @@ private struct ThroughputCell: View {
     private var expanded: Bool { settings.expandedSections.contains(section) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: 3.pt) {
             SectionHeader(expanded: expanded,
                           onTap: { settings.toggleSection(section) }) {
                 Text(label)
@@ -1679,16 +1906,16 @@ private struct ThroughputCell: View {
             }
             .explain(PanelHints.throughputHeader(open: expanded))
             HStack(spacing: DesignTokens.Space.s) {
-                HStack(spacing: 2) {
+                HStack(spacing: 2.pt) {
                     Text("↓")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.system(size: 11.pt, weight: .semibold))
                         .foregroundStyle(arrowColor(base: .systemGreen, bps: inBps))
                     Text(inText)
                         .font(DesignTokens.numericFont(size: 11))
                 }
-                HStack(spacing: 2) {
+                HStack(spacing: 2.pt) {
                     Text("↑")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.system(size: 11.pt, weight: .semibold))
                         .foregroundStyle(arrowColor(base: .systemRed, bps: outBps))
                     Text(outText)
                         .font(DesignTokens.numericFont(size: 11))
@@ -1700,34 +1927,43 @@ private struct ThroughputCell: View {
             // holds the log-normalized fraction.
             if settings.showSparklines {
                 GraphView(buffer: history, height: 16, scaleMode: .fixed(0...1),
-                          tint: label == "NET" ? DesignTokens.netTint : DesignTokens.diskTint)
+                          tint: label == "NET" ? DesignTokens.netTint : DesignTokens.diskTint,
+                          readout: { Self.rate(at: $0, unit: settings.throughputUnit) })
                     .explain(PanelHints.activityGraph(window: Int(settings.historyWindowSeconds)))
                     .accessibilityLabel(PanelHints.activityGraph(window: Int(settings.historyWindowSeconds)))
             }
             if expanded {
-                VStack(alignment: .leading, spacing: 1) {
+                VStack(alignment: .leading, spacing: 1.pt) {
                     if topConsumers.isEmpty {
                         Text(emptyNote)
                             .font(DesignTokens.numericFont(size: 9))
                             .foregroundStyle(.tertiary)
                     }
                     ForEach(Array(topConsumers.enumerated()), id: \.offset) { _, c in
-                        HStack(spacing: 4) {
+                        HStack(spacing: 4.pt) {
                             Text(c.name).lineLimit(1).truncationMode(.middle)
-                            Spacer(minLength: 2)
+                            Spacer(minLength: 2.pt)
                             Text(formatBps(c.value, unit: settings.throughputUnit))
                                 .foregroundStyle(.secondary)
                         }
                         .font(DesignTokens.numericFont(size: 9))
                     }
                 }
-                .padding(.top, 1)
+                .padding(.top, 1.pt)
                 .padding(.bottom, DesignTokens.Space.s)
                 .transition(Motion.arrive)
                 .explain(PanelHints.consumers)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The graph keeps the rate on a log scale; this turns a height back into it.
+    static func rate(at height: Double, unit: ThroughputUnit) -> String {
+        let bps = SamplingCoordinator.throughput(at: height)
+        if bps < 1000 { return "quiet" }
+        let text = formatBps(bps, unit: unit).trimmingCharacters(in: .whitespaces)
+        return height >= 1 ? "over \(text)" : text
     }
 
     private var figuresHint: String {
@@ -1782,7 +2018,7 @@ private struct ProcessSkeleton: View {
     @State private var dim = false
 
     var body: some View {
-        VStack(spacing: 1) {
+        VStack(spacing: 1.pt) {
             ForEach(0..<10, id: \.self) { i in
                 HStack(spacing: DesignTokens.Space.s) {
                     bar(width: 10)
@@ -1793,12 +2029,12 @@ private struct ProcessSkeleton: View {
                     bar(width: 52)
                     bar(width: 40)
                 }
-                .padding(.vertical, 2)
-                .frame(height: 20)
+                .padding(.vertical, 2.pt)
+                .frame(height: 20.pt)
             }
         }
-        .padding(.trailing, 10)
-        .frame(maxWidth: .infinity, minHeight: 200, alignment: .top)
+        .padding(.trailing, 10.pt)
+        .frame(maxWidth: .infinity, minHeight: 200.pt, alignment: .top)
         .opacity(shown ? (dim ? 0.45 : 1) : 0)
         .task {
             try? await Task.sleep(nanoseconds: PanelRootView.skeletonDelayNanos)
@@ -1811,9 +2047,9 @@ private struct ProcessSkeleton: View {
     }
 
     private func bar(width: CGFloat) -> some View {
-        RoundedRectangle(cornerRadius: 3)
+        RoundedRectangle(cornerRadius: 3.pt)
             .fill(Color.primary.opacity(0.12))
-            .frame(width: width, height: 8)
+            .frame(width: width.pt, height: 8.pt)
     }
 }
 
@@ -1879,7 +2115,7 @@ struct ProcessList: View {
                 if lastRanked.isEmpty {
                     ProcessSkeleton()
                 } else {
-                    listView(lastRanked).padding(.trailing, 10)
+                    listView(lastRanked).padding(.trailing, 10.pt)
                         .opacity(0.55)
                 }
             case .unavailable:
@@ -1887,7 +2123,7 @@ struct ProcessList: View {
             case .ok:
                 // Trailing gutter keeps the overlay scrollbar off the PID
                 // column — an occluded pid is a mis-typed kill target.
-                listView(list.rows).padding(.trailing, 10)
+                listView(list.rows).padding(.trailing, 10.pt)
             }
         }
         .onAppear { if !list.rows.isEmpty { lastRanked = list.rows } }
@@ -1896,7 +2132,7 @@ struct ProcessList: View {
         }
         // Flexible: the process list absorbs whatever height the user
         // drags the panel to (the fixed sections above it don't flex).
-        .frame(minHeight: 140, maxHeight: .infinity)
+        .frame(minHeight: 140.pt, maxHeight: .infinity)
     }
 
     private var unavailableView: some View {
@@ -1907,11 +2143,11 @@ struct ProcessList: View {
                 .foregroundStyle(.secondary)
             Spacer()
         }
-        .frame(maxWidth: .infinity, minHeight: 200)
+        .frame(maxWidth: .infinity, minHeight: 200.pt)
     }
 
     private func listView(_ rows: [ProcSample]) -> some View {
-        LazyVStack(spacing: 1) {
+        LazyVStack(spacing: 1.pt) {
             ForEach(rows, id: \.pid) { p in
                 let expanded = expandedPids.contains(p.pid)
                 VStack(spacing: 0) {
@@ -1926,15 +2162,15 @@ struct ProcessList: View {
                 // outline. No internal divider — common region alone does
                 // the grouping, which keeps the noise down.
                 .background(
-                    RoundedRectangle(cornerRadius: 6)
+                    RoundedRectangle(cornerRadius: 6.pt)
                         .fill(Color.primary.opacity(expanded ? 0.05 : 0))
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: 6)
+                    RoundedRectangle(cornerRadius: 6.pt)
                         .strokeBorder(Color.primary.opacity(expanded ? 0.10 : 0), lineWidth: 0.5)
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: 5)
+                    RoundedRectangle(cornerRadius: 5.pt)
                         .strokeBorder(Color.accentColor.opacity(panelState.selected == p.pid ? 0.9 : 0), lineWidth: 1.5)
                 )
             }
@@ -1950,20 +2186,20 @@ struct ProcessList: View {
             // Disclosure caret rotates when expanded. The whole row is the
             // tap target — a tiny caret is too small a hit area.
             Image(systemName: "chevron.right")
-                .font(.system(size: 9, weight: .medium))
+                .font(.system(size: 9.pt, weight: .medium))
                 .foregroundStyle(.tertiary)
                 .rotationEffect(.degrees(expandedPids.contains(p.pid) ? 90 : 0))
-                .frame(width: 10)
+                .frame(width: 10.pt)
             // The app's icon, or a small mark for the kind of thing it is.
             Group {
                 if let icon = pidIcon[p.pid] {
                     Image(nsImage: icon).resizable().interpolation(.high)
                 } else {
                     Image(systemName: p.identity?.symbol ?? "gearshape")
-                        .font(.system(size: 10)).foregroundStyle(.tertiary)
+                        .font(.system(size: 10.pt)).foregroundStyle(.tertiary)
                 }
             }
-            .frame(width: 14, height: 14)
+            .frame(width: 14.pt, height: 14.pt)
             Text(p.title)
                 .lineLimit(1)
                 .truncationMode(.tail)
@@ -1980,8 +2216,8 @@ struct ProcessList: View {
                 Text("\(n)")
                     .font(DesignTokens.numericFont(size: 9))
                     .foregroundStyle(.secondary)
-                    .padding(.horizontal, 4)
-                    .padding(.vertical, 1)
+                    .padding(.horizontal, 4.pt)
+                    .padding(.vertical, 1.pt)
                     .background(Capsule().fill(Color.primary.opacity(0.10)))
                     .explain(PanelHints.groupBadge(n))
             }
@@ -1991,27 +2227,27 @@ struct ProcessList: View {
             // fourth column at 360 pt, and the value you sorted by is the
             // one you want to read.
             Text(thirdColumnText(p))
-                .frame(width: 50, alignment: .trailing)
+                .frame(width: 50.pt, alignment: .trailing)
                 .foregroundStyle(sortBy != .mem ? .primary : .secondary)
                 .explain(thirdColumnHint(p))
             Text(formatBytes(Double(p.memBytes)))
-                .frame(width: 50, alignment: .trailing)
+                .frame(width: 50.pt, alignment: .trailing)
                 .foregroundStyle(sortBy == .mem ? .primary : .secondary)
                 .explain(PanelHints.memColumn)
             if settings.showPids {
                 Text(String(p.pid))
-                    .frame(width: 46, alignment: .trailing)
+                    .frame(width: 46.pt, alignment: .trailing)
                     .foregroundStyle(.tertiary)
                     .explain(PanelHints.pidColumn)
             }
         }
         .font(DesignTokens.numericFont(size: 11))
-        .padding(.vertical, 2)
+        .padding(.vertical, 2.pt)
         // How this row compares with the top one, as a wash behind it.
         .background {
             BarLayers(values: [list.top > 0 ? ProcessRows.value(p, sortBy) / list.top : 0],
                       colors: [NSColor(Self.tint(sortBy)).withAlphaComponent(hovered == p.pid ? 0.30 : 0.15)],
-                      radius: 4)
+                      radius: 4.pt)
         }
         .onHover { over in if over { hovered = p.pid } else if hovered == p.pid { hovered = nil } }
         .contentShape(Rectangle())
@@ -2146,17 +2382,17 @@ private struct ExpandedRow: View {
     private var leadingIndent: CGFloat { 10 + DesignTokens.Space.s }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 4.pt) {
             // Kill feedback temporarily replaces the path line rather
             // than appending below it: the path is the least useful info
             // in the seconds after a kill attempt, and swapping in place
             // keeps the row height stable (no layout jump under the
             // cursor). Reverts automatically; a successful kill usually
             // removes the whole row first anyway.
-            HStack(spacing: 4) {
+            HStack(spacing: 4.pt) {
                 if let feedback = killFeedback {
                     Image(systemName: "info.circle")
-                        .font(.system(size: 10))
+                        .font(.system(size: 10.pt))
                         .foregroundStyle(.secondary)
                     Text(feedback)
                         .lineLimit(1)
@@ -2166,12 +2402,12 @@ private struct ExpandedRow: View {
                         .explain(feedback)
                 } else {
                     Image(systemName: "folder")
-                        .font(.system(size: 10))
+                        .font(.system(size: 10.pt))
                         .foregroundStyle(.tertiary)
                     pathText
                 }
             }
-            HStack(spacing: 6) {
+            HStack(spacing: 6.pt) {
                 // Pin/unpin: keep this process at the top of the list
                 // regardless of its rank ("watch this one").
                 let pinned = settings.pinnedPids.contains(pid)
@@ -2231,7 +2467,7 @@ private struct ExpandedRow: View {
             }
         }
         .padding(.leading, leadingIndent)
-        .padding(.vertical, 6)
+        .padding(.vertical, 6.pt)
         .padding(.trailing, DesignTokens.Space.s)
         .task(id: pid) {
             details = ProcessIntrospection.details(for: pid)
@@ -2241,11 +2477,11 @@ private struct ExpandedRow: View {
     /// One info line: a dim leading glyph + text. The glyph gives the
     /// line a recognisable "kind" marker at a fixed left edge.
     private func detailLine(_ icon: String, _ text: String, tint: Color) -> some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 5.pt) {
             Image(systemName: icon)
-                .font(.system(size: 9))
+                .font(.system(size: 9.pt))
                 .foregroundStyle(.tertiary)
-                .frame(width: 11)
+                .frame(width: 11.pt)
             Text(text)
                 .lineLimit(1)
                 .truncationMode(.middle)
@@ -2262,10 +2498,10 @@ private struct ExpandedRow: View {
                             action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: icon)
-                .font(.system(size: 12, weight: .medium))
+                .font(.system(size: 12.pt, weight: .medium))
                 .foregroundStyle(tint)
-                .frame(width: 22, height: 20)
-                .background(RoundedRectangle(cornerRadius: 4).fill(tint.opacity(0.12)))
+                .frame(width: 22.pt, height: 20.pt)
+                .background(RoundedRectangle(cornerRadius: 4.pt).fill(tint.opacity(0.12)))
         }
         .buttonStyle(PressStyle())
         .accessibilityLabel(help)
@@ -2289,10 +2525,10 @@ private struct ExpandedRow: View {
             }
         }) {
             Image(systemName: confirming ? fired : armed)
-                .font(.system(size: 12, weight: confirming ? .bold : .medium))
+                .font(.system(size: 12.pt, weight: confirming ? .bold : .medium))
                 .foregroundStyle(confirming ? .white : tint)
-                .frame(width: 22, height: 20)
-                .background(RoundedRectangle(cornerRadius: 4)
+                .frame(width: 22.pt, height: 20.pt)
+                .background(RoundedRectangle(cornerRadius: 4.pt)
                     .fill(confirming ? tint.opacity(0.85) : tint.opacity(0.12)))
         }
         .buttonStyle(.plain)

@@ -70,6 +70,7 @@ main thread (AppKit + SwiftUI)                 background serial queue
 | `ProcessNaming.swift` · `SystemProcesses.swift` | What a process is in plain words, from its path, arguments and working folder; the table of macOS services |
 | `History.swift` · `HistoryStore.swift` | The minute recorder; the files, their totals and the thinning (the widget compiles the second) |
 | `HeatSampler.swift` | How far macOS is slowing the Mac to cool it |
+| `Leftovers.swift` | Which processes a closed session left behind: the signs, the reading, the quit |
 | `ZrecoverLog.swift` | What the owner's safeguard daemon stopped, for the day chart |
 | `InterfaceNames.swift` | "Wi-Fi" for `en0`, and which interfaces ride on another |
 | `AlertEvaluator.swift` | Pure debounce/cooldown decision core for threshold alerts |
@@ -94,14 +95,18 @@ main thread (AppKit + SwiftUI)                 background serial queue
 | `DaySection.swift` | The top line, the strip of the day, and the chart under it |
 | `ProcessRows.swift` | Filter, order and cut the list, once per reading |
 | `BarLayers.swift` | Bars moved by Core Animation, so gliding costs the app nothing |
-| `GraphView.swift` | The sparkline renderer |
+| `GraphView.swift` · `GraphCursor.swift` | The sparkline renderer; the one moment every graph marks |
+| `TintTabs.swift` | The tabs used in the panel and Settings |
+| `UISize.swift` | The three sizes; `12.pt` is a measurement that follows them |
 | `Motion.swift` | The two speeds, the curve and Reduce Motion; every animation comes from here |
 | `DesignTokens.swift` | Colors, spacing, the load-color ramp, the severity colours and the CPU heat scale |
 
 ### `Settings/`
 `SettingsStore.swift` (the stored settings), `SettingsView.swift` (the pages and the
 search), `SettingsParts.swift` (menu bar preview, sliders against the live reading,
-the history page).
+the history page), `Previews.swift` (what a page controls, above its controls),
+`LiveHeader.swift` (the live icon and the waves), `AboutPage.swift` (release notes, links,
+places, the update check).
 
 ### Entry points
 `main.swift` dispatches: default → the app; `--self-test` → the regression
@@ -130,6 +135,8 @@ dev-build self-terminator.
 | System processes in the list | `RestrictedProcessReader` · `SystemFootprintReader` → `SamplingCoordinator.readProcesses` |
 | Culprit line under CPU and MEM | `PanelRootView.culpritLine` ← `AppUse.total` |
 | The day: strip, chart, who used it | `HistoryKeeper` → `HistoryStore` → `HistoryModel` → `DaySection` |
+| Left behind by closed sessions | `Leftovers.find` ← `LeftoverModel` (open panel, every 30 s) → `PanelRootView.leftoverSection` |
+| Size | `UISize` ← `SettingsStore.uiSize`; `PanelController.resized` |
 | Panel fed only while open | `PanelController.panelStore` |
 | Desktop and Notification Centre widget | `Widget/`, built by `build.sh --install` and `release.sh` |
 | Per-interface network split | `NetworkSampler` + `SamplingCoordinator.perInterfaceRates` |

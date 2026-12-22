@@ -404,9 +404,7 @@ MainActor.assumeIsolated {
             /// only ever render surfaces as if the user had already opened
             /// them, and could not fail on a default that hides one.
             var storedDefaults = false
-            /// Panel magnification. The zoom scales a finished layout, so the
-            /// thing to look at in these renders is whether text stays crisp.
-            var zoom: Double = 1.0
+            var size: UISize = .medium
             /// Said in the hint line, standing in for a pointer.
             var hint: String? = nil
             /// After the first render, switch to this snapshot and render again.
@@ -418,6 +416,9 @@ MainActor.assumeIsolated {
             var pointer: Double? = nil
             var emptyDay = false
             var byApp = false
+            /// How many seconds back the graphs are pointed at.
+            var cursor: Double? = nil
+            var leftovers: [Leftover] = []
         }
         let calm = ReclaimRate(stallPagesPerSec: 0, evictPagesPerSec: 0)
         let busy = ReclaimRate(stallPagesPerSec: 640, evictPagesPerSec: 900)
@@ -529,12 +530,12 @@ MainActor.assumeIsolated {
         cases.append(PanelCase(name: "hint-resting-calm",
                                snap: snapshot(reclaim: calm, severity: .normal, pressure: .normal),
                                expanded: [], sort: .cpu))
-        cases.append(PanelCase(name: "zoom-50",
+        cases.append(PanelCase(name: "size-small",
                                snap: snapshot(reclaim: calm, severity: .normal, pressure: .normal),
-                               expanded: [], sort: .cpu, zoom: 0.5))
-        cases.append(PanelCase(name: "zoom-200",
+                               expanded: [.mem], sort: .cpu, size: .small))
+        cases.append(PanelCase(name: "size-large",
                                snap: snapshot(reclaim: calm, severity: .normal, pressure: .normal),
-                               expanded: [], sort: .cpu, zoom: 2.0))
+                               expanded: [.mem], sort: .cpu, size: .large))
 
         var busy2 = snapshot(reclaim: calm, severity: .normal, pressure: .normal)
         busy2.loadAverage = LoadAverage(one: 60, five: 40, fifteen: 20, uptimeSeconds: 247_000)
@@ -547,6 +548,12 @@ MainActor.assumeIsolated {
                                expanded: [.day], sort: .cpu, emptyDay: true))
         cases.append(PanelCase(name: "by-app", snap: snapshot(reclaim: calm, severity: .normal, pressure: .normal),
                                expanded: [], sort: .cpu, byApp: true))
+        cases.append(PanelCase(name: "graphs-pointed", snap: snapshot(reclaim: calm, severity: .normal, pressure: .normal),
+                               expanded: [], sort: .net, cursor: 22))
+        cases.append(PanelCase(name: "left-behind", snap: snapshot(reclaim: calm, severity: .normal, pressure: .normal),
+                               expanded: [.leftovers], sort: .cpu, leftovers: PanelFixture.leftovers()))
+        cases.append(PanelCase(name: "left-behind-closed", snap: snapshot(reclaim: calm, severity: .normal, pressure: .normal),
+                               expanded: [], sort: .mem, leftovers: PanelFixture.leftovers()))
         // `--case <name>` renders one state, for looking at a change quickly.
         if let ci = CommandLine.arguments.firstIndex(of: "--case"), ci + 1 < CommandLine.arguments.count {
             cases = cases.filter { $0.name.contains(CommandLine.arguments[ci + 1]) }
@@ -563,18 +570,19 @@ MainActor.assumeIsolated {
                 settings.expandedSections = expanded
                 settings.defaultSort = sort
             }
-            settings.panelZoom = c.zoom
+            settings.uiSize = c.size
             settings.showCoverageRow = c.showCoverageRow
             settings.groupProcesses = c.byApp
             HistoryModel.fixture = c.emptyDay ? ([], []) : PanelFixture.day()
             DayDetail.previewPointer = c.pointer
+            LeftoverModel.fixture = c.leftovers
             let history = HistoryModel()
             history.load()
             let panelState = PanelState()
             DiskUsageScanner.preview = c.scan
             PanelRootView.skeletonDelayNanos = 0
 
-            let root = PanelRootView(history: history, onShowSettings: {}, previewHint: c.hint)
+            let root = PanelRootView(history: history, onShowSettings: {}, previewCursor: c.cursor, previewHint: c.hint)
                 .environmentObject(store)
                 .environmentObject(settings)
                 .environmentObject(panelState)
@@ -583,8 +591,8 @@ MainActor.assumeIsolated {
             // Parked at -20000: rendered by the window server, visible to
             // nobody. orderFront on a .prohibited app cannot activate it.
             let window = NSWindow(contentRect: NSRect(x: -20000, y: -20000,
-                                                      width: 360 * c.zoom,
-                                                      height: 720 * c.zoom),
+                                                      width: PanelRootView.width,
+                                                      height: 720.pt),
                                   styleMask: [.borderless], backing: .buffered, defer: false)
             window.contentViewController = host
             window.backgroundColor = .clear
@@ -595,7 +603,7 @@ MainActor.assumeIsolated {
             // told otherwise; the real PanelController sets the frame the same
             // way. Without this every case renders truncated at min height.
             window.setFrame(NSRect(x: -20000, y: -20000,
-                                   width: 360 * c.zoom, height: 720 * c.zoom),
+                                   width: PanelRootView.width, height: 720.pt),
                             display: true)
             window.displayIfNeeded()
             RunLoop.main.run(until: Date().addingTimeInterval(0.6))
@@ -666,93 +674,110 @@ MainActor.assumeIsolated {
     //   --probe-settings <dir> [--appearance dark|light]
     if let i = CommandLine.arguments.firstIndex(of: "--probe-settings"), i + 1 < CommandLine.arguments.count {
         exit(renderSettings(into: CommandLine.arguments[i + 1],
-                            dark: !CommandLine.arguments.contains("light")))
+                            dark: !CommandLine.arguments.contains("light"),
+                            size: UISize.allCases.first { CommandLine.arguments.contains($0.rawValue) } ?? .medium))
     }
 
-    // Is the zoom UNIFORM? Renders the same panel across every step and checks
-    // that each one is the 100% render scaled by exactly its factor. Uniformity
-    // is a property of ratios, so it is measured rather than eyeballed: a
-    // per-layer rounding that makes one string bigger than its sibling shows up
-    // as a row whose measured offset does not match its zoom.
-    //   --probe-zoom-grid <outdir>
-    if let i = CommandLine.arguments.firstIndex(of: "--probe-zoom-grid") {
-        guard i + 1 < CommandLine.arguments.count else {
-            FileHandle.standardError.write(Data("probe-zoom-grid: needs an output dir\n".utf8))
-            exit(2)
+    // What the panel would list as left behind, as text.
+    //   --left-behind
+    if CommandLine.arguments.contains("--left-behind") {
+        let store = MetricsStore(), coordinator = SamplingCoordinator(store: store)
+        coordinator.startIdleTier()
+        coordinator.enterOpenTier()
+        RunLoop.main.run(until: Date().addingTimeInterval(6))
+        coordinator.shutdown()
+        guard case .ok(let all) = store.snapshot.processes else { print("no reading"); exit(1) }
+        let found = Leftovers.find(in: all)
+        for l in found {
+            print("\(l.pid)\t\(l.bytes >> 20) MB\t\(DayDetail.duration(Date().timeIntervalSince(l.started)))\t\(l.members.count)\t\(l.title)\(l.detail.map { ", " + $0 } ?? "")")
         }
-        let dir = CommandLine.arguments[i + 1]
-        do {
-            try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
-        } catch {
-            FileHandle.standardError.write(
-                Data("probe-zoom-grid: cannot create \(dir): \(error.localizedDescription)\n".utf8))
-            exit(1)
-        }
-        let app = NSApplication.shared
-        app.setActivationPolicy(.prohibited)
+        print("\(found.count) of \(all.count) processes")
+        exit(0)
+    }
 
-        var rows: [(Double, CGFloat, CGFloat)] = []
-        var failures = 0
-        for step in 5...20 {
-            let z = Double(step) / 10.0
-            let suite = "probe.zoomgrid.\(step)"
-            let defaults = ScratchDefaults.make(suite)
-            let settings = SettingsStore(defaults: defaults)
-            settings.panelZoom = z
-            let store = MetricsStore()
-            let panelState = PanelState()
-            let root = PanelRootView(onShowSettings: {})
-                .environmentObject(store)
-                .environmentObject(settings)
-                .environmentObject(panelState)
-            let host = NSHostingController(rootView: root)
-            let win = NSWindow(contentRect: NSRect(x: -20000, y: -20000,
-                                                   width: 360 * z, height: 720 * z),
-                               styleMask: [.borderless], backing: .buffered, defer: false)
-            win.contentViewController = host
-            win.backgroundColor = .clear
-            win.orderFront(nil)
-            RunLoop.main.run(until: Date().addingTimeInterval(0.45))
-            guard let v = win.contentView, v.bounds.width > 0 else {
-                FileHandle.standardError.write(
-                    Data("probe-zoom-grid: zoom \(z): no laid-out content\n".utf8))
-                failures += 1
-                win.orderOut(nil)
-                continue
-            }
-            rows.append((z, v.bounds.width, v.bounds.height))
-            if let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
-                v.cacheDisplay(in: v.bounds, to: rep)
-                if let png = rep.representation(using: .png, properties: [:]) {
-                    let p = (dir as NSString).appendingPathComponent(String(format: "zoom-%03d.png", step * 10))
-                    try? png.write(to: URL(fileURLWithPath: p))
+    // Moves a pointer over the panel and draws what it says. The moves go to the
+    // hosting view as AppKit would send them, so the real hover code runs, and
+    // nobody's pointer is touched.
+    //   --probe-hover <dir> <x,y> [<x,y> ...]
+    if let i = CommandLine.arguments.firstIndex(of: "--probe-hover"), i + 1 < CommandLine.arguments.count {
+        let dir = CommandLine.arguments[i + 1]
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        let settings = SettingsStore(defaults: ScratchDefaults.make("probe.hover"))
+        settings.expandedSections = [.cpu, .mem]
+        HistoryModel.fixture = PanelFixture.day()
+        LeftoverModel.fixture = PanelFixture.leftovers()
+        let store = MetricsStore(), coordinator = SamplingCoordinator(store: store), history = HistoryModel()
+        history.load()
+        coordinator.startIdleTier()
+        coordinator.enterOpenTier()
+        let host = NSHostingController(rootView: PanelRootView(history: history, onShowSettings: {})
+            .environmentObject(store).environmentObject(settings).environmentObject(PanelState()))
+        let box = NSRect(x: -20000, y: -20000, width: PanelRootView.width, height: 900)
+        let w = NSWindow(contentRect: box, styleMask: [.borderless], backing: .buffered, defer: false)
+        w.contentViewController = host
+        w.acceptsMouseMovedEvents = true
+        w.setFrame(box, display: true)
+        w.orderFront(nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(12))
+        print("tracking areas \(host.view.trackingAreas.count), height \(w.frame.height)")
+        for (n, arg) in CommandLine.arguments[(i + 2)...].enumerated() {
+            let xy = arg.split(separator: ",").compactMap { Double($0) }
+            guard xy.count == 2 else { continue }
+            let at = NSPoint(x: xy[0], y: w.frame.height - xy[1]), now = ProcessInfo.processInfo.systemUptime
+            for area in host.view.trackingAreas {
+                if let e = NSEvent.enterExitEvent(with: .mouseEntered, location: at, modifierFlags: [], timestamp: now,
+                                                  windowNumber: w.windowNumber, context: nil, eventNumber: 0,
+                                                  trackingNumber: Int(bitPattern: Unmanaged.passUnretained(area).toOpaque()), userData: nil) {
+                    (area.owner as? NSResponder)?.mouseEntered(with: e)
                 }
             }
-            win.orderOut(nil)
+            for step in 0..<3 {
+                if let e = NSEvent.mouseEvent(with: .mouseMoved, location: NSPoint(x: at.x + Double(step) * 0.5, y: at.y), modifierFlags: [],
+                                              timestamp: now + Double(step) / 10, windowNumber: w.windowNumber,
+                                              context: nil, eventNumber: 0, clickCount: 0, pressure: 0) {
+                    w.sendEvent(e)
+                    host.view.mouseMoved(with: e)
+                }
+                RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+            }
+            if let v = w.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
+                v.cacheDisplay(in: v.bounds, to: rep)
+                let path = "\(dir)/hover-\(n)-\(Int(xy[0]))-\(Int(xy[1])).png"
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+                print(path)
+            }
         }
+        coordinator.shutdown()
+        exit(0)
+    }
 
-        // The 100% row is the reference every other row is judged against.
-        guard let base = rows.first(where: { abs($0.0 - 1.0) < 0.001 }) else {
-            FileHandle.standardError.write(Data("probe-zoom-grid: no 100% reference row\n".utf8))
-            exit(1)
+    // Do the three sizes keep the panel's proportions? Each is laid out for
+    // real, so its natural size is the medium one times its factor, give or take
+    // the rounding of each line of text.
+    //   --probe-sizes
+    if CommandLine.arguments.contains("--probe-sizes") {
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        var natural: [UISize: CGSize] = [:]
+        for size in UISize.allCases {
+            let settings = SettingsStore(defaults: ScratchDefaults.make("probe.sizes.\(size.rawValue)"))
+            settings.uiSize = size
+            HistoryModel.fixture = PanelFixture.day()
+            let host = NSHostingController(rootView: PanelRootView(onShowSettings: {})
+                .environmentObject(MetricsStore()).environmentObject(settings).environmentObject(PanelState()))
+            host.view.layoutSubtreeIfNeeded()
+            natural[size] = host.view.fittingSize
         }
-        print("zoom   width   height   w/base  h/base   verdict")
-        for (z, w, h) in rows {
-            let wr = w / base.1, hr = h / base.2
-            // One device pixel of slack at each edge; anything past that is a
-            // proportion that did not hold.
-            let wOK = abs(Double(wr) - z) <= 0.01
-            let hOK = abs(Double(hr) - z) <= 0.01
-            if !(wOK && hOK) { failures += 1 }
-            print(String(format: "%.1f   %6.1f  %6.1f   %5.3f   %5.3f   %@",
-                         z, w, h, Double(wr), Double(hr),
-                         (wOK && hOK) ? "ok" : "NOT PROPORTIONAL"))
+        guard let base = natural[.medium], base.height > 100 else { print("no layout"); exit(1) }
+        var failed = false
+        for size in UISize.allCases {
+            let n = natural[size]!, w = n.width / base.width, h = n.height / base.height
+            let ok = abs(w - size.factor) <= 0.01 && abs(h - size.factor) <= 0.03
+            if !ok { failed = true }
+            print(size.rawValue, String(format: "%4.0f x %4.0f  width %.3f  height %.3f  %@",
+                                        n.width, n.height, w, h, ok ? "ok" : "NOT PROPORTIONAL"))
         }
-        if failures > 0 {
-            FileHandle.standardError.write(
-                Data("probe-zoom-grid: \(failures) zoom level(s) are not proportional\n".utf8))
-        }
-        exit(failures == 0 ? 0 : 1)
+        exit(failed ? 1 : 0)
     }
 
     // What does the WINDOW SERVER actually composite? --probe-panel renders via
@@ -760,16 +785,16 @@ MainActor.assumeIsolated {
     // resolution, so it cannot see a layer that was rasterised small and then
     // scaled up. This puts a real window on screen and reads back what was
     // composited, which is what a person sees.
-    //   --probe-live <out.png> [--zoom N]
+    //   --probe-live <out.png> [--size small|medium|large]
     if let i = CommandLine.arguments.firstIndex(of: "--probe-live") {
         guard i + 1 < CommandLine.arguments.count else {
             FileHandle.standardError.write(Data("probe-live: needs an output path\n".utf8))
             exit(2)
         }
         let outPath = CommandLine.arguments[i + 1]
-        var zoom = 2.0
-        if let zi = CommandLine.arguments.firstIndex(of: "--zoom"), zi + 1 < CommandLine.arguments.count {
-            zoom = Double(CommandLine.arguments[zi + 1]) ?? 2.0
+        var size = UISize.large
+        if let zi = CommandLine.arguments.firstIndex(of: "--size"), zi + 1 < CommandLine.arguments.count {
+            size = UISize(rawValue: CommandLine.arguments[zi + 1]) ?? .large
         }
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
@@ -777,7 +802,7 @@ MainActor.assumeIsolated {
         let suite = "probe.live"
         let defaults = ScratchDefaults.make(suite)
         let settings = SettingsStore(defaults: defaults)
-        settings.panelZoom = zoom
+        settings.uiSize = size
         let store = MetricsStore()
         let panelState = PanelState()
         let root = PanelRootView(onShowSettings: {})
@@ -785,7 +810,7 @@ MainActor.assumeIsolated {
             .environmentObject(settings)
             .environmentObject(panelState)
         let host = NSHostingController(rootView: root)
-        let win = NSWindow(contentRect: NSRect(x: 60, y: 120, width: 360 * zoom, height: 500 * zoom),
+        let win = NSWindow(contentRect: NSRect(x: 60, y: 120, width: PanelRootView.width, height: 500.pt),
                            styleMask: [.borderless], backing: .buffered, defer: false)
         win.contentViewController = host
         win.backgroundColor = .black
@@ -794,7 +819,7 @@ MainActor.assumeIsolated {
         RunLoop.main.run(until: Date().addingTimeInterval(0.6))
         // Re-state the size: the hosting controller sizes the window from the
         // content, and the content only knows its height after a layout pass.
-        win.setFrame(NSRect(x: 60, y: 120, width: 360 * zoom, height: 500 * zoom),
+        win.setFrame(NSRect(x: 60, y: 120, width: PanelRootView.width, height: 500.pt),
                      display: true)
         RunLoop.main.run(until: Date().addingTimeInterval(0.8))
 
@@ -825,7 +850,7 @@ MainActor.assumeIsolated {
                 print("cacheDisplay rep \(crep.pixelsWide)x\(crep.pixelsHigh) px")
             }
         }
-        print("live zoom \(zoom)  composited \(img.width)x\(img.height) px  "
+        print("live size \(size.rawValue)  composited \(img.width)x\(img.height) px  "
               + "backingScale \(win.backingScaleFactor)  "
               + "screen \(NSScreen.main?.backingScaleFactor ?? -1)  -> \(outPath)")
         win.orderOut(nil)

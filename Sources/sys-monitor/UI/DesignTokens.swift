@@ -95,10 +95,10 @@ public enum DesignTokens {
     // MARK: - Spacing
 
     public enum Space {
-        public static let xs: CGFloat = 4
-        public static let s:  CGFloat = 8
-        public static let m:  CGFloat = 12
-        public static let l:  CGFloat = 16
+        public static var xs: CGFloat { 4.pt }
+        public static var s: CGFloat { 8.pt }
+        public static var m: CGFloat { 12.pt }
+        public static var l: CGFloat { 16.pt }
     }
 
     // MARK: - Type
@@ -106,6 +106,6 @@ public enum DesignTokens {
     /// Monospaced numerals so columns of percentages and byte values don't
     /// jitter as digits change. Use everywhere a number is displayed.
     public static func numericFont(size: CGFloat, weight: Font.Weight = .medium) -> Font {
-        .system(size: size, weight: weight, design: .monospaced)
+        .system(size: size.pt, weight: weight, design: .monospaced)
     }
 }

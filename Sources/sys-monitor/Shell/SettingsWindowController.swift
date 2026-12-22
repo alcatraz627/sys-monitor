@@ -37,7 +37,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             w.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
             w.titlebarAppearsTransparent = true
             DockPresence.decorate(w)
-            w.setContentSize(NSSize(width: 760, height: 580))
+            w.setContentSize(NSSize(width: 780.pt, height: 620.pt))
             w.isReleasedWhenClosed = false
             w.delegate = self
             w.setFrameAutosaveName("settings-window")

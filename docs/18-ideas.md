@@ -21,12 +21,21 @@ Glances, MacThrottle, LeftOpen, Process Explorer.
 | Desktop widget of the past day | |
 | JSON for the phone and other tools | [19-phone-contract.md](19-phone-contract.md) |
 
+## Built in 1.3.0
+
+| Idea | What it answers |
+|---|---|
+| Left behind by closed sessions | "What can I safely stop?" |
+| One pointer shared by every graph | "What else moved when the CPU jumped?" |
+| Tabs that carry their metric's level | "Which of these is worth sorting by?" |
+| Alerts counted over the past day | "Would these limits nag me?" |
+
 ## Next, most useful first
 
-1. **Left behind by closed sessions.** "14 processes from closed sessions, 3 GB",
-   listed for review. Flag only when several signs agree: parent is launchd, no
-   terminal, a dev runtime, old, idle, not a launchd or pm2 job. Never quit
-   anything by itself: a parentless process is not proof.
+1. **What each session costs.** One row for each Claude or terminal session with
+   everything it started added up: "gcc-work: 1.9 GB, 14 processes, 22% of the day".
+   The parent chain and the session's name are already read. On this Mac it would have
+   named the status line helper, 12% of a core all day, as each session's own cost.
 2. **Who is on which port.** "3000: web-shop, up 2 days", in a row's details.
    `proc_pidfdinfo` on the open row only.
 3. **macOS is doing its chores.** "Time Machine is backing up", "Spotlight is
@@ -38,7 +47,16 @@ Glances, MacThrottle, LeftOpen, Process Explorer.
 6. **Group by project.** A third choice beside Processes and Apps. The working
    folder of each process is already known.
 7. **Alert log.** Mark each alert on the day chart with the app behind it.
-8. **CPU speed per cluster.** The reader exists (`--probe-freq`). Its alignment
+8. **Pause and resume.** SIGSTOP on a row you want out of the way, SIGCONT when you are
+   back. Needs a mark that cannot be missed, or a paused app looks broken.
+9. **Point at a minute, see its list.** Click the day chart and the process list becomes
+   that minute's, from the history. Only the top few are kept, so it says so.
+10. **Send this to an agent.** A button that copies the verdict, the culprits and the last
+   hour as text an agent can act on. Names only, never arguments.
+11. **Limits for one app.** "Tell me if Chrome passes 12 GB", from its row.
+12. **What changed today.** One line against yesterday at this hour: "Chrome +3.1 GB, disk
+   -14 GB". Needs a few days of history.
+13. **CPU speed per cluster.** The reader exists (`--probe-freq`). Its alignment
    needs checking against `powermetrics`, which needs root.
 
 ## Flair

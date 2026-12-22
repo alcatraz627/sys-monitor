@@ -53,6 +53,7 @@ final class PanelController {
     var onShowSettings: (() -> Void)?
 
     private var pinSync: AnyCancellable?
+    private var sizeFeed: AnyCancellable?
 
     /// What the panel's views observe. It receives readings only while the
     /// panel is on screen. Observing the live store directly made a closed
@@ -74,6 +75,8 @@ final class PanelController {
         pinSync = panelState.$isPinned.dropFirst().sink { [weak settings] pinned in
             settings?.panelPinned = pinned
         }
+        // Published before the change lands, so wait for it.
+        sizeFeed = settings.$uiSize.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in self?.resized() }
     }
 
     /// Close the panel without dismissing-via-event. Used by the settings
@@ -135,7 +138,7 @@ final class PanelController {
         historyTimer = timer
         // The height the owner chose. A section opened last time may have grown
         // the window past it.
-        panel.setContentSize(NSSize(width: 360, height: settings.panelHeight))
+        panel.setContentSize(NSSize(width: PanelRootView.width, height: settings.panelHeight.pt))
         anchor(panel: panel)
         // Fades in where it hangs. The window itself never moves, so nothing
         // is laid out for the sake of the effect.
@@ -217,8 +220,8 @@ final class PanelController {
 
     private func makePanel() -> DropPanel {
         let panel = DropPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 360,
-                                height: settings.panelHeight),
+            contentRect: NSRect(x: 0, y: 0, width: PanelRootView.width,
+                                height: settings.panelHeight.pt),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -247,18 +250,33 @@ final class PanelController {
 
         // Height is user-resizable (borderless windows resize from their
         // edges once .resizable is in the style mask); width stays
-        // locked to the design's 360 via min == max. The chosen height
+        // locked to the design's width via min == max. The chosen height
         // persists through settings.
         // `.resizable` is deliberately NOT set. It was there for the height
         // drag and it brought AppKit's zoom with it. The grip in the panel's
         // own footer does the drag now, on a 12 pt target.
-        panel.minSize = NSSize(width: 360, height: 320)
-        panel.maxSize = NSSize(width: 360, height: 900)
+        limit(panel)
         // The persisted height is where the panel OPENS, not a cap. Content
         // taller than it grows the window instead of being clipped by it.
         panel.fitsContentHeight = true
 
         return panel
+    }
+
+    private func limit(_ panel: DropPanel) {
+        panel.minSize = NSSize(width: PanelRootView.width, height: 320.pt)
+        panel.maxSize = NSSize(width: PanelRootView.width, height: 900.pt)
+    }
+
+    /// The size was changed in Settings. The window takes its new measurements
+    /// here, and an open one is hung from the menu bar again.
+    private func resized() {
+        guard let panel else { return }
+        limit(panel)
+        panel.keepsTopEdge = false
+        panel.setContentSize(NSSize(width: PanelRootView.width, height: settings.panelHeight.pt))
+        if isVisible { anchor(panel: panel) }
+        panel.contentMayHaveChanged(settling: true)
     }
 
     // MARK: - Height drag
@@ -288,7 +306,7 @@ final class PanelController {
         dragStartHeight = nil
         // A click on the grip is not a choice of height.
         guard abs(panel.frame.height - start) > 1 else { return }
-        settings.panelHeight = Double(min(panel.frame.height, panel.maxSize.height))
+        settings.panelHeight = Double(min(panel.frame.height, panel.maxSize.height) / UISize.current)
     }
 
     // MARK: - Positioning

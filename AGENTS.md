@@ -13,7 +13,7 @@ that it must not add to the load it measures.
 | Shared kit | `Vendor/ClaudeMacKit` (copy of `../claude-mac-kit`; edit the kit, run its `scripts/kit-sync.sh`) | App menu, Dock presence, translucent backdrop |
 | Sampling | `Sources/sys-monitor/Sampling/` | Counters, process names, the minute history |
 | Model | `Sources/sys-monitor/Model/` | Snapshots, the verdict, the stores the UI reads |
-| UI | `Sources/sys-monitor/UI/`, `Settings/` | The SwiftUI panel and settings |
+| UI | `Sources/sys-monitor/UI/`, `Settings/` | The SwiftUI panel and settings. `UISize.swift` scales both |
 | Self-test | `Sources/sys-monitor/SelfTest.swift` | The decision and parsing checks, run by `--self-test` |
 | Widget | `Widget/` | The desktop widget, built into the installed copy and the release only |
 | Icon | `assets/icon.svg`, `assets/make-icon.sh` | The app icon source and the script that makes the `.icns` |
@@ -61,9 +61,9 @@ commit.
 
 | Kind | What |
 |---|---|
-| Live | The verdict dot with one ring when it changes; the day as a strip of light |
+| Live | The verdict dot with one ring when it changes; the day as a strip of light; the icon in Settings drawn from the live readings |
 | Material | Soft fills under the graphs, a dot at "now", rows washed to their share of the top one |
-| Motion | Rows slide to a new rank, sections lift into place, bars glide |
+| Motion | Rows slide to a new rank, sections lift into place, bars glide, the lit tab slides, waves drift behind the name in Settings |
 
 Rules and ideas: `docs/18-ideas.md`. Every animation comes from `UI/Motion.swift`, and
 the self-test fails on one that does not.
@@ -80,8 +80,12 @@ the self-test fails on one that does not.
 - `--json` is a contract with other tools: `docs/19-phone-contract.md`.
 - No sandbox, no root, no entitlements in the app. The widget is sandboxed, as macOS
   requires, and may read only the history folder.
+- Every measurement in `UI/` and `Settings/` is written `12.pt`, so the size setting reaches
+  it. The self-test fails on a bare one.
+- A process is called left behind only when every sign in `Sampling/Leftovers.swift` agrees.
+  Never loosen one without a test, and never quit one without a click.
+- The network is used for one thing: Check for updates, when pressed.
 - Never `.contentTransition(.numericText())`: it keeps an image of every digit it draws.
 - The owner has whitelisted this repo for agent pushes.
 - The app follows the shared Mac app standard: `~/.claude/features/mac-apps/`. Where it
-  differs: no text size setting (`docs/15-zoom.md` says why), a tooltip on the menu bar
-  item in place of a hover card, one key open to change and the rest fixed.
+  differs: a tooltip on the menu bar item in place of a hover card, one key open to change and the rest fixed.

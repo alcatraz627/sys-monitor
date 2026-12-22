@@ -729,6 +729,11 @@ public final class SamplingCoordinator: @unchecked Sendable {
         return max(0, min(1, log10(bps) / maxLog))
     }
 
+    /// The rate behind a height on that sparkline.
+    static func throughput(at height: Double) -> Double {
+        height <= 0 ? 0 : pow(10, height * log10(10.0 * 1_048_576.0))
+    }
+
     private func readDisk(now: TimeInterval, cadence: Double) -> Metric<Throughput> {
         let (elapsed, isGap) = diskClock.evaluate(
             now: now, cadence: cadence, gapMultiplier: gapMultiplier)

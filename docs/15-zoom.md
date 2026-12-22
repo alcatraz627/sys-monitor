@@ -1,4 +1,12 @@
-# Panel zoom: why it is off, and what would make it work
+# Panel size: how it works, and why the first zoom failed
+
+Since 1.3.0 the panel and Settings come in three sizes: 0.9, 1 and 1.2. Every
+measurement is written `12.pt` and multiplied in `UI/UISize.swift`, so there is one layout
+pass at the true size and no transform. The self-test fails on a bare measurement in `UI/`
+or `Settings/`, and `--probe-sizes` checks that the three keep the panel's proportions.
+
+The rest of this page is the record of the first attempt, a transform, which was removed on
+2026-09-08. Read it before reaching for `scaleEffect`.
 
 Zoom was built on 2026-09-07, failed in four distinct ways on the owner's display,
 and was removed on 2026-09-08 (`b523f55`). This records what was tried, what killed
@@ -61,30 +69,16 @@ Census, 2026-09-08:
 The count is the risk. A conversion judged by eye converts what the author looked at,
 so the done-condition is a grep returning zero unscaled literals, not a screenshot.
 
-## Before any of that
-
-**This development machine is a 1x display.** `--probe-live` reports
-`backingScaleFactor 1.0`. Neither per-layer rounding nor Retina raster loss has any
-signal here, and five claims were reported verified from this machine and then
-falsified by the owner's screen.
-
-So the first move is a capture from a 2x display, not a code edit.
+This is what 1.3.0 does.
 
 ## Instruments kept
 
 | Command | What it answers |
 |---|---|
-| `--probe-zoom-grid <dir>` | Is each zoom the 100% render scaled by exactly its factor? Sixteen steps, exits non-zero on any that is not. |
-| `--probe-live <out.png> [--zoom N]` | What did the window server actually composite? Writes the `cacheDisplay` render beside it for comparison. |
-| `--probe-resize [--regress] [--break-content] [--shot <p>]` | Does the top edge hold, and does the content lay out? Both guards are mutation-proven. |
+| `--probe-sizes` | Is each size the medium one times its factor? Exits non-zero when one is not |
+| `--probe-live <out.png> [--size large]` | What did the window server actually composite? |
+| `--probe-resize [--regress] [--break-content] [--shot <p>]` | Does the top edge hold, and does the content lay out? |
 
-One trap, already paid for: `--probe-panel` draws through `cacheDisplay`, which
-re-renders the whole tree in one pass at final resolution. It structurally cannot see
-a transform artifact, and it reported "crisp" while the owner saw pixelation.
-
-## What survives in the code
-
-`SettingsStore.panelZoom`, `zoomRange`, `zoomStep`, `clampZoom` and `stepZoom` are
-kept, with their nine assertions in `--self-test`. They are correct, cost nothing, and
-the metric-scaling work will want them. Nothing reads `panelZoom` to render, so the
-stored value is inert until that work lands.
+`--probe-panel` draws through `cacheDisplay`, which lays the tree out again at final
+resolution. It cannot see a transform's blur, and once reported "crisp" while the owner saw
+pixels.

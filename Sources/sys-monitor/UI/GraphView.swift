@@ -34,14 +34,20 @@ struct GraphView: View {
     /// readings.
     let showRangeLabels: Bool
     let tint: Color
+    /// How a stored value is said when a moment is pointed at. Nil leaves the
+    /// graph without a pointer.
+    let readout: ((Double) -> String)?
+    @Environment(\.graphCursor) private var cursor
 
     init(
         buffer: RingBuffer,
         height: CGFloat = 26,
         scaleMode: ScaleMode = .fixed(0...1),
         showRangeLabels: Bool = false,
-        tint: Color = .secondary
+        tint: Color = .secondary,
+        readout: ((Double) -> String)? = nil
     ) {
+        self.readout = readout
         self.tint = tint
         self.buffer = buffer
         self.height = height
@@ -96,12 +102,12 @@ struct GraphView: View {
                        style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
             if let last = pts.last {
                 let c = CGPoint(x: xFor(last.timestamp) - 2.5, y: min(max(yFor(last.value), 3), size.height - 3))
-                ctx.fill(Path(ellipseIn: CGRect(x: c.x - 4, y: c.y - 4, width: 8, height: 8)), with: .color(tint.opacity(0.25)))
-                ctx.fill(Path(ellipseIn: CGRect(x: c.x - 2, y: c.y - 2, width: 4, height: 4)), with: .color(tint))
+                ctx.fill(Path(ellipseIn: CGRect(x: c.x, y: c.y, width: 0, height: 0).insetBy(dx: -4.pt, dy: -4.pt)), with: .color(tint.opacity(0.25)))
+                ctx.fill(Path(ellipseIn: CGRect(x: c.x, y: c.y, width: 0, height: 0).insetBy(dx: -2.pt, dy: -2.pt)), with: .color(tint))
             }
 
             if showRangeLabels {
-                let font = Font.system(size: 8, design: .monospaced)
+                let font = Font.system(size: 8.pt, design: .monospaced)
                 let labelColor = Color.secondary.opacity(0.7)
                 let hi = Text(String(format: "%.0f%%", valueRange.upperBound * 100))
                     .font(font).foregroundColor(labelColor)
@@ -111,12 +117,18 @@ struct GraphView: View {
                 ctx.draw(lo, at: CGPoint(x: 3, y: size.height - 5), anchor: .leading)
             }
         }
-        .frame(height: height)
+        .frame(height: height.pt)
         .background(
-            RoundedRectangle(cornerRadius: 3)
+            RoundedRectangle(cornerRadius: 3.pt)
                 .fill(Color.secondary.opacity(0.06))
         )
-        .clipShape(RoundedRectangle(cornerRadius: 3))
+        .clipShape(RoundedRectangle(cornerRadius: 3.pt))
+        .overlay {
+            if let cursor, let readout {
+                GraphMark(cursor: cursor, buffer: buffer, range: resolvedRange(points: buffer.points),
+                          tint: tint, readout: readout)
+            }
+        }
     }
 
     /// Decide the y-axis range based on the scale mode. For `.auto`, snap

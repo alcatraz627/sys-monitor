@@ -2,7 +2,28 @@
 
 Newest first. The version is in `VERSION`. `RELEASING.md` has the release steps.
 
-## Unreleased
+## 1.3.0 (2026-12-22)
+
+### Added
+- Left behind: processes from sessions that have closed, with the memory they hold. One is
+  listed only when it is a developer's tool, has no terminal, is not a job macOS looks
+  after, serves nothing that still runs, is half an hour old and is idle. Nothing quits
+  without two clicks, and one you want can be kept off the list.
+- Point at any graph and the others mark the same moment, each with its value.
+- Every bar answers the pointer: which core and what kind, what each part of memory is,
+  how full the disk is, and who was busy at any point of the day strip.
+- Size: small, medium or large, for the panel and Settings.
+- Settings > About: what's new, links, where files are kept, what the app itself uses, and
+  a check for updates that asks GitHub only when pressed.
+- Settings shows what you are changing above the controls, for the menu bar, the panel,
+  alerts and speed. The alerts one counts the notices your limits would have sent.
+
+### Changed
+- The tabs over the list carry their metric's colour and its level now.
+- The card at the top of Settings is the app icon drawn from this Mac's own readings.
+- Size and appearance sit at the foot of the Settings sidebar.
+- On the desktop widget, overloaded hours carry a dot, because macOS greys widgets while
+  another window is in use.
 
 ### Fixed
 - Quitting while Storage measures folders stops the measurement too. It used to stay
