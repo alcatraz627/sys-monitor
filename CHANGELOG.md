@@ -4,6 +4,14 @@ Newest first. The version is in `VERSION`. `RELEASING.md` has the release steps.
 
 ## Unreleased
 
+## 1.2.1 (2026-12-22)
+
+### Fixed
+- CPU no longer reads 0% for a moment on a busy Mac. macOS answers from a copy of its
+  counters up to a second old, and two readings of one copy looked like no work.
+- Memory no longer turns orange under ordinary heavy work. The warning starts where
+  bringing memory back out of compression costs time you could notice.
+
 ## 1.2.0 (2026-12-22)
 
 ### Added

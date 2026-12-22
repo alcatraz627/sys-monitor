@@ -843,6 +843,19 @@ func runSelfTest() -> Int32 {
             }
         }
 
+        // Two readings close together must differ: a stale copy looks like 0% CPU.
+        do {
+            let sampler = CPUSampler()
+            var same = 0, before = try? sampler.read().overall
+            for _ in 0..<8 {
+                Thread.sleep(forTimeInterval: 0.06)
+                let now = try? sampler.read().overall
+                if now == before { same += 1 }
+                before = now
+            }
+            check("CPU readings 60 ms apart are never the same copy", same == 0 && before != nil, "\(same) of 8 repeated")
+        }
+
         // The history's cheaper reading must agree with the panel's.
         if let full = try? ProcessSampler().read(), let quick = try? ProcessSampler().readUsage() {
             let byPid = Dictionary(quick.map { ($0.pid, $0) }, uniquingKeysWith: { a, _ in a })
@@ -1089,9 +1102,8 @@ func runSelfTest() -> Int32 {
 
     // ---- Memory severity fires on reclaim, not on percent used -------------
     // The trigger these pin: 71% while thrashing must not read calm, and 90%
-    // with no reclaim must not read alarming. Ordinary operation on the dev
-    // machine measured exactly 0.0 stall pages/sec over 30 s, so any sustained
-    // fault-back is already abnormal.
+    // with no reclaim must not read alarming. RateMath says where the two
+    // limits come from.
     print("Memory severity — reclaim evidence, not percent used")
     do {
         func sev(_ pressure: MemoryPressure, stall: Double, evict: Double = 0) -> MetricSeverity {
@@ -1103,17 +1115,18 @@ func runSelfTest() -> Int32 {
         check("first sample has no rate, so the kernel alone decides",
               RateMath.memorySeverity(pressure: .normal, reclaim: nil) == .normal)
         check("a quiet machine is calm", sev(.normal, stall: 0) == .normal)
+        check("the fault-back of ordinary heavy work is calm", sev(.normal, stall: 500) == .normal)
         check("sustained fault-back warns while the kernel is still normal",
-              sev(.normal, stall: 200) == .warn,
+              sev(.normal, stall: 4_000) == .warn,
               "this is the 71%-while-thrashing case the old percent trigger read as calm")
-        check("heavy fault-back is critical", sev(.normal, stall: 5000) == .critical)
+        check("heavy fault-back is critical", sev(.normal, stall: 50_000) == .critical)
 
         // The kernel level is a floor. Both directions, because a one-way
         // guard passes while the other direction is broken.
         check("kernel warn raises a quiet reading", sev(.warn, stall: 0) == .warn)
         check("kernel critical raises a quiet reading", sev(.critical, stall: 0) == .critical)
-        check("a quiet kernel cannot lower a bad rate", sev(.normal, stall: 5000) == .critical)
-        check("kernel warn cannot lower a critical rate", sev(.warn, stall: 5000) == .critical)
+        check("a quiet kernel cannot lower a bad rate", sev(.normal, stall: 50_000) == .critical)
+        check("kernel warn cannot lower a critical rate", sev(.warn, stall: 50_000) == .critical)
 
         // Eviction is the OS working as designed; only fault-back costs time.
         check("eviction alone never raises severity",
@@ -1133,7 +1146,7 @@ func runSelfTest() -> Int32 {
                 pressure: .normal,
                 reclaim: ReclaimRate(stallPagesPerSec: stall, evictPagesPerSec: 0))
         }
-        let thrashingAt71 = sample(usedPages: 71, stall: 200)
+        let thrashingAt71 = sample(usedPages: 71, stall: 4_000)
         let calmAt90 = sample(usedPages: 90, stall: 0)
         check("71% while thrashing is not calm", thrashingAt71.severity == .warn,
               "got \(thrashingAt71.severity)")
@@ -1143,9 +1156,9 @@ func runSelfTest() -> Int32 {
               Double(thrashingAt71.usedBytes) < Double(calmAt90.usedBytes),
               "the fixture cannot detect a percent-driven revert")
         check("toSample carries severity through, not a hardcoded normal",
-              sample(usedPages: 10, stall: 5000).severity == .critical)
+              sample(usedPages: 10, stall: 50_000).severity == .critical)
         check("reclaim rate survives onto the sample",
-              thrashingAt71.reclaim?.stallPagesPerSec == 200)
+              thrashingAt71.reclaim?.stallPagesPerSec == 4_000)
 
         // The glyph is the always-visible light, so it must key on the same
         // evidence as the panel. It recomputed severity from percent used
@@ -1158,7 +1171,7 @@ func runSelfTest() -> Int32 {
         }
         let glyph = GlyphRenderer(cells: [.mem])
         let quiet = snapWithMemory(sample(usedPages: 40, stall: 0))
-        let thrashing = snapWithMemory(sample(usedPages: 40, stall: 5000))
+        let thrashing = snapWithMemory(sample(usedPages: 40, stall: 50_000))
         check("glyph severity follows reclaim, at an identical percentage",
               glyph.renderKey(snapshot: quiet) != glyph.renderKey(snapshot: thrashing),
               "both keys are \(glyph.renderKey(snapshot: quiet)), so the glyph is still percent-driven")

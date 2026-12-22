@@ -120,11 +120,12 @@ public enum RateMath {
     /// add sensitivity below that point, which is the 71%-while-thrashing case
     /// the percent-driven trigger reads as calm today.
     ///
-    /// Thresholds are anchored to measurement, not taste. On this machine
-    /// during ordinary use, decompressions and swapins were sustained at
-    /// exactly 0.0 pages/sec across 30 s, and swap had not been touched since
-    /// boot (2026-09-06, `reclaim_probe.py`). Any sustained fault-back is
-    /// therefore already abnormal, so the warn anchor sits low.
+    /// Thresholds are anchored to measurement, not taste. A Mac under heavy
+    /// builds, with a third of its memory unused, no swap and the kernel calm,
+    /// brought 50 to 500 pages a second out of compression for as long as it was
+    /// watched, with single seconds near 4,000 (48 s of `vm_stat`, 2026-12-22).
+    /// A page takes microseconds, so that costs nobody anything. The warning
+    /// starts at 32 MB a second and the alarm at ten times that.
     ///
     /// Caveat, deliberate: this is a pure function of one interval, so a
     /// single-tick burst on an app launch can show amber for one tick. The
@@ -132,8 +133,8 @@ public enum RateMath {
     /// wired here yet.
     public static func memorySeverity(pressure: MemoryPressure,
                                       reclaim: ReclaimRate?,
-                                      warnPagesPerSec: Double = 50,
-                                      criticalPagesPerSec: Double = 1000) -> MetricSeverity {
+                                      warnPagesPerSec: Double = 2_000,
+                                      criticalPagesPerSec: Double = 20_000) -> MetricSeverity {
         let fromKernel: MetricSeverity
         switch pressure {
         case .normal:   fromKernel = .normal

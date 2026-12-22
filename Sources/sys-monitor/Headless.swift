@@ -74,11 +74,24 @@ enum Headless {
             let own = (try? processes.read()) ?? []
             return own + restricted.read(excluding: Set(own.map(\.pid)))
         }
+        // macOS answers the memory question from a copy up to a second old, so
+        // both ends of the measurement wait for a new one.
+        func fresh(after old: MemoryRaw?) -> MemoryRaw? {
+            var m = try? memory.read()
+            for _ in 0..<20 {
+                guard let now = m, let old, now.isSameReading(as: old) else { return m }
+                Thread.sleep(forTimeInterval: 0.05)
+                m = try? memory.read()
+            }
+            return m
+        }
+        let earlier = try? memory.read()
         let p0 = procs(), tp0 = monoSeconds()
-        guard let c0 = try? cpu.readOverallTicks(), let m0 = try? memory.read() else { return nil }
+        guard let m0 = fresh(after: earlier) else { return nil }
+        guard let c0 = try? cpu.read().overall else { return nil }
         let n0 = try? net.read(), d0 = try? disk.read(), t0 = monoSeconds()
-        Thread.sleep(forTimeInterval: 0.5)
-        guard let c1 = try? cpu.readOverallTicks(), let m1 = try? memory.read() else { return nil }
+        Thread.sleep(forTimeInterval: 0.7)
+        guard let m1 = fresh(after: m0), let c1 = try? cpu.read().overall else { return nil }
         let n1 = try? net.read(), d1 = try? disk.read(), t1 = monoSeconds(), p1 = procs(), tp1 = monoSeconds()
         let dt = t1 - t0
 

@@ -117,6 +117,7 @@ public final class SamplingCoordinator: @unchecked Sendable {
     /// rate divides by ITS metric's elapsed time, not by whatever tick fired.
     private var memClock = RateMath.SampleClock()
     private var prevMemRaw: MemoryRaw?
+    private var lastMemMetric: Metric<MemorySample>?
 
     // Process enumeration runs every 2nd open tick (it's the open tier's
     // dominant cost, and a 2 s %CPU window is less noisy than 1 s anyway).
@@ -602,17 +603,6 @@ public final class SamplingCoordinator: @unchecked Sendable {
 
     // MARK: - Per-metric reads (run only on `queue`)
 
-    private func readOverallCPU(now: TimeInterval, isGap: Bool) -> Metric<CPUSample> {
-        let ticks: CPUTicks
-        do { ticks = try cpuSampler.readOverallTicks() } catch { return .unavailable }
-        defer { prevOverall = ticks }
-
-        guard let prev = prevOverall, !isGap else { return .measuring }
-        let overall = RateMath.cpuUtilization(prev: prev, now: ticks)
-        cpuHistory.append(HistoryPoint(timestamp: now, value: overall))
-        return .ok(CPUSample(overall: overall, perCore: []))
-    }
-
     private func readFullCPU(now: TimeInterval, isGap: Bool) -> Metric<CPUSample> {
         let counters: CPUCounters
         do { counters = try cpuSampler.read() } catch { return .unavailable }
@@ -657,6 +647,9 @@ public final class SamplingCoordinator: @unchecked Sendable {
             memClock.reset()
             return .unavailable
         }
+        // macOS answers from a copy up to a second old. The same copy again is
+        // not a reading: keep the last one, and let the next cover both.
+        if let prev = prevMemRaw, let last = lastMemMetric, !isGap, raw.isSameReading(as: prev) { return last }
         defer { prevMemRaw = raw; memClock.stamp(now: now, cadence: cadence) }
 
         if raw.physicalTotalBytes > 0 {
@@ -676,7 +669,9 @@ public final class SamplingCoordinator: @unchecked Sendable {
             reclaim = ReclaimRate(stallPagesPerSec: decomp + swapin,
                                   evictPagesPerSec: comp + swapout)
         }
-        return .ok(raw.toSample(pressure: currentPressure, reclaim: reclaim))
+        let metric = Metric.ok(raw.toSample(pressure: currentPressure, reclaim: reclaim))
+        lastMemMetric = metric
+        return metric
     }
 
     private func readNet(now: TimeInterval, cadence: Double) -> Metric<Throughput> {

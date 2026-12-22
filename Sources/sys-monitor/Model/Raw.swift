@@ -15,10 +15,7 @@ public struct CPUTicks: Sendable, Equatable {
     public let nice: UInt32
 }
 
-/// Cumulative CPU counters at one sample point. The overall reading and the
-/// per-core readings come from two different mach calls (`host_statistics`
-/// and `host_processor_info`); we surface both so the coordinator can decide
-/// which to delta in which tier (overall: both tiers; per-core: open only).
+/// Cumulative CPU counters at one sample point: each core, and their sum.
 public struct CPUCounters: Sendable {
     public let overall: CPUTicks
     public let perCore: [CPUTicks]
@@ -63,6 +60,13 @@ public struct MemoryRaw: Sendable {
     /// decompression and far more expensive.
     public let swapins: UInt64
     public let swapouts: UInt64
+
+    /// True when the system handed out the same copy of its counters twice.
+    /// Something in them moves every few milliseconds on a running Mac.
+    public func isSameReading(as o: MemoryRaw) -> Bool {
+        freeBytes == o.freeBytes && activeBytes == o.activeBytes && inactiveBytes == o.inactiveBytes
+            && compressions == o.compressions && decompressions == o.decompressions
+    }
 }
 
 /// Cumulative byte counters from the network interfaces, summed across all

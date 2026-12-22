@@ -18,15 +18,19 @@ public struct CPUSampler: Sampler {
     public init() {}
 
     public func read() throws -> CPUCounters {
-        let host = mach_host_self()
-        let overall = try readOverall(host: host)
-        let perCore = try readPerCore(host: host)
+        let perCore = try readPerCore(host: mach_host_self())
+        // Added up here and not asked for: macOS answers the whole-machine
+        // question from a copy up to a second old, so two readings close
+        // together are often identical and look like 0%.
+        let overall = perCore.reduce(CPUTicks(user: 0, system: 0, idle: 0, nice: 0)) {
+            CPUTicks(user: $0.user &+ $1.user, system: $0.system &+ $1.system,
+                     idle: $0.idle &+ $1.idle, nice: $0.nice &+ $1.nice)
+        }
         return CPUCounters(overall: overall, perCore: perCore)
     }
 
-    /// Overall ticks only — no `host_processor_info`, no kernel array
-    /// allocation. The idle tier uses this: it renders only the overall
-    /// gauge, so paying for per-core data every tick was pure waste.
+    /// Overall ticks only, for readings many seconds apart. The answer can be a
+    /// second old, so anything quicker uses `read`.
     public func readOverallTicks() throws -> CPUTicks {
         try readOverall(host: mach_host_self())
     }
