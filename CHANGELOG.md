@@ -2,6 +2,11 @@
 
 Newest first. The version is in `VERSION`. `RELEASING.md` has the release steps.
 
+## 1.7.2 (2026-12-23)
+
+### Fixed
+- A click in Settings closes the panel too. Before, only a click in another app did.
+
 ## 1.7.1 (2026-12-23)
 
 ### Fixed

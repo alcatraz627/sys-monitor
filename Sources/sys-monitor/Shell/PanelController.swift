@@ -51,7 +51,7 @@ final class PanelController {
     private let coordinator: SamplingCoordinator
     private weak var statusItem: NSStatusItem?
     private var panel: DropPanel?
-    private var clickMonitor: Any?
+    private var clickMonitors: [Any] = []
     private var keyMonitor: Any?
     private var occlusionObserver: NSObjectProtocol?
     private var spaceObserver: NSObjectProtocol?
@@ -485,12 +485,19 @@ final class PanelController {
         // A global monitor fires for events delivered to OTHER apps — the
         // common "click outside our panel" case. A re-click on our status
         // item is handled by the toggle action and doesn't need monitor
-        // help. We deliberately don't install a local monitor, because
-        // a local monitor would fire for clicks INSIDE the panel and we
-        // need those to drive SwiftUI controls untouched.
-        clickMonitor = NSEvent.addGlobalMonitorForEvents(
-            matching: [.leftMouseDown, .rightMouseDown]
-        ) { [weak self] e in
+        // help. A press in this app's own Settings window is outside too, and only
+        // a local monitor hears it. The panel has no title bar, so its own presses pass.
+        let presses: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown]
+        let own = NSEvent.addLocalMonitorForEvents(matching: presses) { [weak self] e in
+            if e.window?.styleMask.contains(.titled) == true {
+                Task { @MainActor in
+                    guard let self, self.isVisible, !self.isPinned else { return }
+                    self.close()
+                }
+            }
+            return e
+        }
+        let others = NSEvent.addGlobalMonitorForEvents(matching: presses) { [weak self] e in
             let right = e.type == .rightMouseDown, at = e.timestamp
             Task { @MainActor in
                 // The app's own icon is not outside: its click closes the panel by
@@ -501,6 +508,7 @@ final class PanelController {
                 self.close()
             }
         }
+        clickMonitors = [own, others].compactMap { $0 }
     }
 
     private var pointerIsOnIcon: Bool {
@@ -509,9 +517,7 @@ final class PanelController {
     }
 
     private func removeClickMonitor() {
-        if let m = clickMonitor {
-            NSEvent.removeMonitor(m)
-        }
-        clickMonitor = nil
+        clickMonitors.forEach(NSEvent.removeMonitor)
+        clickMonitors = []
     }
 }
