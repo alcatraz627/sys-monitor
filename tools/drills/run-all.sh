@@ -8,7 +8,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 
 [ -x "../../.build/release/sys-monitor" ] || { echo "run ./build.sh first"; exit 2; }
 
-drills=(transitions.sh pressure.sh display-sleep.sh soak.sh)
+drills=(panel.sh transitions.sh pressure.sh display-sleep.sh soak.sh)
 fails=0
 for d in "${drills[@]}"; do
     echo "════════════════════════════════════════════  $d"

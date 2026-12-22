@@ -1766,6 +1766,8 @@ func runSelfTest() -> Int32 {
             Set(code(f).matches(of: #/\b[A-Z]\w+/#).map { String($0.0) }).intersection(screens).subtracting(code(f).matches(of: #/(?:struct|class|enum) (\w+)/#).map { String($0.1) }).map { "\(f.lastPathComponent): \($0)" }
         }
         check("sampling and the model name nothing from a screen", upward.isEmpty, upward.sorted().joined(separator: ", "))
+        let quit = files.first { $0.lastPathComponent == "AppDelegate.swift" }.map(code)?.components(separatedBy: "func applicationWillTerminate").last?.components(separatedBy: "\n    }").first
+        check("quitting resumes whatever is paused", quit?.contains("PauseModel.shared.resumeAll()") ?? files.isEmpty)
         check("every animation comes from Motion", stray.isEmpty, stray.map(\.lastPathComponent).joined(separator: ", "))
     }
 

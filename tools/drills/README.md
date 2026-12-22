@@ -19,6 +19,7 @@ tools/drills/soak.sh 300      # individual drill (5-min soak)
 
 | Drill | Asserts | Notes |
 |-------|---------|-------|
+| `panel.sh` | Esc clears a search, leaves it, then closes; a closed panel costs under 2% of a core, also when closed before its first reading | out of sight, takes no keyboard |
 | `transitions.sh` | NET/DISK never blank on a tier transition (FB-2/FB-4) | the recurring regression |
 | `pressure.sh` | app observes `pressure -> warn` then `-> normal` | uses `memory_pressure -l warn` (no root) |
 | `display-sleep.sh` | sampling suspends on display sleep, resumes on wake | **really sleeps your display ~2 s** |
