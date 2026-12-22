@@ -8,8 +8,11 @@ import os
 /// behind an adapter (IOReport, for power); this is the network twin,
 /// held to the same contract: every private symbol is resolved at
 /// runtime, ANY failure degrades the whole monitor to "unavailable"
-/// without touching the rest of the app, and nothing here is reachable
-/// on the idle path.
+/// without touching the rest of the app.
+///
+/// The subscription exists only between `start` and `stop`. While it is held
+/// the system reports every connection any program opens, asked for or not, and
+/// on a busy Mac that was half of what this app used with its panel closed.
 ///
 /// Counter model: the framework reports cumulative bytes PER FLOW
 /// (TCP/UDP source), pull-delivered only in response to a periodic
@@ -21,8 +24,8 @@ import os
 /// unchanged.
 final class PerProcessNetworkMonitor: @unchecked Sendable {
 
-    /// True once every required symbol resolved and the manager was
-    /// created. When false the monitor is inert and reports no data.
+    /// True once every required symbol resolved. When false the monitor is
+    /// inert and reports no data.
     private(set) var isAvailable = false
 
     private let queue = DispatchQueue(label: "sys-monitor.netstat")
@@ -42,7 +45,14 @@ final class PerProcessNetworkMonitor: @unchecked Sendable {
     private var queryAll: QueryT?         // counts-only; cross-version
     private var queryUpdate: QueryT?      // counts+desc; newer macOS, preferred
     private var queryDescription: AddAllT?
+    private var create: CreateT?
+    private var destroy: AddAllT?
+    private var addTCP: AddAllT?
+    private var addUDP: AddAllT?
     private var manager: UnsafeMutableRawPointer?
+    /// Which subscription is current. A callback from an ended one carries an
+    /// older number and is dropped.
+    private var epoch = 0
 
     private var kPID: CFString?
     private var kRx: CFString?
@@ -78,7 +88,7 @@ final class PerProcessNetworkMonitor: @unchecked Sendable {
     /// Begin querying (open tier). Idempotent. No-op if unavailable.
     func start() {
         queue.async { [weak self] in
-            guard let self, self.isAvailable, !self.started else { return }
+            guard let self, self.isAvailable, !self.started, self.subscribe() else { return }
             self.started = true
             self.roundsDone = 0
             let t = DispatchSource.makeTimerSource(queue: self.queue)
@@ -109,35 +119,40 @@ final class PerProcessNetworkMonitor: @unchecked Sendable {
         else if let q = queryAll { q(manager, done) }
     }
 
-    /// Stop querying (idle tier). The manager stays alive but goes quiet.
-    ///
-    /// The flow ENTRIES are kept and only their baselines dropped. NStat
-    /// announces a source once, when it is created, so an entry removed here
-    /// is never re-announced: the counts callback for that token finds
-    /// nothing and returns, and the flow stops being counted for as long as
-    /// it stays open. That is what made a torrent running at 7.3 MB/s read
-    /// 0 B for 13 s after one close and reopen — every flow that predated
-    /// the close was invisible from then on.
-    ///
-    /// Clearing the baselines gives the same accounting the old clear was
-    /// after: the next counts callback re-baselines from the current total,
-    /// so bytes moved while nobody was watching are not attributed to the
-    /// reopened session. `liveFlows` cannot grow unbounded meanwhile, since
-    /// the removed-callback still fires and prunes closed flows.
+    /// End the subscription (idle tier) and forget every flow. The next `start`
+    /// makes a new one, which announces every open connection again with a new
+    /// baseline, so bytes moved while nobody was watching are not counted.
     func stop() {
         queue.async { [weak self] in
-            guard let self else { return }
+            guard let self, self.started else { return }
             self.queryTimer?.cancel()
             self.queryTimer = nil
             self.started = false
             self.roundsDone = 0
-            for (token, var flow) in self.liveFlows {
-                flow.baseline = nil
-                flow.latest = 0
-                self.liveFlows[token] = flow
-            }
+            self.epoch += 1
+            self.destroy?(self.manager)
+            self.manager = nil
+            self.liveFlows.removeAll()
             self.retired.removeAll()
         }
+    }
+
+    /// Ask the system for every connection, open now or later. On `queue`.
+    private func subscribe() -> Bool {
+        epoch += 1
+        let mine = epoch
+        guard let made = create?(kCFAllocatorDefault, queue, { [weak self] source in
+            guard let self, self.epoch == mine else { return }
+            self.onNewSource(source, epoch: mine)
+        }) else {
+            isAvailable = false
+            log.info("netstat unavailable: NStatManagerCreate returned nil")
+            return false
+        }
+        manager = made
+        addTCP?(made)
+        addUDP?(made)
+        return true
     }
 
     /// Monotonic cumulative rx+tx bytes per pid, for the coordinator to
@@ -184,6 +199,7 @@ final class PerProcessNetworkMonitor: @unchecked Sendable {
 
         guard
             let create = fn("NStatManagerCreate", CreateT.self),
+            let destroy = fn("NStatManagerDestroy", AddAllT.self),
             let sDesc = fn("NStatSourceSetDescriptionBlock", SrcBlockT.self),
             let sCounts = fn("NStatSourceSetCountsBlock", SrcBlockT.self),
             let sRemoved = fn("NStatSourceSetRemovedBlock", RemovedBlockT.self),
@@ -207,30 +223,24 @@ final class PerProcessNetworkMonitor: @unchecked Sendable {
         self.queryDescription = queryDesc
         self.kPID = pidK; self.kRx = rxK; self.kTx = txK; self.kName = nameK
 
-        let mgr = create(kCFAllocatorDefault, queue) { [weak self] source in
-            self?.onNewSource(source)
-        }
-        guard let mgr else {
-            log.info("netstat unavailable: NStatManagerCreate returned nil")
-            return
-        }
-        self.manager = mgr
-        addTCP(mgr)
-        addUDP(mgr)
+        self.create = create
+        self.destroy = destroy
+        self.addTCP = addTCP
+        self.addUDP = addUDP
         self.isAvailable = true
         log.info("netstat available — per-process network counters online")
     }
 
     // MARK: - Source callbacks (all on `queue`)
 
-    private func onNewSource(_ source: UnsafeMutableRawPointer?) {
+    private func onNewSource(_ source: UnsafeMutableRawPointer?, epoch mine: Int) {
         guard let source, let setDesc, let setCounts else { return }
         let token = UInt(bitPattern: source)
         liveFlows[token] = Flow(pid: 0, baseline: nil, latest: 0)
         queryDescription?(source)   // force early pid/name resolution
 
         setDesc(source) { [weak self] desc in
-            guard let self, let desc, let kPID = self.kPID else { return }
+            guard let self, self.epoch == mine, let desc, let kPID = self.kPID else { return }
             let pid = self.number(desc, kPID).map { Int32(truncatingIfNeeded: $0) } ?? 0
             if var flow = self.liveFlows[token] {
                 flow.pid = pid
@@ -238,7 +248,7 @@ final class PerProcessNetworkMonitor: @unchecked Sendable {
             }
         }
         setCounts(source) { [weak self] counts in
-            guard let self, let counts, let kRx = self.kRx, let kTx = self.kTx else { return }
+            guard let self, self.epoch == mine, let counts, let kRx = self.kRx, let kTx = self.kTx else { return }
             let total = (self.number(counts, kRx) ?? 0) &+ (self.number(counts, kTx) ?? 0)
             if var flow = self.liveFlows[token] {
                 // First count establishes the baseline (so a pre-existing
@@ -253,7 +263,7 @@ final class PerProcessNetworkMonitor: @unchecked Sendable {
         // bounds `liveFlows` to currently-open flows.
         if let setRemoved {
             setRemoved(source) { [weak self] in
-                guard let self, let flow = self.liveFlows.removeValue(forKey: token),
+                guard let self, self.epoch == mine, let flow = self.liveFlows.removeValue(forKey: token),
                       flow.pid > 0, let base = flow.baseline, flow.latest >= base else { return }
                 self.retired[flow.pid, default: 0] &+= flow.latest - base
             }

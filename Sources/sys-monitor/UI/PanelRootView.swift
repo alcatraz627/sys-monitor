@@ -131,6 +131,7 @@ enum PanelHints {
     static let interfaces = "Each connection; VPN traffic is inside the others"
 
     static let power = "Power draw of CPU, GPU and Neural Engine"
+    static let measureAgain = "Measure the folders again"
     static let powerWaiting = "Power reading not ready"
     static let powerApps = "What the processes drew; this Mac gives no CPU total"
 
@@ -973,6 +974,19 @@ struct PanelRootView: View {
                 }
                 .lineLimit(1)
                 .truncationMode(.middle)
+                if !diskUsage.scanning, let at = diskUsage.finishedAt {
+                    Spacer(minLength: 4)
+                    Button(action: { diskUsage.scanIfStale(maxAge: 0) }) {
+                        HStack(spacing: 3) {
+                            Text(at.timeIntervalSinceNow > -60 ? "now" : at.formatted(.relative(presentation: .numeric, unitsStyle: .narrow)))
+                            Image(systemName: "arrow.clockwise")
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .explain(PanelHints.measureAgain)
+                    .accessibilityLabel(PanelHints.measureAgain)
+                }
             }
             .foregroundStyle(.tertiary)
             .padding(.top, 1)

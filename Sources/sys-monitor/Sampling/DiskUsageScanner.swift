@@ -5,9 +5,9 @@ import Foundation
 ///
 /// A scan measures each top-level folder in turn with `du` and publishes the
 /// running result, largest first, so the big ones show up as they are found.
-/// It runs only when asked, at low priority, and a finished scan is reused for
-/// fifteen minutes: measuring a home folder reads every file's metadata, which
-/// can take minutes and is not something to repeat on every panel open.
+/// It runs only when asked, at low priority, and a finished scan is kept for a
+/// day, across launches: measuring a home folder reads every file's metadata,
+/// which can take minutes, and folders do not change size much in an afternoon.
 ///
 /// macOS asks the user before an app may look inside Desktop, Documents and
 /// Downloads. A folder the user declines is left out of the result.
@@ -65,8 +65,30 @@ final class DiskUsageScanner: ObservableObject {
     }
     static var preview: Preview?
 
-    /// Start a scan unless one is running or a recent one can be reused.
-    func scanIfStale(maxAge: TimeInterval = 15 * 60) {
+    /// A finished scan as it is stored.
+    private struct Saved: Codable {
+        struct Folder: Codable { var path: String; var bytes: UInt64 }
+        var at: Date
+        var folders: [Folder]
+    }
+    private static let key = "largestFolders"
+
+    private func restore() {
+        guard entries.isEmpty, finishedAt == nil, let data = UserDefaults.standard.data(forKey: Self.key),
+              let s = try? JSONDecoder().decode(Saved.self, from: data), !s.folders.isEmpty else { return }
+        entries = s.folders.map { Entry(path: $0.path, name: ($0.path as NSString).lastPathComponent, bytes: $0.bytes) }
+        finishedAt = s.at
+        complete = true
+    }
+
+    private func save() {
+        guard let at = finishedAt, !entries.isEmpty else { return }
+        let s = Saved(at: at, folders: entries.prefix(12).map { .init(path: $0.path, bytes: $0.bytes) })
+        UserDefaults.standard.set(try? JSONEncoder().encode(s), forKey: Self.key)
+    }
+
+    /// Start a scan unless one is running or the last one can be reused.
+    func scanIfStale(maxAge: TimeInterval = 24 * 3600) {
         if let p = Self.preview {
             entries = p.entries
             streaming = !p.keepsOldList
@@ -85,7 +107,8 @@ final class DiskUsageScanner: ObservableObject {
             return
         }
         if scanning { return }
-        if let done = finishedAt, Date().timeIntervalSince(done) < maxAge { return }
+        restore()
+        if let done = finishedAt, !entries.isEmpty, Date().timeIntervalSince(done) < maxAge { return }
         generation += 1
         let gen = generation
         // A list that is already on screen stays until the new one replaces it
@@ -134,6 +157,7 @@ final class DiskUsageScanner: ObservableObject {
                 self.scanning = false
                 self.currentFolder = nil
                 self.finishedAt = Date()
+                self.save()
             }
         }
     }
