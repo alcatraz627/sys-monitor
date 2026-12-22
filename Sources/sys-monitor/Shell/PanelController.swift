@@ -124,6 +124,16 @@ final class PanelController {
     /// Open the panel if it is closed. A second launch of the app asks for this.
     func show() { if !isVisible { open() } }
 
+    /// Opens the panel on one of its sections, or on a search.
+    func show(section: SettingsStore.PanelSection?, find name: String? = nil) {
+        if let section { settings.expandedSections.insert(section) }
+        show()
+        if let name {
+            if !settings.listView.hasRows { settings.listView = .processes }
+            panelState.search = name
+        }
+    }
+
     @objc func toggle() {
         if isVisible { close(); return }
         // The press that closed the panel as an outside click was on the icon after all.

@@ -2,6 +2,20 @@
 
 Newest first. The version is in `VERSION`. `RELEASING.md` has the release steps.
 
+## 1.7.0 (2026-12-23)
+
+### Added
+
+- Five more desktop widgets: The week, Memory, Storage, Your apps and Left behind. A click
+  on one opens the panel at that place, and a row opens its process.
+- Settings > Speed says what each of your own apps costs over the past day, its widget
+  counted in, and marks a heavy one. Your other apps read the same figures from here.
+- The large widgets, Memory, Storage and Left behind say what sys-monitor itself costs.
+
+### Fixed
+
+- The widget no longer goes blank after an update.
+
 ## 1.6.3 (2026-12-22)
 
 ### Fixed

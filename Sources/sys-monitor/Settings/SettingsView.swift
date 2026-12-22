@@ -386,6 +386,7 @@ struct SettingsView: View {
             }
             .found("open-cadence", currentID)
         }
+        YourApps().found("your-apps", currentID)
         Section { OwnCost() }
     }
 
@@ -608,6 +609,7 @@ struct SettingItem: Identifiable {
     static let all: [SettingItem] = BarCell.allCases.map {
         .init(id: "cell-\($0.rawValue)", title: "\($0.displayName) in the menu bar", page: .menubar, words: "reading order")
     } + [
+        .init(id: "your-apps", title: "What your apps cost", page: .speed, words: "cost cpu memory widget heavy battery"),
         .init(id: "units", title: "Units", page: .menubar, words: "throughput bytes bits per second rate"),
         .init(id: "compact", title: "Compact", page: .menubar, words: "small tight glyph"),
         .init(id: "adapt", title: "Fewer readings on a notched display", page: .menubar, words: "narrow laptop cramped"),

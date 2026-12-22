@@ -83,7 +83,7 @@ Here `sys-monitor` is `sys-monitor.app/Contents/MacOS/sys-monitor`. Start with
 [`AGENTS.md`](AGENTS.md) and [`docs/README.md`](docs/README.md).
 [`RELEASING.md`](RELEASING.md) covers a release.
 
-**Requirements:** macOS 13 or newer on Apple Silicon. The desktop widget needs macOS 14.
+**Requirements:** macOS 13 or newer on Apple Silicon. The desktop widgets need macOS 14.
 The source has Intel fallbacks, where power reads "unavailable", but releases carry no
 Intel build.
 
@@ -102,7 +102,7 @@ Intel build.
 | **Diagnosis** | One button copies what is wrong and what is behind it, as text for a bug report, a colleague or an agent. `--diagnose` prints it, and `--why next-server` says what happened to a process that is gone. |
 | **Safeguard** | On a Mac that runs zrecover: what it is watching, what it stopped and why, and its limits as settings. Absent without it. |
 | **Colours that mean trouble** | CPU turns warm when work is queueing, not when it is busy. Memory turns warm when macOS is reclaiming it, not at a percentage. Storage goes by the room left. |
-| **Desktop widget** | The past day in three sizes, for the desktop or Notification Centre. macOS redraws it a few times an hour. |
+| **Desktop widgets** | Six: the past day, the week, memory, storage and when it will be full, what your own apps cost, and what was left running. macOS redraws them a few times an hour. |
 | **Alerts** | A notification when CPU or memory stays high, off until you switch it on, or when an app or project passes a memory limit you set. |
 | **Looks** | Five ways to draw graphs, four for bars and three for cores, chosen by picture. |
 | **Settings** | A live preview of what each page controls, light or dark, three sizes, the docs as tabs, and search with ⌘F. |

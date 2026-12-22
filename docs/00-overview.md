@@ -68,6 +68,7 @@ main thread (AppKit + SwiftUI)                 background serial queue
 | `BatterySampler.swift` | Public IOKit power-sources |
 | `DiskSpaceSampler.swift` · `LoadSampler.swift` | Free space as Finder counts it · `getloadavg` and uptime |
 | `ProcessNaming.swift` · `SystemProcesses.swift` | What a process is in plain words, from its path, arguments and working folder; the table of macOS services |
+| `CostBook.swift` · `WidgetState.swift` | What each app costs; what the widgets need from the app, their links, and the week and storage sums |
 | `History.swift` · `HistoryStore.swift` | The minute recorder; the files, their totals and the thinning (the widget compiles the second) |
 | `HeatSampler.swift` | How far macOS is slowing the Mac to cool it |
 | `Leftovers.swift` | Which processes a closed session left behind: the signs, the reading, the quit |
@@ -163,7 +164,8 @@ dev-build self-terminator.
 | Left behind by closed sessions | `Leftovers.find` ← `LeftoverModel` (open panel, every 30 s) → `PanelLeftBehind` |
 | Size | `UISize` ← `SettingsStore.uiSize`; `PanelController.resized` |
 | Panel fed only while open | `PanelController.panelStore` |
-| Desktop and Notification Centre widget | `Widget/`, built by `build.sh --install` and `release.sh` |
+| Desktop and Notification Centre widgets | `Widget/`, built by `build.sh --install` and `release.sh`. What they need from the app: `HistoryKeeper.serve` → `WidgetState` → `WidgetHost` |
+| What each app costs | `HistoryKeeper` → `CostBook` → `shared/cost.json` → `YourApps`, the widgets, the other apps |
 | Per-interface network split | `NetworkSampler` + `SamplingCoordinator.perInterfaceRates` |
 | Watch-a-process (pin) | `SettingsStore.pinnedPids` + `ProcessRows` ranking |
 | Kill / Focus / Copy / Reveal | `ProcessDetail` (`ExpandedRow`) |

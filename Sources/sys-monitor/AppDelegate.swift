@@ -22,6 +22,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var testHookSources: [DispatchSourceSignal] = []
     private var quitSource: DispatchSourceSignal?
     private let historyKeeper = HistoryKeeper()
+    private let widgets = WidgetHost(folder: "sys-monitor")
+    private var widgetTimer: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let settings = SettingsStore()
@@ -251,6 +253,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         AppMenu.install(appName: "sys-monitor", settings: (self, #selector(openSettings)))
 
         coordinator.startIdleTier()
+        if !CommandLine.arguments.contains("--dev-autoquit") { startWidgets() }
 
         // Being asked to quit from outside (an install, a shutdown) ends the
         // app the same way Quit does. Left to the default, a folder measurement
@@ -289,6 +292,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         PauseModel.shared.resumeAll()
         coordinator?.shutdown()
         historyKeeper.stop()
+    }
+
+    // MARK: - Desktop widgets
+
+    private func startWidgets() {
+        widgets.start()
+        widgets.on("LookAgain") { [weak self] in
+            self?.serveWidgets()
+            self?.historyKeeper.lookAgain()
+        }
+        serveWidgets()
+        // Notices a widget that was taken away, so its work stops.
+        let t = Timer(timeInterval: 1800, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.serveWidgets() } }
+        t.tolerance = 300
+        RunLoop.main.add(t, forMode: .common)
+        widgetTimer = t
+    }
+
+    private func serveWidgets() {
+        WidgetHost.placed { [historyKeeper, weak self] kinds in
+            historyKeeper.serve(kinds) { [weak self] state in
+                Task { @MainActor [weak self] in self?.publish(state) }
+            }
+        }
+    }
+
+    private func publish(_ read: WidgetState) {
+        var state = read
+        let kept = settings?.keptLeftovers ?? []
+        state.left = state.left?.filter { !kept.contains("\($0.title)|\($0.detail ?? "")") }
+        widgets.publish(state, headline: state.headline)
+    }
+
+    /// A click on a widget. It opens a place and changes nothing.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard let place = urls.lazy.compactMap(WidgetPlace.init).first else { return }
+        switch place {
+        case .day: panelController?.show(section: .day)
+        case .memory: panelController?.show(section: .mem)
+        case .storage: panelController?.show(section: .storage)
+        case .left: panelController?.show(section: .leftovers)
+        case .find(let name): panelController?.show(section: nil, find: name)
+        case .apps:
+            SettingsPage.speed.choose()
+            settingsWindowController?.show()
+        }
     }
 
     @objc private func systemDidWake() {

@@ -51,9 +51,12 @@ unprivileged app.
 - Free space has a fast part, read each time, and a slow part (120 ms), asked for off to
   the side once a minute.
 
-## The widget
+## The widgets
 
-It reads the history file the app already writes, so the app does nothing for it.
+They read files the app already writes. Two need the app to look at processes for them,
+Memory (once a minute, in the history's own pass) and Left behind (every half hour), and
+the app does that only while a person has that widget on the desktop.
+What each app costs is added up in the same pass: one path lookup a process.
 The largest read, two full days, takes 50 ms of CPU. macOS allows a widget 40 to 70
 redraws a day, and this one asks for one no sooner than every 15 minutes.
 Check it with `ps -o etime,time,rss -p $(pgrep SysMonitorWidget)` twice, a minute

@@ -15,7 +15,7 @@ that it must not add to the load it measures.
 | Model | `Sources/sys-monitor/Model/` | Snapshots, the verdict, the stores the UI reads |
 | UI | `Sources/sys-monitor/UI/`, `Settings/` | The SwiftUI panel, a file a section in `UI/Panel/`, and settings. `UISize.swift` scales both |
 | Self-test | `Sources/sys-monitor/SelfTest.swift` | The decision and parsing checks, run by `--self-test` |
-| Widget | `Widget/` | The desktop widget, built into the installed copy and the release only |
+| Widgets | `Widget/`, `Vendor/ClaudeMacWidget` (the kit's half) | The six desktop widgets, built into the installed copy and the release only |
 | Guide | `docs/guide/` | What Settings > Docs shows, a tab a file. Change it with the feature |
 | Icon | `assets/icon.svg`, `assets/make-icon.sh` | The app icon source and the script that makes the `.icns` |
 | Version | `VERSION` | The one place it is written; `build.sh` stamps it |
@@ -90,10 +90,13 @@ the self-test fails on one that does not.
 - Listing processes runs only while the panel is open, and once a minute for the history.
 - Process arguments can hold passwords and whole prompts. Only a script's file name, a
   project folder or a session's label may be shown, stored or printed.
-- `--json` is a contract with other tools: `docs/19-phone-contract.md`.
+- `--json` is a contract with other tools: `docs/19-phone-contract.md`. So is
+  `~/Library/Application Support/sys-monitor/shared/cost.json`, which the other apps read
+  their own cost from (`AppCost` in the kit). It holds app names and numbers only.
 - `Sampling/` and `Model/` name no type from a screen, and a command runs through `Command.run`, with a limit.
 - No sandbox, no root, no entitlements in the app. The widget is sandboxed, as macOS
-  requires, and may read only the history folder.
+  requires, and may read only the app's own folder. Its button asks for a fresh reading and
+  its links open a place; neither ever acts, because anything on the Mac can send the same.
 - Every measurement in `UI/` and `Settings/` is written `12.pt`, so the size setting reaches
   it. The self-test fails on a bare one.
 - A process is called left behind only when every sign in `Sampling/Leftovers.swift` agrees.

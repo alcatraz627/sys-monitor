@@ -1,0 +1,85 @@
+import ClaudeMacKit
+import Foundation
+
+/// What each of the owner's own apps costs this Mac, kept for a day and left
+/// in one small file that the apps read their own line from.
+///
+/// It adds up the processes the minute's history has already listed, so it
+/// costs one path lookup a process and one small write. Only app names and
+/// numbers go in the file: no script, project or argument.
+struct CostBook {
+    struct Use { var path: String; var seconds: Double; var bytes: UInt64 }
+    static let hoursKept = 24
+
+    private(set) var apps: [String: AppCost]
+    private let folder: URL
+    private var named: [String: (id: String, name: String)] = [:]
+
+    init(folder: URL = AppCost.folder, now: Date = Date()) {
+        self.folder = folder
+        // A day survives a relaunch, however long ago the file was written.
+        let old = AppCost.Sheet.read(from: folder, now: now, freshFor: 86_400)?.apps ?? []
+        apps = Dictionary(old.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+    }
+
+    /// The outermost app bundle a program belongs to, when it is one of the
+    /// owner's own: under their home folder, and not a build or a download.
+    static func bundle(of path: String, home: String = NSHomeDirectory()) -> String? {
+        guard path.hasPrefix(home + "/"), let end = path.range(of: ".app/") else { return nil }
+        let app = String(path[..<end.lowerBound]) + ".app"
+        let inside = app.dropFirst(home.count + 1).split(separator: "/")
+        guard inside.first != "Library", !inside.contains(where: { elsewhere.contains(String($0)) }) else { return nil }
+        return app
+    }
+
+    private static let elsewhere: Set<String> = [".build", ".cache", ".Trash", "node_modules", "DerivedData"]
+
+    /// Counts one minute. An app that is not running keeps the hours it had.
+    mutating func add(_ uses: [Use], span: Double, now: Date = Date(), home: String = NSHomeDirectory(),
+                      name: (String) -> (id: String, name: String)? = CostBook.read) {
+        let hour = Int(now.timeIntervalSince1970) / 3600
+        var sum: [String: (name: String, cpu: Double, widget: Double, bytes: UInt64)] = [:]
+        for u in uses {
+            guard let app = Self.bundle(of: u.path, home: home) else { continue }
+            if named[app] == nil { named[app] = name(app) }
+            guard let who = named[app] else { continue }
+            var s = sum[who.id] ?? (who.name, 0, 0, 0)
+            s.cpu += u.seconds
+            if u.path.contains("/Contents/PlugIns/") { s.widget += u.seconds }
+            s.bytes += u.bytes
+            sum[who.id] = s
+        }
+        for (id, s) in sum {
+            var a = apps[id] ?? AppCost(id: id, name: s.name, cpu: 0, mem: 0, hours: [])
+            a.name = s.name
+            var h = a.hours.last?.h == hour ? a.hours.removeLast() : .init(h: hour, c: 0, w: 0, s: 0)
+            h.c = Self.round3(h.c + s.cpu)
+            h.w = Self.round3(h.w + s.widget)
+            h.s += span.rounded()
+            a.hours.append(h)
+            apps[id] = a
+        }
+        for id in apps.keys {
+            apps[id]?.cpu = span > 0 ? Self.round5((sum[id]?.cpu ?? 0) / span) : 0
+            apps[id]?.mem = Int((sum[id]?.bytes ?? 0) / 1_048_576)
+            apps[id]?.hours.removeAll { $0.h <= hour - Self.hoursKept }
+        }
+        apps = apps.filter { !$0.value.hours.isEmpty }
+    }
+
+    func save(now: Date = Date()) {
+        let sheet = AppCost.Sheet(at: Int(now.timeIntervalSince1970), apps: apps.values.sorted { ($0.day, $1.name) > ($1.day, $0.name) })
+        guard let data = try? JSONEncoder().encode(sheet) else { return }
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try? data.write(to: folder.appendingPathComponent("cost.json"), options: .atomic)
+    }
+
+    static func read(_ app: String) -> (id: String, name: String)? {
+        guard let b = Bundle(path: app), let id = b.bundleIdentifier else { return nil }
+        return (id, b.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
+                    ?? ((app as NSString).lastPathComponent as NSString).deletingPathExtension)
+    }
+
+    private static func round3(_ v: Double) -> Double { (v * 1000).rounded() / 1000 }
+    private static func round5(_ v: Double) -> Double { (v * 100_000).rounded() / 100_000 }
+}

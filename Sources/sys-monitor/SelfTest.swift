@@ -1,5 +1,6 @@
-import Foundation
 import AppKit
+import ClaudeMacKit
+import Foundation
 import SwiftUI
 
 // Boundary-check harness, run via `sys-monitor --self-test` (exits 0 if all
@@ -1504,6 +1505,50 @@ func runSelfTest() -> Int32 {
         check("time adds up by app", s.users.first?.name == "build" && s.minutes == 40, "\(s.users)")
         let thin = Headless.points(day, atMost: 10)
         check("thinning keeps the spikes", thin.count <= 10 && thin.contains { $0.cpu == 0.9 }, "\(thin.count)")
+    }
+
+    print("What each app costs, and the widgets")
+    do {
+        let home = "/Users/x", at = Date(timeIntervalSince1970: 1_800_000_000)
+        check("only the owner's own apps count, by their outermost bundle",
+              CostBook.bundle(of: "/Users/x/Applications/A.app/Contents/PlugIns/W.appex/Contents/MacOS/W", home: home) == "/Users/x/Applications/A.app"
+              && CostBook.bundle(of: "/Users/x/Code/a/A.app/Contents/Frameworks/B.app/Contents/MacOS/B", home: home) == "/Users/x/Code/a/A.app"
+              && CostBook.bundle(of: "/Users/x/.config/lm/D.app/Contents/MacOS/D", home: home) == "/Users/x/.config/lm/D.app"
+              && ["/Applications/C.app/Contents/MacOS/C", "/Users/x/Library/D.app/Contents/MacOS/D", "/Users/x/r/.build/E.app/Contents/MacOS/E",
+                  "/Users/x/r/node_modules/F.app/Contents/MacOS/F", "/Users/x/bin/tool"].allSatisfy { CostBook.bundle(of: $0, home: home) == nil })
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("costs-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        var book = CostBook(folder: dir)
+        func add(_ uses: [CostBook.Use], _ minutes: Double) {
+            book.add(uses, span: 60, now: at.addingTimeInterval(minutes * 60), home: home) { _ in ("a", "A") }
+        }
+        let app = "/Users/x/Applications/A.app/Contents/"
+        add([.init(path: app + "MacOS/A", seconds: 5, bytes: 50 << 20), .init(path: app + "PlugIns/W.appex/Contents/MacOS/W", seconds: 1, bytes: 10 << 20)], 0)
+        let a = book.apps["a"]
+        check("an app's cost takes in its widget", a.map { abs($0.cpu - 0.1) < 1e-6 && abs($0.widget - 1.0 / 60) < 1e-6 && $0.mem == 60 } == true, "\(String(describing: a))")
+        book.save(now: at)
+        book = CostBook(folder: dir, now: at)
+        add([], 1)
+        check("the day is kept over a relaunch, and closed is not zero use",
+              AppCost.Sheet.read(from: dir, now: at)?["a"]?.hours.count == 1 && book.apps["a"].map { $0.mem == 0 && abs($0.day - 0.1) < 1e-6 } == true)
+        add([], 25 * 60)
+        check("a day later it is gone", book.apps.isEmpty)
+
+        let places: [WidgetPlace] = [.day, .memory, .storage, .left, .apps, .find("Google Chrome"), .find("a/b?c#d")]
+        check("a widget's link comes back as the place it named", places.allSatisfy { WidgetPlace($0.url) == $0 }, "\(places.map { WidgetPlace($0.url) })")
+        check("any other link is refused", ["sysmonitor://quit", "sysmonitor://find/", "https://memory", "sysmonitor:"].allSatisfy { WidgetPlace(URL(string: $0)!) == nil })
+
+        func free(_ day: Int, _ gb: Int?) -> StorageTrend.Minute { .init(t: 1_800_000_000 + day * 86_400, free: gb) }
+        let filling = StorageTrend((0..<10).map { free($0, 200 - $0 * 10) }), cleared = StorageTrend((0..<10).map { free($0, $0 == 9 ? 260 : 200 - $0 * 10) })
+        check("a disk that fills says when", filling.daysLeft == 11, "\(String(describing: filling.daysLeft))")
+        check("one clear-out does not hide the trend", cleared.perDay.map { $0 < -5 } == true, "\(String(describing: cleared.perDay))")
+        check("three days are too few to say", StorageTrend((0..<3).map { free($0, 200 - $0 * 10) }).perDay == nil && StorageTrend((0..<10).map { free($0, 200) }).daysLeft == nil)
+
+        var utc = Calendar(identifier: .gregorian); utc.timeZone = TimeZone(identifier: "UTC")!
+        let noon = utc.date(bySettingHour: 12, minute: 30, second: 0, of: at)!, t = Int(noon.timeIntervalSince1970)
+        let grid = WeekGrid([.init(t: t, cpu: 0.2, queue: 0, span: 60), .init(t: t - 60, cpu: 0.6, queue: 2, span: 60), .init(t: t - 86_400, cpu: 0.5, queue: 0, span: 60)], now: noon, calendar: utc)
+        check("the week puts each minute in its hour, today last",
+              grid.rows.count == 7 && grid.rows[6].hours[12] == .init(cpu: 0.4, queued: true) && grid.rows[5].hours[12]?.queued == false && grid.rows[6].hours[11] == nil && grid.peakHour == 12)
     }
 
     print("Left behind")

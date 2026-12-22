@@ -24,6 +24,15 @@ final class HistoryKeeper: @unchecked Sendable {
     private let heat = HeatSampler()
 
     private var before: Reading?
+    private var costs = CostBook()
+
+    /// The widgets that need this to look at processes for them.
+    private var serving: Set<String> = []
+    private var state = WidgetState()
+    private var leftLookedAt = -Double.infinity
+    private var onWidgets: (@Sendable (WidgetState) -> Void)?
+    /// Looking for what was left behind starts a program, so it is rare.
+    static let leftEvery: TimeInterval = 30 * 60
 
     private struct Reading {
         var at: TimeInterval
@@ -53,7 +62,58 @@ final class HistoryKeeper: @unchecked Sendable {
             watch.limits = limits
             watch.quiet = quiet
         }
-        records || !limits.isEmpty ? start() : stop()
+        queue.async { [self] in wanted ? start() : stop() }
+    }
+
+    private var wanted: Bool { records || !watch.limits.isEmpty || !serving.isEmpty }
+
+    /// Which widgets a person has added. With none, nothing is done for them.
+    func serve(_ kinds: Set<String>, _ onWidgets: @escaping @Sendable (WidgetState) -> Void) {
+        queue.async { [self] in
+            self.onWidgets = onWidgets
+            let now = kinds.intersection(WidgetKind.served), new = !now.subtracting(serving).isEmpty
+            serving = now
+            wanted ? start() : stop()
+            if new { lookNow() }
+        }
+    }
+
+    /// A widget asked for a fresh reading.
+    func lookAgain() { queue.async { [self] in lookNow() } }
+
+    private func lookNow() {
+        leftLookedAt = -.infinity
+        // Without an earlier reading there is no CPU rate, and the minute does it.
+        guard let before, let now = read(), now.reading.at - before.at > 2 else { return }
+        feedWidgets(since: before, now: now)
+    }
+
+    private func feedWidgets(since before: Reading, now: Now) {
+        guard !serving.isEmpty else { return }
+        if serving.contains(WidgetKind.memory) {
+            let rows = now.procs.map { (owner: namer.identity(pid: $0.pid, name: $0.name).owner, seconds: 0.0, bytes: $0.displayMemoryBytes) }
+            state.memory = .init(pressure: Self.pressure(), top: Self.totals(rows, keep: 5, byMemory: true))
+        } else { state.memory = nil }
+        if serving.contains(WidgetKind.left) {
+            if now.reading.at - leftLookedAt >= Self.leftEvery {
+                leftLookedAt = now.reading.at
+                let span = now.reading.at - before.at
+                let all = now.procs.map { raw -> ProcSample in
+                    var s = ProcSample(raw: raw, cpu: Self.spent(raw, since: before.used) / span, diskBps: 0, netBps: 0)
+                    s.identity = namer.identity(pid: raw.pid, name: raw.name)
+                    return s
+                }
+                state.left = Leftovers.find(in: all).map {
+                    .init(title: $0.title, detail: $0.detail, started: Int($0.started.timeIntervalSince1970), mb: Int($0.bytes / 1_048_576))
+                }
+            }
+        } else { state.left = nil }
+        onWidgets?(state)
+    }
+
+    private static func pressure() -> Int {
+        var raw: Int32 = 1, size = MemoryLayout<Int32>.size
+        return sysctlbyname("kern.memorystatus_vm_pressure_level", &raw, &size, nil, 0) == 0 ? Int(raw) : 1
     }
 
     func start() {
@@ -82,7 +142,16 @@ final class HistoryKeeper: @unchecked Sendable {
         guard let now = read() else { before = nil; return }
         defer { before = now.reading }
         guard let before, let minute = Self.minute(from: before, to: now, namer: namer, hot: heat.read() >= .slowed) else { return }
-        if records { store.append(minute) }
+        if records {
+            store.append(minute)
+            costs.add(now.procs.compactMap { p in
+                ProcessIntrospection.executablePath(for: p.pid).map {
+                    .init(path: $0, seconds: Self.spent(p, since: before.used), bytes: p.displayMemoryBytes)
+                }
+            }, span: now.reading.at - before.at)
+            costs.save()
+        }
+        feedWidgets(since: before, now: now)
         guard !watch.limits.isEmpty else { return }
         var held: [String: Double] = [:]
         for p in now.procs {
@@ -144,10 +213,7 @@ final class HistoryKeeper: @unchecked Sendable {
                               now: [ProcRaw], namer: ProcessNamer) -> (apps: [HistoryUser], projects: [HistoryUser]) {
         var spent: [(raw: ProcRaw, seconds: Double)] = []
         for p in now {
-            // A process that was not there a minute ago did all its work since.
-            let old = before[p.pid].flatMap { $0.name == p.name ? $0.cpuNs : nil } ?? 0
-            guard p.cpuTimeNs > old else { continue }
-            let s = Double(p.cpuTimeNs - old) / 1e9
+            let s = Self.spent(p, since: before)
             if s >= 0.05 { spent.append((p, s)) }
         }
         namer.forget(except: Set(now.map(\.pid)))
@@ -157,15 +223,22 @@ final class HistoryKeeper: @unchecked Sendable {
                 totals(rows.compactMap { r in r.id.project.map { ($0, r.seconds, r.bytes) } }, keep: namesKept))
     }
 
+    /// CPU seconds since the last reading. A process that was not there a
+    /// minute ago did all its work since.
+    private static func spent(_ p: ProcRaw, since before: [Int32: (cpuNs: UInt64, name: String)]) -> Double {
+        let old = before[p.pid].flatMap { $0.name == p.name ? $0.cpuNs : nil } ?? 0
+        return p.cpuTimeNs > old ? Double(p.cpuTimeNs - old) / 1e9 : 0
+    }
+
     /// Add up what each app used, busiest first.
-    static func totals(_ rows: [(owner: String, seconds: Double, bytes: UInt64)], keep: Int) -> [HistoryUser] {
+    static func totals(_ rows: [(owner: String, seconds: Double, bytes: UInt64)], keep: Int, byMemory: Bool = false) -> [HistoryUser] {
         var sum: [String: (c: Double, m: UInt64)] = [:]
         for r in rows {
             let old = sum[r.owner] ?? (0, 0)
             sum[r.owner] = (old.c + r.seconds, old.m + r.bytes)
         }
         return sum.map { HistoryUser(n: $0.key, c: round2($0.value.c), m: Int($0.value.m / 1_048_576)) }
-            .sorted { ($0.c, $1.n) > ($1.c, $0.n) }
+            .sorted { byMemory ? ($0.m, $1.n) > ($1.m, $0.n) : ($0.c, $1.n) > ($1.c, $0.n) }
             .prefix(keep).map { $0 }
     }
 

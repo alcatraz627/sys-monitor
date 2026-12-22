@@ -39,8 +39,18 @@ appears only when the difference is large: 1 GB of memory, 20 minutes of CPU, or
 ⌘ keys work while you type. The key that opens the panel can be changed in Settings >
 Keyboard.
 
-## Desktop widget
+## Desktop widgets
 
-Right-click the desktop, choose Edit Widgets, and search for sys-monitor. It shows the past
-day in three sizes. macOS decides when it redraws, a few times an hour, so the panel is
-always the fresher of the two. It needs macOS 14.
+Right-click the desktop, choose Edit Widgets, and search for sys-monitor. They need macOS 14.
+
+| Widget | The question it answers | A click opens |
+|---|---|---|
+| The past day | How hard did this Mac work, and for what? | The day |
+| The week | Which hours are the busiest? A red square with a dot had work waiting | The day |
+| Memory | Is it tight, and who holds it? | Memory, or the process of a row |
+| Storage | How long until the disk is full, at the pace of the last two weeks? | Storage |
+| Your apps | What do my own apps and their widgets cost? | Settings > Speed |
+| Left behind | What is still running that nobody needs? | The list. Quitting is done there |
+
+macOS decides when a widget redraws, a few times an hour, so the panel is always the fresher
+of the two. The round arrow on Memory and Left behind asks for a fresh reading.

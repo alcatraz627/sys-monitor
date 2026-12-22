@@ -47,6 +47,10 @@ public struct HistoryUser: Codable, Sendable, Equatable {
     public var m: Int
 }
 
+/// Any part of a minute's line, so a reader takes only the fields it needs.
+protocol HistoryStamped { var t: Int { get } }
+extension HistoryMinute: HistoryStamped {}
+
 /// The history on disk: one file a day, one line a minute, two weeks kept.
 struct HistoryStore: Sendable {
     let folder: URL
@@ -73,14 +77,16 @@ struct HistoryStore: Sendable {
 
     /// The minutes since `start`, oldest first. A line that does not read (cut
     /// off by a crash) is left out.
-    func load(since start: Date, now: Date = Date()) -> [HistoryMinute] {
-        var out: [HistoryMinute] = []
+    func load(since start: Date, now: Date = Date()) -> [HistoryMinute] { load(HistoryMinute.self, since: start, now: now) }
+
+    func load<M: Decodable & HistoryStamped>(_ kind: M.Type, since start: Date, now: Date = Date()) -> [M] {
+        var out: [M] = []
         let decoder = JSONDecoder()
         var day = Calendar.current.startOfDay(for: start)
         while day <= now {
             if let data = try? Data(contentsOf: file(for: day)) {
                 for line in data.split(separator: 0x0A) {
-                    if let m = try? decoder.decode(HistoryMinute.self, from: line),
+                    if let m = try? decoder.decode(M.self, from: line),
                        m.t >= Int(start.timeIntervalSince1970) { out.append(m) }
                 }
             }
@@ -88,6 +94,18 @@ struct HistoryStore: Sendable {
             day = next
         }
         return out.sorted { $0.t < $1.t }
+    }
+
+    /// The last line of each day kept, oldest first, read from the end of each
+    /// file so two weeks cost next to nothing.
+    func lastOfEachDay<M: Decodable & HistoryStamped>(_ kind: M.Type) -> [M] {
+        files.sorted { $0.lastPathComponent < $1.lastPathComponent }.compactMap { url in
+            guard let f = try? FileHandle(forReadingFrom: url), let end = try? f.seekToEnd() else { return nil }
+            defer { try? f.close() }
+            try? f.seek(toOffset: end > 8192 ? end - 8192 : 0)
+            guard let tail = try? f.readToEnd() else { return nil }
+            return tail.split(separator: 0x0A).reversed().lazy.compactMap { try? JSONDecoder().decode(M.self, from: $0) }.first
+        }
     }
 
     func prune(now: Date = Date()) {

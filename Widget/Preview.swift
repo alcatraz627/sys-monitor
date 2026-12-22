@@ -2,39 +2,49 @@ import AppKit
 import SwiftUI
 import WidgetKit
 
-/// Draws the widget to image files, since macOS shows a widget only once a
-/// person has added it: every size, dark and light, with a day of history, with
-/// none, and with a day that ended hours ago.
+/// Draws every widget to image files, in each size and state, dark and light.
 @main
 struct Preview {
     @MainActor static func main() {
         let out = CommandLine.arguments.dropFirst().first ?? "."
-        let sizes: [(String, WidgetFamily, CGSize)] = [
-            ("small", .systemSmall, CGSize(width: 170, height: 170)),
-            ("medium", .systemMedium, CGSize(width: 364, height: 170)),
-            ("large", .systemLarge, CGSize(width: 364, height: 382)),
-        ]
-        let live = WidgetReading.now()
+        let live = WidgetReading.now(), now = live.date
         var day = live, none = live, stale = live
-        day.minutes = made(until: live.date)
+        day.minutes = made(until: now)
         none.minutes = []
-        stale.minutes = made(until: live.date.addingTimeInterval(-5 * 3600))
+        stale.minutes = made(until: now.addingTimeInterval(-5 * 3600))
         for (name, reading) in [("live", live), ("day", day), ("none", none), ("stale", stale)] {
-            for (size, family, box) in sizes {
-                for scheme in [ColorScheme.dark, .light] {
-                    let view = SysMonitorWidgetView(family: family, reading: reading)
-                        .padding(16).frame(width: box.width, height: box.height)
-                        .background(scheme == .dark ? Color(white: 0.16) : Color(white: 0.95))
-                        .environment(\.colorScheme, scheme)
-                    let r = ImageRenderer(content: view)
-                    r.scale = 2
-                    guard let image = r.cgImage,
-                          let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { continue }
-                    let file = "\(out)/widget-\(name)-\(size)-\(scheme == .dark ? "dark" : "light").png"
-                    try? png.write(to: URL(fileURLWithPath: file))
-                    print(file)
-                }
-            }
+            WidgetShots.draw("day-\(name)", [.systemSmall, .systemMedium, .systemLarge], to: out) { SysMonitorWidgetView(family: $0, reading: reading) }
+        }
+        let cost = AppCost(id: "a", name: "sys-monitor", cpu: 0.004, mem: 68, hours: [.init(h: 1, c: 11, w: 1, s: 3600)])
+        for (name, grid) in [("live", WeekWidget.read()), ("none", WeekGrid([], now: now))] {
+            WidgetShots.draw("week-\(name)", [.systemMedium, .systemLarge], to: out) { WeekView(family: $0, at: now, grid: grid, cost: cost) }
+        }
+        let top = [("Google Chrome", 9120), ("Claude Code", 7300), ("Android emulator", 4100), ("Visual Studio Code Helper", 2100), ("node", 900)]
+            .map { HistoryUser(n: $0.0, c: 0, m: $0.1) }
+        let sample = live.memory
+        for (name, v) in [("fine", MemoryView.Value(sample: sample, state: .init(pressure: 1, top: top))),
+                          ("short", .init(sample: sample, state: .init(pressure: 2, top: top))), ("noapp", .init(sample: sample))] {
+            WidgetShots.draw("memory-\(name)", [.systemSmall, .systemMedium], to: out) { MemoryView(family: $0, at: now, value: v, cost: cost) }
+        }
+        func trend(_ free: (Int) -> Int) -> StorageTrend {
+            StorageTrend((0..<14).map { .init(t: Int(now.timeIntervalSince1970) - (13 - $0) * 86_400, free: free($0)) })
+        }
+        for (name, t) in [("live", StorageWidget.read().trend), ("filling", trend { 400 - $0 * 12 }), ("steady", trend { 300 + $0 % 2 }), ("none", StorageTrend([]))] {
+            WidgetShots.draw("storage-\(name)", [.systemSmall, .systemMedium], to: out) { StorageView(family: $0, at: now, value: .init(now: live.storage, trend: t), cost: cost) }
+        }
+        let hour = Int(now.timeIntervalSince1970) / 3600
+        func app(_ n: String, _ share: Double, _ mem: Int) -> AppCost {
+            AppCost(id: n, name: n, cpu: share, mem: mem, hours: (0..<20).map { .init(h: hour - 19 + $0, c: 3600 * share * (0.5 + Double($0 % 5) / 4), w: 0, s: 3600) })
+        }
+        let some = [app("Switchboard", 0.041, 210), app("Audio Doctor", 0.012, 74), app("sys-monitor", 0.004, 68), app("Dictation", 0.002, 120), app("NTFSUtil", 0.0004, 41), app("i-dream", 0.0001, 0)]
+        for (name, sheet) in [("some", AppCost.Sheet(at: 0, apps: some)), ("light", .init(at: 0, apps: Array(some.dropFirst()))), ("live", AppCost.Sheet.read()), ("none", nil)] {
+            WidgetShots.draw("apps-\(name)", [.systemSmall, .systemMedium, .systemLarge], to: out) { AppsView(family: $0, at: now, sheet: sheet) }
+        }
+        let old = Int(now.timeIntervalSince1970)
+        let left = [WidgetState.Left(title: "server.js", detail: "audio-doctor", started: old - 9 * 3600, mb: 420),
+                    .init(title: "esbuild", detail: nil, started: old - 3 * 86_400, mb: 88), .init(title: "chrome-headless-shell", detail: "sys-monitor", started: old - 2400, mb: 310)]
+        for (name, l) in [("some", left), ("none", []), ("unread", nil)] as [(String, [WidgetState.Left]?)] {
+            WidgetShots.draw("left-\(name)", [.systemSmall, .systemMedium], to: out) { LeftView(family: $0, at: now, left: l, cost: cost) }
         }
     }
 

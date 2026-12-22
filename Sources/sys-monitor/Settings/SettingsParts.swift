@@ -1,3 +1,5 @@
+import ClaudeMacKit
+import Combine
 import SwiftUI
 
 /// The name of a setting with its icon, the icons in one column.
@@ -158,6 +160,66 @@ struct OwnCost: View {
         let me = ProcessIntrospection.details(for: getpid())
         guard let used = me.cpuTime, let start = me.startDate else { return 0 }
         return used / max(Date().timeIntervalSince(start), 1)
+    }
+}
+
+/// Every one of the owner's own apps and what it costs, dearest first: the
+/// share of a core it averaged while it ran, its memory, and the day by hour.
+struct YourApps: View {
+    @State private var sheet = AppCost.Sheet.read()
+    private let clock = Timer.publish(every: 30, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        Section("What your apps cost, past day") {
+            let apps = (sheet?.apps ?? []).sorted { $0.day > $1.day }, most = max(apps.first?.day ?? 0, 0.0001)
+            if apps.isEmpty { Text("Ready a minute after the history starts").foregroundStyle(.secondary) }
+            ForEach(apps) { a in
+                HStack(spacing: 10.pt) {
+                    Image(nsImage: Self.icon(a.id)).resizable().frame(width: 18.pt, height: 18.pt)
+                    Text(a.name).lineLimit(1)
+                    if a.isHeavy { Label("Heavy", systemImage: "exclamationmark.triangle.fill").font(.system(size: 11.pt)).foregroundStyle(.orange) }
+                    Spacer(minLength: 4.pt)
+                    CostBars(cost: a, tint: a.isHeavy ? .orange : .green).frame(width: 110.pt, height: 18.pt)
+                    Text(AppCost.percent(a.day)).monospacedDigit().frame(width: 48.pt, alignment: .trailing)
+                    Text(a.mem > 0 ? "\(a.mem) MB" : "Closed").monospacedDigit().foregroundStyle(.secondary).frame(width: 64.pt, alignment: .trailing)
+                }
+                .padding(.vertical, 1.pt)
+                .listRowBackground(ShareWash(share: a.day / most, tint: a.isHeavy ? .orange : .green))
+                .help(a.widget > 0 ? "Its widget: \(AppCost.percent(a.widget)) of that" : "")
+            }
+        }
+        .onReceive(clock) { _ in sheet = AppCost.Sheet.read() }
+    }
+
+    private static func icon(_ id: String) -> NSImage {
+        NSWorkspace.shared.urlForApplication(withBundleIdentifier: id).map { NSWorkspace.shared.icon(forFile: $0.path) }
+            ?? NSWorkspace.shared.icon(for: .applicationBundle)
+    }
+}
+
+/// A row's background, filled as far as its share of the dearest.
+private struct ShareWash: View {
+    let share: Double, tint: Color
+    var body: some View {
+        GeometryReader { g in tint.opacity(0.10).frame(width: g.size.width * min(max(share, 0), 1)) }
+    }
+}
+
+/// A day by hour. An hour the app did not run is a faint line.
+private struct CostBars: View {
+    let cost: AppCost, tint: Color
+    var body: some View {
+        let bars = cost.bars(), top = max(bars.compactMap { $0 }.max() ?? 0, 0.001)
+        GeometryReader { g in
+            HStack(alignment: .bottom, spacing: 1.pt) {
+                ForEach(Array(bars.enumerated()), id: \.offset) { _, v in
+                    RoundedRectangle(cornerRadius: 1.pt).fill(v == nil ? Color.primary.opacity(0.12) : tint.opacity(0.75))
+                        .frame(height: v.map { max(2.pt, g.size.height * $0 / top) } ?? 1.pt)
+                }
+            }
+            .frame(maxHeight: .infinity, alignment: .bottom)
+        }
+        .accessibilityLabel("The past day by hour")
     }
 }
 

@@ -1,0 +1,438 @@
+import AppIntents
+import SwiftUI
+import WidgetKit
+
+// The widgets that each answer one question: when is this Mac busy, is memory
+// tight, how long until the disk is full, what do my own apps cost, and what
+// was left running. Every one reads files the app already writes, when macOS
+// asks for a drawing, and does nothing in between.
+
+let widgetApp = "dev.sys-monitor.menubar"
+private let store = HistoryStore(folder: WidgetFiles.support.appendingPathComponent("sys-monitor/history"))
+
+/// The one button. It asks the app for a fresh reading and can do nothing else.
+struct LookAgain: AppIntent {
+    static let title: LocalizedStringResource = "Look again"
+    static let isDiscoverable = false
+
+    func perform() async throws -> some IntentResult {
+        Self.ask()
+        // Time for the app to look and write before macOS draws this again.
+        try? await Task.sleep(nanoseconds: 1_200_000_000)
+        return .result()
+    }
+
+    static func ask() {
+        DistributedNotificationCenter.default().postNotificationName(
+            .init("\(widgetApp).widget.LookAgain"), object: nil, userInfo: nil, deliverImmediately: true)
+    }
+}
+
+private struct LookAgainButton: View {
+    var body: some View {
+        Button(intent: LookAgain()) {
+            Image(systemName: "arrow.clockwise").font(.system(size: 10, weight: .semibold)).frame(width: 20, height: 18)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.secondary)
+        .background(Capsule().fill(Color.primary.opacity(0.08)))
+        .accessibilityLabel("Look again")
+    }
+}
+
+/// One drawing's worth of something read from disk.
+struct Drawn<Value>: TimelineEntry { let date: Date; var value: Value }
+
+/// Reads when macOS asks, and not again before `minutes` have passed.
+struct Reader<Value>: TimelineProvider {
+    let minutes: Double
+    let empty: Value
+    let read: () -> Value
+
+    func placeholder(in context: Context) -> Drawn<Value> { Drawn(date: Date(), value: empty) }
+    func getSnapshot(in context: Context, completion: @escaping (Drawn<Value>) -> Void) { completion(Drawn(date: Date(), value: read())) }
+    func getTimeline(in context: Context, completion: @escaping (Timeline<Drawn<Value>>) -> Void) {
+        completion(Timeline(entries: [Drawn(date: Date(), value: read())], policy: .after(Date().addingTimeInterval(minutes * 60))))
+    }
+}
+
+/// Hands a view the size it is drawn at.
+struct Sized<Content: View>: View {
+    @Environment(\.widgetFamily) private var family
+    @ViewBuilder let content: (WidgetFamily) -> Content
+    var body: some View { content(family) }
+}
+
+private extension Color {
+    static let work = Color(red: 0.93, green: 0.68, blue: 0.13)
+}
+
+private struct Nothing: View {
+    let symbol: String, text: String
+    var body: some View {
+        VStack(spacing: 6) {
+            Image(systemName: symbol).font(.system(size: 22)).foregroundStyle(.tertiary)
+            Text(text).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+// MARK: - The week
+
+struct WeekView: View {
+    let family: WidgetFamily
+    let at: Date
+    let grid: WeekGrid
+    let cost: AppCost?
+
+    private var word: String { grid.peakHour.map { "Busiest around \(Self.hour($0))" } ?? "The week" }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: family == .systemLarge ? 10 : 7) {
+            WidgetHead(word: word, color: .work, at: at)
+            if grid.rows.allSatisfy({ $0.hours.allSatisfy { $0 == nil } }) {
+                Nothing(symbol: "square.grid.3x3", text: "No history yet")
+            } else {
+                VStack(spacing: family == .systemLarge ? 4 : 2) {
+                    ForEach(grid.rows, id: \.day) { r in
+                        HStack(spacing: family == .systemLarge ? 3 : 2) {
+                            Text(r.day, format: .dateTime.weekday(.short)).font(.system(size: 9, weight: .medium))
+                                .foregroundStyle(.secondary).frame(width: 24, alignment: .leading)
+                            ForEach(0..<24, id: \.self) { h in cell(r.hours[h]) }
+                        }
+                    }
+                }
+                HStack(spacing: 0) {
+                    Color.clear.frame(width: 26, height: 1)
+                    ForEach([0, 6, 12, 18], id: \.self) { h in
+                        Text(Self.hour(h)).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .font(.system(size: 9)).foregroundStyle(.secondary).frame(height: 10)
+            }
+            if family == .systemLarge { WidgetFoot(cost: cost) }
+        }
+        .widgetURL(WidgetPlace.day.url)
+        .containerBackground(.fill.tertiary, for: .widget)
+    }
+
+    /// An hour when work queued has a hole in it, so it reads without colour.
+    private func cell(_ c: WeekGrid.Cell?) -> some View {
+        RoundedRectangle(cornerRadius: 2)
+            .fill(c.map { $0.queued ? Color.red.opacity(0.85) : Color.work.opacity(0.15 + 0.85 * min($0.cpu * 1.4, 1)) } ?? Color.primary.opacity(0.06))
+            .overlay { if c?.queued == true { Circle().fill(Color.black.opacity(0.45)).frame(width: 3.5, height: 3.5) } }
+    }
+
+    static func hour(_ h: Int) -> String {
+        Calendar.current.date(bySettingHour: h, minute: 0, second: 0, of: Date()).map { $0.formatted(.dateTime.hour()) } ?? "\(h)"
+    }
+}
+
+// MARK: - Memory
+
+struct MemoryView: View {
+    struct Value { var sample: MemorySample?; var state: WidgetState.Memory? }
+    let family: WidgetFamily
+    let at: Date
+    let value: Value
+    let cost: AppCost?
+
+    private var used: Double { value.sample.map { Double($0.usedBytes) / Double(max($0.totalBytes, 1)) } ?? 0 }
+    private var word: (String, Color) {
+        switch value.state?.pressure {
+        case 4: return ("Very short", .red)
+        case 2: return ("Running short", .orange)
+        case .some: return ("Enough memory", .green)
+        // Without the app there is an amount, and no verdict on it.
+        case nil: return ("Memory", .secondary)
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 6) {
+                WidgetHead(word: word.0, color: word.1, at: family == .systemSmall ? nil : at)
+                if let s = value.sample {
+                    HStack(spacing: 10) {
+                        ring
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(SizeText.of(Double(s.usedBytes) / 1_073_741_824, (Double(s.totalBytes) / 1_073_741_824).rounded()))
+                                .font(.system(size: 11, weight: .medium)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                            Text("Swap \(SizeText.gb(Double(s.swapUsedBytes) / 1_073_741_824))")
+                                .font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+                        }
+                    }
+                    .frame(maxHeight: .infinity)
+                }
+                HStack(spacing: 6) {
+                    LookAgainButton()
+                    if family == .systemSmall { Spacer(minLength: 0); Text(at, style: .time).font(.system(size: 10)).foregroundStyle(.secondary) } else { WidgetFoot(cost: cost) }
+                }
+            }
+            if family != .systemSmall {
+                if let top = value.state?.top, !top.isEmpty {
+                    VStack(spacing: 3) {
+                        ForEach(top, id: \.n) { u in
+                            WidgetLink(to: WidgetPlace.find(u.n).url) {
+                                WidgetRow(name: u.n, value: SizeText.gb(Double(u.m) / 1024), share: Double(u.m) / Double(max(top[0].m, 1)), tint: .teal)
+                            }
+                        }
+                        Spacer(minLength: 0)
+                    }
+                } else { Nothing(symbol: "memorychip", text: "Open sys-monitor to see who holds it") }
+            }
+        }
+        .widgetURL(WidgetPlace.memory.url)
+        .containerBackground(.fill.tertiary, for: .widget)
+    }
+
+    private var ring: some View {
+        ZStack {
+            Circle().stroke(Color.primary.opacity(0.1), lineWidth: 7)
+            Circle().trim(from: 0, to: used).stroke(Color.teal, style: StrokeStyle(lineWidth: 7, lineCap: .round)).rotationEffect(.degrees(-90))
+            Text("\(Int((used * 100).rounded()))%").font(.system(size: 13, weight: .semibold)).monospacedDigit()
+        }
+        .padding(3.5)
+        .frame(width: 60, height: 60)
+    }
+}
+
+// MARK: - Storage
+
+struct StorageView: View {
+    struct Value { var now: DiskSpaceSample?; var trend: StorageTrend }
+    let family: WidgetFamily
+    let at: Date
+    let value: Value
+    let cost: AppCost?
+
+    private var word: (String, Color) {
+        if value.now?.severity == .critical { return ("Nearly full", .red) }
+        if value.now?.severity == .warn { return ("Low on room", .orange) }
+        if let d = value.trend.daysLeft, d <= 60 { return ("Full in about \(d) days", d <= 14 ? .orange : .blue) }
+        guard let p = value.trend.perDay else { return ("Storage", .blue) }
+        return (p <= -0.5 ? "Filling slowly" : p >= 0.5 ? "Freeing up" : "Steady", .blue)
+    }
+    private var pace: String {
+        guard let p = value.trend.perDay else { return "Needs four days of history" }
+        return abs(p) < 0.5 ? "About the same each day" : "\(p < 0 ? "\u{2212}" : "+")\(String(format: abs(p) < 10 ? "%.1f" : "%.0f", abs(p))) GB a day"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            WidgetHead(word: word.0, color: word.1, at: family == .systemSmall ? nil : at)
+            if let d = value.now {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text(SizeText.gb(Double(d.freeBytes) / 1e9)).font(.system(size: 22, weight: .semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+                    Text("free").font(.system(size: 11)).foregroundStyle(.secondary)
+                    if family != .systemSmall {
+                        Spacer()
+                        Text(pace).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            line
+            if family == .systemSmall { Text(pace).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8) } else { WidgetFoot(cost: cost) }
+        }
+        .widgetURL(WidgetPlace.storage.url)
+        .containerBackground(.fill.tertiary, for: .widget)
+    }
+
+    /// Room left, a point a day. It starts at zero, so a small change looks small.
+    @ViewBuilder private var line: some View {
+        let p = value.trend.points
+        if p.count >= 2, let a = p.first, let b = p.last, b.t > a.t {
+            let most = Double(p.compactMap(\.free).max() ?? 1) * 1.1
+            GeometryReader { g in
+                let at = p.map { CGPoint(x: g.size.width * Double($0.t - a.t) / Double(b.t - a.t), y: g.size.height * (1 - Double($0.free ?? 0) / max(most, 1))) }
+                Path { q in
+                    q.move(to: CGPoint(x: 0, y: g.size.height)); at.forEach { q.addLine(to: $0) }
+                    q.addLine(to: CGPoint(x: g.size.width, y: g.size.height)); q.closeSubpath()
+                }
+                .fill(LinearGradient(colors: [word.1.opacity(0.4), word.1.opacity(0.08)], startPoint: .top, endPoint: .bottom))
+                Path { q in q.addLines(at) }.stroke(word.1, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
+            }
+            .accessibilityLabel("Free storage over \(p.count) days")
+        } else { Spacer(minLength: 0) }
+    }
+}
+
+// MARK: - Your apps
+
+struct AppsView: View {
+    let family: WidgetFamily
+    let at: Date
+    let sheet: AppCost.Sheet?
+
+    var body: some View {
+        let apps = (sheet?.apps ?? []).filter { !$0.hours.isEmpty }.sorted { $0.day > $1.day }
+        let all = apps.reduce(0) { $0 + $1.day }, heavy = apps.filter(\.isHeavy).count
+        let room = family == .systemLarge ? 9 : family == .systemMedium ? 4 : 3
+        VStack(alignment: .leading, spacing: 5) {
+            WidgetHead(word: apps.isEmpty ? "Your apps" : heavy == 0 ? "All light" : heavy == 1 ? "1 heavy app" : "\(heavy) heavy apps",
+                       color: apps.isEmpty ? .secondary : heavy == 0 ? .green : .orange, at: family == .systemSmall ? nil : at)
+            if apps.isEmpty { Nothing(symbol: "square.stack.3d.up", text: "sys-monitor is not running") } else {
+                VStack(spacing: family == .systemLarge ? 6 : 3) {
+                    ForEach(apps.prefix(room)) { a in
+                        WidgetLink(to: WidgetPlace.find(a.name).url) {
+                            row(a, most: apps[0].day).frame(maxHeight: family == .systemLarge ? 42 : nil)
+                        }
+                    }
+                }
+                Spacer(minLength: 0)
+                HStack(spacing: 4) {
+                    Text(apps.count > room && family != .systemSmall ? "All \(apps.count)" : "All")
+                    Spacer(minLength: 0)
+                    Text("\(AppCost.percent(all)) CPU").monospacedDigit()
+                    Text(SizeText.gb(Double(apps.reduce(0) { $0 + $1.mem }) / 1024)).monospacedDigit()
+                }
+                .font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+            }
+        }
+        .widgetURL(WidgetPlace.apps.url)
+        .containerBackground(.fill.tertiary, for: .widget)
+    }
+
+    private func row(_ a: AppCost, most: Double) -> some View {
+        HStack(spacing: 6) {
+            WidgetRow(name: a.name, value: AppCost.percent(a.day), share: a.day / max(most, 0.0001), tint: a.isHeavy ? .orange : .green)
+            if family != .systemSmall {
+                bars(a).frame(width: 84, height: family == .systemLarge ? 24 : 15)
+                Text(a.mem > 0 ? "\(a.mem) MB" : "Closed").font(.system(size: 10)).foregroundStyle(.secondary).monospacedDigit()
+                    .frame(width: 46, alignment: .trailing)
+            }
+        }
+    }
+
+    /// The day by hour, each app against its own highest hour.
+    private func bars(_ a: AppCost) -> some View {
+        let b = a.bars(now: at), top = max(b.compactMap { $0 }.max() ?? 0, 0.001)
+        let high: CGFloat = family == .systemLarge ? 24 : 15
+        return HStack(alignment: .bottom, spacing: 1) {
+            ForEach(Array(b.enumerated()), id: \.offset) { _, v in
+                RoundedRectangle(cornerRadius: 1).fill(v == nil ? Color.primary.opacity(0.12) : Color.secondary.opacity(0.7))
+                    .frame(height: v.map { max(2, high * $0 / top) } ?? 1)
+            }
+        }
+        .frame(maxHeight: .infinity, alignment: .bottom)
+    }
+}
+
+// MARK: - Left behind
+
+struct LeftView: View {
+    let family: WidgetFamily
+    let at: Date
+    let left: [WidgetState.Left]?
+    let cost: AppCost?
+
+    var body: some View {
+        let list = left ?? []
+        VStack(alignment: .leading, spacing: 5) {
+            WidgetHead(word: left == nil ? "Left behind" : list.isEmpty ? "Nothing left behind" : "\(list.count) left behind",
+                       color: left == nil ? .secondary : list.isEmpty ? .green : .orange, at: family == .systemSmall ? nil : at)
+            if left == nil { Nothing(symbol: "moon.zzz", text: "Has not looked yet") }
+            else if list.isEmpty { Nothing(symbol: "checkmark.circle", text: "No forgotten servers or helpers") }
+            else {
+                VStack(spacing: 3) {
+                    ForEach(list.prefix(family == .systemSmall ? 3 : 4)) { l in
+                        WidgetRow(name: l.title + (family == .systemSmall ? "" : l.detail.map { "  \($0)" } ?? ""), value: value(l),
+                                  share: Double(l.mb) / Double(max(list.map(\.mb).max() ?? 1, 1)), tint: .orange)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            HStack(spacing: 6) {
+                LookAgainButton()
+                if family == .systemSmall { Spacer(minLength: 0); Text("\(SizeText.gb(Double(list.reduce(0) { $0 + $1.mb }) / 1024))").font(.system(size: 10)).foregroundStyle(.secondary).opacity(list.isEmpty ? 0 : 1) }
+                else { WidgetFoot(cost: cost) }
+            }
+        }
+        // Opens the list. Quitting one is done there, by hand.
+        .widgetURL(WidgetPlace.left.url)
+        .containerBackground(.fill.tertiary, for: .widget)
+    }
+
+    private func value(_ l: WidgetState.Left) -> String {
+        let m = max(0, (Int(at.timeIntervalSince1970) - l.started) / 60)
+        let age = m >= 1440 ? "\(m / 1440)d" : m >= 60 ? "\(m / 60)h" : "\(m)m"
+        return family == .systemSmall ? age : "\(age)  \(l.mb) MB"
+    }
+}
+
+// MARK: - The widgets
+
+struct WeekWidget: Widget {
+    static func read() -> WeekGrid {
+        let now = Date(), from = Calendar.current.startOfDay(for: now.addingTimeInterval(-6 * 86_400))
+        return WeekGrid(store.load(WeekGrid.Minute.self, since: from, now: now), now: now)
+    }
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: WidgetKind.week, provider: Reader(minutes: 60, empty: WeekGrid([], now: Date()), read: Self.read)) { e in
+            Sized { WeekView(family: $0, at: e.date, grid: e.value, cost: WidgetFiles.cost(of: widgetApp)) }
+        }
+        .configurationDisplayName("The week").description("Which hours this Mac works hardest.")
+        .supportedFamilies([.systemMedium, .systemLarge])
+    }
+}
+
+/// What the app wrote for the widgets, unless it stopped doing so. Asks for it
+/// when there is nothing, which is how the app learns a widget was added.
+private func served() -> WidgetState? {
+    guard let s = WidgetFiles.state("sys-monitor", as: WidgetState.self) else { LookAgain.ask(); return nil }
+    return s.value
+}
+
+struct MemoryWidget: Widget {
+    static func read() -> MemoryView.Value {
+        let state = served()
+        if state != nil, state?.memory == nil { LookAgain.ask() }
+        // Its age is judged by the history, which is written every minute.
+        let fresh = store.lastOfEachDay(WeekGrid.Minute.self).last.map { Date().timeIntervalSince1970 - Double($0.t) < 1200 } ?? true
+        return .init(sample: (try? MemorySampler().read())?.toSample(pressure: .normal, reclaim: nil), state: fresh ? state?.memory : nil)
+    }
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: WidgetKind.memory, provider: Reader(minutes: 15, empty: .init(), read: Self.read)) { e in
+            Sized { MemoryView(family: $0, at: e.date, value: e.value, cost: WidgetFiles.cost(of: widgetApp)) }
+        }
+        .configurationDisplayName("Memory").description("Whether memory is tight, and who holds it.")
+        .supportedFamilies([.systemSmall, .systemMedium])
+    }
+}
+
+struct StorageWidget: Widget {
+    static func read() -> StorageView.Value { .init(now: DiskSpaceSampler().read(), trend: StorageTrend(store.lastOfEachDay(StorageTrend.Minute.self))) }
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: WidgetKind.storage, provider: Reader(minutes: 60, empty: .init(now: nil, trend: StorageTrend([])), read: Self.read)) { e in
+            Sized { StorageView(family: $0, at: e.date, value: e.value, cost: WidgetFiles.cost(of: widgetApp)) }
+        }
+        .configurationDisplayName("Storage").description("Room left, and how long it will last at this pace.")
+        .supportedFamilies([.systemSmall, .systemMedium])
+    }
+}
+
+struct AppsWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: WidgetKind.apps, provider: Reader(minutes: 15, empty: nil) { AppCost.Sheet.read(freshFor: 1200) }) { e in
+            Sized { AppsView(family: $0, at: e.date, sheet: e.value) }
+        }
+        .configurationDisplayName("Your apps").description("What your own apps and their widgets cost this Mac.")
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+    }
+}
+
+struct LeftWidget: Widget {
+    static func read() -> [WidgetState.Left]? {
+        let s = served()
+        if s != nil, s?.left == nil { LookAgain.ask() }
+        return s?.left
+    }
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: WidgetKind.left, provider: Reader(minutes: 30, empty: nil, read: Self.read)) { e in
+            Sized { LeftView(family: $0, at: e.date, left: e.value, cost: WidgetFiles.cost(of: widgetApp)) }
+        }
+        .configurationDisplayName("Left behind").description("Servers and helpers still running after their session closed.")
+        .supportedFamilies([.systemSmall, .systemMedium])
+    }
+}

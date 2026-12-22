@@ -15,6 +15,7 @@ struct WidgetReading: TimelineEntry {
     var memory: MemorySample?
     var storage: DiskSpaceSample?
     var battery: BatterySample?
+    var cost: AppCost?
 
     static let hours = 24.0
 
@@ -26,15 +27,13 @@ struct WidgetReading: TimelineEntry {
             // One reading has no rate and no pressure level: an amount, not a verdict.
             memory: raw?.toSample(pressure: .normal, reclaim: nil),
             storage: DiskSpaceSampler().read(),
-            battery: BatterySampler().read())
+            battery: BatterySampler().read(),
+            cost: WidgetFiles.cost(of: widgetApp))
     }
 
     /// The app's own folder. Inside the sandbox "home" is the widget's private
     /// one, so the real home comes from the user record.
-    private static var folder: URL {
-        let home = getpwuid(getuid()).map { String(cString: $0.pointee.pw_dir) } ?? NSHomeDirectory()
-        return URL(fileURLWithPath: home).appendingPathComponent("Library/Application Support/sys-monitor/history")
-    }
+    private static var folder: URL { WidgetFiles.support.appendingPathComponent("sys-monitor/history") }
 
     /// The last recorded minute, unless the app has stopped recording.
     var latest: HistoryMinute? {
@@ -94,24 +93,14 @@ private struct DayBars: View {
 }
 
 /// Who used the CPU, longest first, each row filled by its share of the first.
-private struct Apps: View {
+private struct Users: View {
     let users: [HistorySummary.User]
 
     var body: some View {
         VStack(spacing: 3) {
             ForEach(users) { u in
-                HStack(spacing: 4) {
-                    Text(u.name).lineLimit(1)
-                    Spacer(minLength: 2)
-                    Text(Self.time(u.seconds)).foregroundStyle(.secondary).monospacedDigit().fixedSize()
-                }
-                .font(.system(size: 11, weight: .medium))
-                .padding(.horizontal, 6).padding(.vertical, 2.5)
-                .background(alignment: .leading) {
-                    GeometryReader { g in
-                        RoundedRectangle(cornerRadius: 4).fill(gold.opacity(0.22))
-                            .frame(width: g.size.width * u.seconds / max(users.first?.seconds ?? 1, 1))
-                    }
+                WidgetLink(to: WidgetPlace.find(u.name).url) {
+                    WidgetRow(name: u.name, value: Self.time(u.seconds), share: u.seconds / max(users.first?.seconds ?? 1, 1), tint: gold)
                 }
             }
         }
@@ -146,15 +135,7 @@ struct SysMonitorWidgetView: View {
 
     private var summary: HistorySummary { HistorySummary(reading.minutes) }
 
-    private var head: some View {
-        HStack(spacing: 5) {
-            Circle().fill(reading.state.color).frame(width: 8, height: 8)
-            Text(reading.state.word).font(.system(size: 13, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
-            Spacer(minLength: 2)
-            // The time it was read, so an old widget says so itself.
-            Text(reading.date, style: .time).font(.system(size: 10)).foregroundStyle(.secondary).monospacedDigit().fixedSize()
-        }
-    }
+    private var head: some View { WidgetHead(word: reading.state.word, color: reading.state.color, at: reading.date) }
 
     @ViewBuilder private var figures: some View {
         if let m = reading.memory, m.totalBytes > 0 {
@@ -190,7 +171,7 @@ struct SysMonitorWidgetView: View {
                     }
                     if !summary.users.isEmpty {
                         VStack(spacing: 0) {
-                            Apps(users: Array(summary.users.prefix(5)))
+                            Users(users: Array(summary.users.prefix(5)))
                             Spacer(minLength: 0)
                         }
                     }
@@ -199,24 +180,19 @@ struct SysMonitorWidgetView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     head
                     DayBars(reading: reading, slots: 48)
-                    Apps(users: Array(summary.users.prefix(8)))
-                    HStack(spacing: 14) { figures }
+                    Users(users: Array(summary.users.prefix(8)))
+                    HStack(spacing: 14) { figures; WidgetFoot(cost: reading.cost) }
                 }
             }
         }
+        .widgetURL(WidgetPlace.day.url)
         .containerBackground(.fill.tertiary, for: .widget)
     }
 }
 
-private struct Sized: View {
-    @Environment(\.widgetFamily) private var family
-    let reading: WidgetReading
-    var body: some View { SysMonitorWidgetView(family: family, reading: reading) }
-}
-
 struct SysMonitorWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "dev.sys-monitor.menubar.overview", provider: ReadingProvider()) { Sized(reading: $0) }
+        StaticConfiguration(kind: WidgetKind.day, provider: ReadingProvider()) { e in Sized { SysMonitorWidgetView(family: $0, reading: e) } }
             .configurationDisplayName("The past day")
             .description("How hard this Mac worked, and what used it.")
             .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
@@ -226,6 +202,13 @@ struct SysMonitorWidget: Widget {
 #if !WIDGET_PREVIEW
 @main
 struct SysMonitorWidgets: WidgetBundle {
-    var body: some Widget { SysMonitorWidget() }
+    var body: some Widget {
+        SysMonitorWidget()
+        WeekWidget()
+        MemoryWidget()
+        StorageWidget()
+        AppsWidget()
+        LeftWidget()
+    }
 }
 #endif
