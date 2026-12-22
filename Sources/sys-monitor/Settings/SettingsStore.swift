@@ -13,34 +13,22 @@ import Combine
 /// project, or what the safeguard is watching.
 public enum ListView: String, CaseIterable, Sendable {
     case processes, apps, projects, safeguard
-    public var displayName: String {
+    /// All that is said about a list, one row each.
+    private var spec: (name: String, symbol: String, hint: String, hasRows: Bool) {
         switch self {
-        case .processes: return "Processes"
-        case .apps:      return "Apps"
-        case .projects:  return "Projects"
-        case .safeguard: return "Safeguard"
+        case .processes: return ("Processes", "list.bullet", PanelHints.listProcesses, true)
+        case .apps:      return ("Apps", "square.grid.2x2", PanelHints.groupByApp, true)
+        case .projects:  return ("Projects", "folder", PanelHints.groupByProject, true)
+        case .safeguard: return ("Safeguard", "shield.lefthalf.filled", PanelHints.safeguard, false)
         }
     }
+    public var displayName: String { spec.name }
+    var symbol: String { spec.symbol }
+    var hint: String { spec.hint }
+    /// It lists processes, so it can be sorted, searched and stepped through.
+    var hasRows: Bool { spec.hasRows }
     /// The ones on this Mac: the safeguard has a list only where one runs.
     static var shown: [ListView] { allCases.filter { $0 != .safeguard || Safeguard.exists } }
-    var symbol: String {
-        switch self {
-        case .processes: return "list.bullet"
-        case .apps:      return "square.grid.2x2"
-        case .projects:  return "folder"
-        case .safeguard: return "shield.lefthalf.filled"
-        }
-    }
-}
-
-/// Tell the owner when everything an app or project runs passes this much
-/// memory. A notice only: nothing is stopped by it.
-public struct AppLimit: Codable, Equatable, Sendable, Identifiable {
-    public var name: String
-    /// True when the name is a project and not an app.
-    public var project: Bool
-    public var gb: Double
-    public var id: String { (project ? "p/" : "a/") + name }
 }
 
 @MainActor

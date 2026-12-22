@@ -1695,6 +1695,18 @@ func runSelfTest() -> Int32 {
                 return [".easeInOut", ".easeOut", ".spring(", ".timingCurve(", "numericText"].contains(where: text.contains)
             }
         check("the check on motion found the sources", files.isEmpty && !FileManager.default.fileExists(atPath: here.path) || files.count >= 50, "\(files.count) files")
+        let code: (URL) -> String = { ((try? String(contentsOf: $0, encoding: .utf8)) ?? "").split(separator: "\n").filter { !$0.drop { $0 == " " }.hasPrefix("//") }.joined(separator: "\n") }
+        let inside: ([String]) -> [URL] = { dirs in files.filter { f in f.pathExtension == "swift" && dirs.contains { f.path.contains("/sys-monitor/\($0)/") } } }
+        let found = inside(["Settings"]).flatMap { f in code(f).components(separatedBy: ".found(\"").dropFirst().compactMap { $0.split(separator: "\"").first.map(String.init) } }
+            .filter { !$0.contains("\\(") && !$0.hasSuffix("-") }
+        check("every control the search can light is in the search", found.allSatisfy(ids.contains) && (files.isEmpty || found.count > 25), found.filter { !ids.contains($0) }.joined(separator: ", "))
+        let screens = Set(inside(["UI", "Settings", "Shell"]).flatMap { f in
+            code(f).matches(of: #/^(?:@MainActor )?(?:public |final )*(?:struct|class|enum) (\w+)/#.anchorsMatchLineEndings()).map { String($0.1) }
+        })
+        let upward = inside(["Sampling", "Model"]).flatMap { f in
+            Set(code(f).matches(of: #/\b[A-Z]\w+/#).map { String($0.0) }).intersection(screens).subtracting(code(f).matches(of: #/(?:struct|class|enum) (\w+)/#).map { String($0.1) }).map { "\(f.lastPathComponent): \($0)" }
+        }
+        check("sampling and the model name nothing from a screen", upward.isEmpty, upward.sorted().joined(separator: ", "))
         check("every animation comes from Motion", stray.isEmpty, stray.map(\.lastPathComponent).joined(separator: ", "))
     }
 
@@ -1751,6 +1763,14 @@ func runSelfTest() -> Int32 {
         check("a port that only has a number is not listed", bound && !Ports.listening(getpid()).contains(port))
         listen(fd, 1)
         check("one that is listened on is", Ports.listening(getpid()).contains(port), "\(port)")
+    }
+
+    print("Commands")
+    do {
+        let began = Date()
+        check("a command that hangs is given up", Command.run("/bin/sleep", ["8"], limit: 0.3) == nil && Date().timeIntervalSince(began) < 4)
+        check("one that answers is heard, however long the answer", Command.run("/bin/sh", ["-c", "head -c 300000 /dev/zero; head -c 300000 /dev/zero >&2; exit 3"], limit: 10)
+            .map { $0.out.count == 300_000 && $0.err.count == 300_000 && $0.status == 3 } ?? false)
     }
 
     print("Pausing")

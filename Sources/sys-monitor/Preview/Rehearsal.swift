@@ -50,6 +50,20 @@ enum Rehearsal {
             case "click":
                 let xy = rest.split(separator: ",").compactMap { Double($0) }
                 if xy.count == 2 { click(controller, xy[0], xy[1]) }
+            case "scroll":
+                if let w = target(controller), let n = Int32(rest),
+                   let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -n, wheel2: 0, wheel3: 0) {
+                    // Aimed at the list, which is low in the window.
+                    let at = w.convertPoint(toScreen: NSPoint(x: w.frame.width / 2, y: 170))
+                    cg.location = CGPoint(x: at.x, y: (NSScreen.screens.first?.frame.height ?? 0) - at.y)
+                    if let e = NSEvent(cgEvent: cg) { w.contentView?.hitTest(NSPoint(x: w.frame.width / 2, y: 170))?.scrollWheel(with: e) }
+                }
+            case "drag":
+                let n = rest.split(separator: ",").compactMap { Double($0) }
+                // A height below zero is counted from the foot, where the grip is.
+                if n.count == 4, let w = target(controller) { drag(controller, from: (n[0], n[1] < 0 ? w.frame.height + n[1] : n[1]), by: (n[2], n[3])) }
+            case "size":
+                print("  -> \(target(controller).map { "\(Int($0.frame.width)) x \(Int($0.frame.height))" } ?? "none")")
             case "shot":
                 if let w = target(controller) { shoot(w, "\(dir)/\(rest).png") }
             default: print("unknown step: \(step)"); return 1
@@ -59,6 +73,7 @@ enum Rehearsal {
             print("\(step)  |  \(controller.window?.isVisible == true ? "open" : "CLOSED"), \(settings.listView.rawValue), by \(settings.defaultSort.rawValue), search \"\(s.search)\", row \(s.selected.map(String.init) ?? "none")")
         }
         controller.close()
+        PauseModel.shared.resumeAll()
         sampler.shutdown()
         return 0
     }
@@ -93,6 +108,22 @@ enum Rehearsal {
             w.sendEvent(e)
             wait(0.05)
         }
+    }
+
+    private static func drag(_ c: PanelController, from: (Double, Double), by: (Double, Double)) {
+        guard let w = target(c) else { return }
+        // Measured from the top on the screen, because the window itself may grow.
+        let top = w.frame.maxY
+        func send(_ kind: NSEvent.EventType, _ part: Double) {
+            let y = top - (from.1 + by.1 * part) - w.frame.minY
+            guard let e = NSEvent.mouseEvent(with: kind, location: NSPoint(x: from.0 + by.0 * part, y: y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                             windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return }
+            w.sendEvent(e)
+            wait(0.04)
+        }
+        send(.leftMouseDown, 0)
+        for i in 1...10 { send(.leftMouseDragged, Double(i) / 10) }
+        send(.leftMouseUp, 1)
     }
 
     private static func shoot(_ w: NSWindow, _ file: String) {

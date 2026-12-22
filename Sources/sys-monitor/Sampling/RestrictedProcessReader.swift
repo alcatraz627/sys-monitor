@@ -23,20 +23,9 @@ struct RestrictedProcessReader {
     /// before this reader existed.
     func read(excluding known: Set<Int32>,
               footprints: [Int32: UInt64] = [:]) -> [ProcRaw] {
-        let ps = Process()
-        ps.executableURL = URL(fileURLWithPath: "/bin/ps")
         // -c prints the bare executable name instead of its full path.
-        ps.arguments = ["-Axco", "pid=,ppid=,time=,rss=,comm="]
-        let out = Pipe()
-        ps.standardOutput = out
-        ps.standardError = FileHandle.nullDevice
-        do { try ps.run() } catch { return [] }
-        // Drain before waiting: the listing is larger than a pipe buffer, so
-        // waiting first would leave ps blocked on a full pipe forever.
-        let data = out.fileHandleForReading.readDataToEndOfFile()
-        ps.waitUntilExit()
-        guard ps.terminationStatus == 0,
-              let text = String(data: data, encoding: .utf8) else { return [] }
+        guard let a = Command.run("/bin/ps", ["-Axco", "pid=,ppid=,time=,rss=,comm="], limit: 5), a.status == 0,
+              let text = String(data: a.out, encoding: .utf8) else { return [] }
         return Self.parse(text, excluding: known, footprints: footprints)
     }
 
@@ -168,16 +157,7 @@ final class SystemFootprintReader: @unchecked Sendable {
 
     /// One `top` listing of memory per pid. Empty if `top` cannot be run.
     static func read() -> [Int32: UInt64] {
-        let top = Process()
-        top.executableURL = URL(fileURLWithPath: "/usr/bin/top")
-        top.arguments = ["-l", "1", "-stats", "pid,mem"]
-        let out = Pipe()
-        top.standardOutput = out
-        top.standardError = FileHandle.nullDevice
-        do { try top.run() } catch { return [:] }
-        let data = out.fileHandleForReading.readDataToEndOfFile()
-        top.waitUntilExit()
-        guard let text = String(data: data, encoding: .utf8) else { return [:] }
-        return RestrictedProcessReader.parseTopMemory(text)
+        guard let a = Command.run("/usr/bin/top", ["-l", "1", "-stats", "pid,mem"], limit: 20) else { return [:] }
+        return RestrictedProcessReader.parseTopMemory(a.text)
     }
 }

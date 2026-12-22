@@ -114,3 +114,11 @@ struct Readable: Layout {
         subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
     }
 }
+
+/// The click that wakes the panel also does what it was aimed at. A tap on a
+/// plain row would otherwise be spent on taking the keyboard.
+struct FirstClickCounts: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 15, *) { content.allowsWindowActivationEvents(true) } else { content }
+    }
+}

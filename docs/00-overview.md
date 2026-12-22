@@ -71,6 +71,7 @@ main thread (AppKit + SwiftUI)                 background serial queue
 | `History.swift` · `HistoryStore.swift` | The minute recorder; the files, their totals and the thinning (the widget compiles the second) |
 | `HeatSampler.swift` | How far macOS is slowing the Mac to cool it |
 | `Leftovers.swift` | Which processes a closed session left behind: the signs, the reading, the quit |
+| `Command.swift` | Runs a system command with a time limit |
 | `ZrecoverLog.swift` | What the safeguard stopped, for the day chart |
 | `Safeguard.swift` | zrecover's log, limits and commands: parsing, wording, the model its two screens share |
 | `Ports.swift` | Which ports a process listens on |

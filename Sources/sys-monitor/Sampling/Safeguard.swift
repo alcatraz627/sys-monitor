@@ -21,26 +21,12 @@ enum Safeguard {
     /// Run one command and wait for it. Never called on the main thread.
     static func run(_ args: [String], limit: TimeInterval = 6) -> Result<Data, Failed> {
         guard let tool else { return .failure(Failed(text: "zrecover is not installed")) }
-        let p = Process(), out = Pipe(), err = Pipe()
-        p.executableURL = URL(fileURLWithPath: tool)
-        p.arguments = args
-        p.standardOutput = out
-        p.standardError = err
-        p.standardInput = FileHandle.nullDevice
-        do { try p.run() } catch { return .failure(Failed(text: "zrecover did not start")) }
-        let timer = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
-        timer.schedule(deadline: .now() + limit)
-        timer.setEventHandler { if p.isRunning { p.terminate() } }
-        timer.resume()
-        defer { timer.cancel() }
-        let data = out.fileHandleForReading.readDataToEndOfFile()
-        let said = String(decoding: err.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-        p.waitUntilExit()
-        guard p.terminationStatus == 0 else {
-            let line = said.split(separator: "\n").first.map { plain(String($0)) } ?? "zrecover gave no answer"
+        guard let a = Command.run(tool, args, limit: limit) else { return .failure(Failed(text: "zrecover gave no answer")) }
+        guard a.status == 0 else {
+            let line = String(decoding: a.err, as: UTF8.self).split(separator: "\n").first.map { plain(String($0)) } ?? "zrecover gave no answer"
             return .failure(Failed(text: line))
         }
-        return .success(data)
+        return .success(a.out)
     }
 
     /// Text without the colours a terminal would show.

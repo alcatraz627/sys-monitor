@@ -20,7 +20,7 @@ enum PanelKeys: String, CaseIterable, Identifiable {
         case .find:     return ("⌘F or ⌘K", "Find a process")
         case .nextMatch: return ("⌘G", "Next match")
         case .previousMatch: return ("⇧⌘G", "Previous match")
-        case .clear:    return ("esc", "Leave the search, then close")
+        case .clear:    return ("esc", "Clear the search, leave it, then close")
         case .close:    return ("⌘W", "Close the panel")
         case .cpu:      return ("⌘1", "Sort by CPU")
         case .mem:      return ("⌘2", "Sort by memory")

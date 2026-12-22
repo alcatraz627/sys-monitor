@@ -60,6 +60,7 @@ A bare `swift build` fails on `@State` with the command line tools' newest SDK.
 | 1.4.1 and 1.5.1 side by side; the rows now fit their words to the space | 11.1%, 11.8% |
 | 1.4.1 and 1.6.0 side by side, two rounds | 12.3%, 12.9% then 11.8%, 11.8% |
 | 1.4.1 and 1.6.1 side by side, two rounds; closed | 9.4%, 10.1% then 11.8%, 11.3%; 0.30% |
+| 1.4.1 and 1.6.2 side by side, two rounds under a load of 50 | 14.3%, 14.1% then 14.0%, 13.1% |
 | Memory with the panel closed | 68 MB |
 | Settings open, 1.3.0 | 1.2%, 146 MB |
 | Safeguard list open, on top of the panel | about 1.7%, in zrecover's own process |
@@ -90,6 +91,7 @@ the self-test fails on one that does not.
 - Process arguments can hold passwords and whole prompts. Only a script's file name, a
   project folder or a session's label may be shown, stored or printed.
 - `--json` is a contract with other tools: `docs/19-phone-contract.md`.
+- `Sampling/` and `Model/` name no type from a screen, and a command runs through `Command.run`, with a limit.
 - No sandbox, no root, no entitlements in the app. The widget is sandboxed, as macOS
   requires, and may read only the history folder.
 - Every measurement in `UI/` and `Settings/` is written `12.pt`, so the size setting reaches

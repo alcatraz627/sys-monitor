@@ -12,7 +12,13 @@ rule; the red bars of the day still go by the queue alone, in the widget and the
 Done in 1.6.0: B12 (orange), step 3 (the panel is `UI/Panel/`, a file a section), the icon
 buttons and carets of step 7, and one way to write a size (`SizeText`).
 
-Open: B16, and steps 4 to 6 and 8 to 10. Paths and line numbers below are from before the split.
+Done in 1.6.2: B16 (`Sampling/Command.swift`), step 4 with its source check, and step 5: one row
+a list in `ListView.spec`, one row a page in `SettingsPage.spec`. Search entries stay in one table;
+the self-test fails when a control has none.
+
+Closed, not planned: steps 6 and 8 to 10. They save time only on the change that needs them, so
+each belongs to that change: 6 and 8 to the next metric, 9 to the next probe, 10 to the next app
+that takes the kit. Paths and line numbers below are from before the split.
 
 ## Verdict
 

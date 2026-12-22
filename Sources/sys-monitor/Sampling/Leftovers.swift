@@ -128,16 +128,9 @@ enum Leftovers {
     /// The processes macOS itself started and looks after, or nil when it does
     /// not say. Unknown must not read as "none", which would flag them all.
     private static func launchdJobs() -> Set<Int32>? {
-        let p = Process(), out = Pipe()
-        p.executableURL = URL(fileURLWithPath: "/bin/launchctl")
-        p.arguments = ["list"]
-        p.standardOutput = out
-        p.standardError = FileHandle.nullDevice
-        guard (try? p.run()) != nil else { return nil }
-        let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-        p.waitUntilExit()
-        let jobs = Set(text.split(separator: "\n").compactMap { $0.split(separator: "\t").first.flatMap { Int32($0) } })
-        return p.terminationStatus == 0 && !jobs.isEmpty ? jobs : nil
+        guard let a = Command.run("/bin/launchctl", ["list"], limit: 5), a.status == 0 else { return nil }
+        let jobs = Set(a.text.split(separator: "\n").compactMap { $0.split(separator: "\t").first.flatMap { Int32($0) } })
+        return jobs.isEmpty ? nil : jobs
     }
 
     /// Ask one to quit, with everything it started. Its start time is checked

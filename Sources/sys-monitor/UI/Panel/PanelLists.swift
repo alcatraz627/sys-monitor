@@ -122,15 +122,13 @@ extension PanelRootView {
 
     var viewTabs: [TintTab<ListView>] {
         let tint = ProcessList.tint(sortBy)
-        var tabs: [TintTab<ListView>] = [
-            .init(id: .processes, label: "Processes", symbol: ListView.processes.symbol, tint: tint, hint: PanelHints.listProcesses),
-            .init(id: .apps, label: "Apps", symbol: ListView.apps.symbol, tint: tint, hint: PanelHints.groupByApp),
-            .init(id: .projects, label: "Projects", symbol: ListView.projects.symbol, tint: tint, hint: PanelHints.groupByProject),
-        ]
+        var tabs: [TintTab<ListView>] = ListView.allCases.filter(\.hasRows).map {
+            .init(id: $0, label: $0.displayName, symbol: $0.symbol, tint: tint, hint: $0.hint)
+        }
         if Safeguard.exists {
             // It lights up by itself only when something is about to be stopped.
             let soon = safeguard.pending.first
-            tabs.append(.init(id: .safeguard, label: "Safeguard", symbol: soon == nil ? "shield.lefthalf.filled" : "exclamationmark.shield.fill",
+            tabs.append(.init(id: .safeguard, label: "Safeguard", symbol: soon == nil ? ListView.safeguard.symbol : "exclamationmark.shield.fill",
                               tint: soon == nil ? .green : .red, alarm: soon != nil,
                               hint: soon.map { "\($0.event.name) is about to be stopped" } ?? PanelHints.safeguard))
         }

@@ -2,6 +2,15 @@
 
 Newest first. The version is in `VERSION`. `RELEASING.md` has the release steps.
 
+## 1.6.2 (2026-12-22)
+
+### Fixed
+
+- A click on the menu bar icon closes an open panel, on systems where it closed and opened again.
+- The first click after the panel opens counts, on a plain row too.
+- A system command that hangs no longer holds up the readings.
+- In a search, the first Esc clears it and the second leaves it, as in the other apps.
+
 ## 1.6.1 (2026-12-22)
 
 ### Fixed

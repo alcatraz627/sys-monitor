@@ -395,16 +395,18 @@ final class PanelController {
         guard let key = PanelKeys.action(code: e.keyCode, characters: e.charactersIgnoringModifiers,
                                          command: mods == .command, typing: typing) else { return false }
         // The safeguard's list has no order to choose and no rows to step through.
-        if settings.listView == .safeguard, Safeguard.exists,
+        if !settings.listView.hasRows, Safeguard.exists,
            [.cpu, .mem, .disk, .net, .power, .up, .down, .nextMatch, .previousMatch, .toggle, .copy].contains(key) { return false }
         switch key {
         case .clear:
-            if panelState.findShown { panelState.endFind(); panel.makeFirstResponder(nil) }
+            // Cleared first, then left, then the panel closes.
+            if !panelState.search.isEmpty { panelState.finding = true; panelState.search = "" }
+            else if panelState.finding { panelState.endFind(); panel.makeFirstResponder(nil) }
             else if !isPinned { close() }
         case .close:  close()
         case .find:
             // Known at once, so the next key counts even before the box is drawn.
-            if settings.listView == .safeguard { settings.listView = .processes }
+            if !settings.listView.hasRows { settings.listView = .processes }
             panelState.finding = true
             panelState.findRequests += 1
         case .cpu:    settings.defaultSort = .cpu
@@ -441,10 +443,17 @@ final class PanelController {
             matching: [.leftMouseDown, .rightMouseDown]
         ) { [weak self] _ in
             Task { @MainActor in
-                guard let self, !self.isPinned else { return }
+                // The app's own icon is not outside: its click closes the panel by
+                // itself, and closing it here first would make it open again.
+                guard let self, !self.isPinned, !self.pointerIsOnIcon else { return }
                 self.close()
             }
         }
+    }
+
+    private var pointerIsOnIcon: Bool {
+        guard let b = statusItem?.button, let w = b.window else { return false }
+        return NSMouseInRect(NSEvent.mouseLocation, w.convertToScreen(b.frame).insetBy(dx: -2, dy: -4), false)
     }
 
     private func removeClickMonitor() {

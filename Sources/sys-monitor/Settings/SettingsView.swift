@@ -332,7 +332,7 @@ struct SettingsView: View {
             }
             .found("proc-sort", currentID)
             LabeledContent("List shows", "square.stack") {
-                TintTabs(tabs: [ListView.processes, .apps, .projects].map {
+                TintTabs(tabs: ListView.allCases.filter(\.hasRows).map {
                     .init(id: $0, label: $0.displayName, symbol: $0.symbol, hint: $0 == .processes ? "Every process on its own" : "Added up by \($0 == .apps ? "app" : "project")")
                 }, selection: $settings.listView, inWindow: true)
             }
@@ -577,51 +577,25 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         UserDefaults.standard.set(rawValue, forKey: "settings.page")
     }
 
-    var title: String {
+    /// All that is said about a page, one row each.
+    private var spec: (title: String, symbol: String, tint: Color) {
         switch self {
-        case .menubar:  return "Menu bar"
-        case .panel:    return "Panel"
-        case .history:  return "History"
-        case .alerts:   return "Alerts"
-        case .safeguard: return "Safeguard"
-        case .speed:    return "Speed"
-        case .keyboard: return "Keyboard"
-        case .general:  return "General"
-        case .docs:     return "Docs"
-        case .about:    return "About"
+        case .menubar:   return ("Menu bar", "menubar.rectangle", .blue)
+        case .panel:     return ("Panel", "rectangle.split.1x2", .indigo)
+        case .history:   return ("History", "chart.bar.xaxis", .orange)
+        case .alerts:    return ("Alerts", "bell.badge", .red)
+        case .safeguard: return ("Safeguard", "shield.lefthalf.filled", .green)
+        case .speed:     return ("Speed", "speedometer", .teal)
+        case .keyboard:  return ("Keyboard", "keyboard", .gray)
+        case .general:   return ("General", "gearshape", .gray)
+        case .docs:      return ("Docs", "book", .brown)
+        case .about:     return ("About", "info", .purple)
         }
     }
-
-    var symbol: String {
-        switch self {
-        case .menubar:  return "menubar.rectangle"
-        case .panel:    return "rectangle.split.1x2"
-        case .history:  return "chart.bar.xaxis"
-        case .alerts:   return "bell.badge"
-        case .safeguard: return "shield.lefthalf.filled"
-        case .speed:    return "speedometer"
-        case .keyboard: return "keyboard"
-        case .general:  return "gearshape"
-        case .docs:     return "book"
-        case .about:    return "info"
-        }
-    }
-
+    var title: String { spec.title }
+    var symbol: String { spec.symbol }
     /// The colour of its tile in the sidebar.
-    var tint: Color {
-        switch self {
-        case .menubar:  return .blue
-        case .panel:    return .indigo
-        case .history:  return .orange
-        case .alerts:   return .red
-        case .safeguard: return .green
-        case .speed:    return .teal
-        case .keyboard: return .gray
-        case .general:  return .gray
-        case .docs:     return .brown
-        case .about:    return .purple
-        }
-    }
+    var tint: Color { spec.tint }
 }
 
 /// One thing the settings search can find: a page or a single setting.

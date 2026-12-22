@@ -98,6 +98,7 @@ struct PanelRootView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 10.pt))
         )
         .clipShape(RoundedRectangle(cornerRadius: 10.pt))
+        .modifier(FirstClickCounts())
     }
 
     @ViewBuilder

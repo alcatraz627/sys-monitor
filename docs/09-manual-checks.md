@@ -159,10 +159,15 @@ pending" — the headless-screenshot limitation. This consolidates them.*
 - [ ] Press the bell on a row, set the limit under what it uses: a notice comes within a minute.
 - [ ] The copy button at the foot of the panel: paste it somewhere and read it.
 
-## 1.5.0, by hand
+## 1.6.2, what is left for a hand
 
-- Settings > Panel: choose each look with the panel pinned beside it. The panel follows at once.
-- Peaks, on a busy Mac: the marks sink without jumping.
-- In the panel: ⌘K, type a name, ↓, ↩, esc, esc. Then ⌘[ and ⌘], ⌘+ and ⌘0, ⌘/.
-- Settings: ⌘K, type "swap". A docs page opens at the right heading.
+`--rehearse` presses the rest: every key, Find, the rows and their buttons, the sections, the
+height and the pin. These need the real menu bar and a real pointer:
+
+- Click the menu bar icon: the panel opens. Click it again: it closes and stays closed.
+- Open it and click a row at once: the row opens on that first click.
+- Click another app: the panel closes. ⌥⌘M opens it from there.
+- Scroll the list, and rest on a graph and a button: the foot of the panel says what it is.
 - A pinned panel covered by a full window, then uncovered: it is live again at once.
+- Press the bell on a row, set the limit under what it uses: a notice comes within a minute.
+- Settings > Safeguard: change "Stop above", then Discard.
