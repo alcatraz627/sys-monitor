@@ -1,4 +1,5 @@
 import AppKit
+import ClaudeMacKit
 import SwiftUI
 
 /// Uses the real panel the way a person does, with live readings, and
@@ -28,7 +29,7 @@ enum Rehearsal {
         controller.show()
         wait(4)
         // The real choices of page and search are put back afterwards.
-        let kept = ["settings.page", "settings.docs", "settings.search"].map { ($0, UserDefaults.standard.object(forKey: $0)) }
+        let kept = ["settings.page", "settings.docs", "settings.search", DockPresence.switcherKey].map { ($0, UserDefaults.standard.object(forKey: $0)) }
         defer { for (k, v) in kept { UserDefaults.standard.set(v, forKey: k) } }
         for step in steps.split(separator: ";").map({ $0.trimmingCharacters(in: .whitespaces) }) where !step.isEmpty {
             let words = step.split(separator: " ", maxSplits: 1).map(String.init)
@@ -44,6 +45,11 @@ enum Rehearsal {
                 wait(1)
             case "wait":  wait(Double(rest) ?? 1)
             case "type":  for c in rest { press(controller, String(c), []); wait(0.05) }
+            // Pressed with no time to redraw in between, as on a busy Mac.
+            case "burst":
+                for k in rest.split(separator: ",").map(String.init) {
+                    press(controller, k.hasPrefix("cmd ") ? String(k.dropFirst(4)) : k, k.hasPrefix("cmd ") ? .command : [])
+                }
             case "key":
                 let command = rest.hasPrefix("cmd ")
                 press(controller, command ? String(rest.dropFirst(4)) : rest, command ? .command : [])

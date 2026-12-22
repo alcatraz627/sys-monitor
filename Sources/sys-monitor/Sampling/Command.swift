@@ -18,21 +18,24 @@ enum Command {
         p.standardOutput = out
         p.standardError = err
         p.standardInput = FileHandle.nullDevice
-        guard (try? p.run()) != nil else { return nil }
+        // The limit covers its end as well as its words: it may close both and stay.
+        let said = Said(), work = DispatchGroup()
+        work.enter()
+        p.terminationHandler = { _ in work.leave() }
+        guard (try? p.run()) != nil else { work.leave(); return nil }
         // Both are read while it runs: a full pipe would hold it for good.
-        let said = Said(), reading = DispatchGroup()
         for (pipe, isError) in [(out, false), (err, true)] {
-            DispatchQueue.global(qos: .userInitiated).async(group: reading) {
+            DispatchQueue.global(qos: .userInitiated).async(group: work) {
                 let data = pipe.fileHandleForReading.readDataToEndOfFile()
                 if isError { said.err = data } else { said.out = data }
             }
         }
-        guard reading.wait(timeout: .now() + limit) == .success else {
-            p.terminate()
-            if reading.wait(timeout: .now() + 0.5) != .success { kill(p.processIdentifier, SIGKILL) }
+        guard work.wait(timeout: .now() + limit) == .success else {
+            if p.isRunning { p.terminate() }
+            // Only while it is still ours: a number that has ended can be given out again.
+            if work.wait(timeout: .now() + 0.5) != .success, p.isRunning { kill(p.processIdentifier, SIGKILL) }
             return nil
         }
-        p.waitUntilExit()
         return Answer(status: p.terminationStatus, out: said.out, err: said.err)
     }
 

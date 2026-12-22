@@ -60,11 +60,12 @@ extension PanelRootView {
             letGo()
             // What was found then holds still, so Return opens the row that
             // was lit when it was pressed.
-            guard !panelState.search.isEmpty else { return }
+            guard !panelState.search.isEmpty else { panelState.shownSearch = ""; return }
             DispatchQueue.main.async {
                 let found = rowMaker.answer(rowRequest, from: store.snapshot.processes).rows.map(\.pid)
                 keyFrozenPids = found.isEmpty ? nil : found
                 panelState.selected = found.first
+                panelState.shownSearch = panelState.search
                 keyPresses += 1
             }
         }
@@ -78,7 +79,8 @@ extension PanelRootView {
             try? await Task.sleep(nanoseconds: 5_000_000_000)
             if !Task.isCancelled { keyFrozenPids = nil }
         }
-        .onChange(of: panelState.findRequests) { _ in openFind() }
+        // Esc may have come first.
+        .onChange(of: panelState.findRequests) { _ in if panelState.finding { openFind() } }
         .onChange(of: sortBy) { _ in letGo() }
         .onChange(of: view) { _ in letGo() }
     }

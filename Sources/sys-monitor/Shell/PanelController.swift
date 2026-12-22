@@ -30,6 +30,8 @@ final class PanelState: ObservableObject {
     /// Goes up when the search field should take the keyboard.
     @Published var findRequests = 0
     let keys = PassthroughSubject<PanelKeys, Never>()
+    /// The search the rows on screen answer. It trails `search` by a redraw.
+    var shownSearch = ""
 }
 
 /// Owns the dropdown panel and the click-outside event monitor.
@@ -421,12 +423,20 @@ final class PanelController {
         case .normalSize: settings.uiSize = .medium
         case .showKeys: onShowKeys?()
         case .day:    settings.toggleSection(.day)
-        case .up, .previousMatch: panelState.keys.send(.up)
-        case .down, .nextMatch: panelState.keys.send(.down)
-        case .toggle, .copy: panelState.keys.send(key)
+        case .up, .previousMatch: act(.up)
+        case .down, .nextMatch: act(.down)
+        case .toggle, .copy: act(key)
         case .open, .settings: return false
         }
         return true
+    }
+
+    /// Passes a key for the rows on, once they answer the search as typed. Return
+    /// pressed straight after a word would otherwise open a row from before it.
+    private func act(_ key: PanelKeys, tries: Int = 25) {
+        if panelState.shownSearch == panelState.search { panelState.keys.send(key); return }
+        guard tries > 0 else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { [weak self] in self?.act(key, tries: tries - 1) }
     }
 
     // MARK: - Click-outside dismiss

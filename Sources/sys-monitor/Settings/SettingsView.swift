@@ -638,11 +638,6 @@ struct SettingItem: Identifiable {
         .init(id: "app-limits", title: "Tell me when it passes", page: .alerts, words: "app project memory limit notice gigabytes"),
         .init(id: "safeguard-state", title: "Pause the safeguard", page: .safeguard, words: "zrecover watching resume stop kill"),
         .init(id: "safeguard-profile", title: "Profile", page: .safeguard, words: "zrecover engineering creative"),
-        .init(id: "safeguard-warn_proc_gb", title: "Warn above", page: .safeguard, words: "zrecover memory process gigabytes"),
-        .init(id: "safeguard-kill_proc_gb", title: "Stop above", page: .safeguard, words: "zrecover memory process kill gigabytes cap"),
-        .init(id: "safeguard-cpu_demote_cores", title: "Slow above", page: .safeguard, words: "zrecover cpu cores priority"),
-        .init(id: "safeguard-swap_warn_gb", title: "Memory is short above", page: .safeguard, words: "zrecover swap pressure"),
-        .init(id: "safeguard-freeze_load_ratio", title: "Overloaded above", page: .safeguard, words: "zrecover freeze load"),
         .init(id: "safeguard-rules", title: "Rules for some apps", page: .safeguard, words: "zrecover servers chrome browser models steam"),
         .init(id: "safeguard-kept", title: "Never stopped", page: .safeguard, words: "zrecover protect protected list"),
         .init(id: "idle-cadence", title: "Menu bar updates every", page: .speed, words: "idle cadence interval cost"),
@@ -653,7 +648,7 @@ struct SettingItem: Identifiable {
         .init(id: "notes", title: "What's new", page: .about, words: "changelog release notes version"),
         .init(id: "places", title: "Where files are kept", page: .about, words: "path folder finder history location"),
         .init(id: "reset", title: "Reset every setting", page: .general, words: "restore factory defaults"),
-    ] + PanelKeys.allCases.map {
+    ] + SafeguardPage.findable + PanelKeys.allCases.map {
         .init(id: "key-\($0.rawValue)", title: $0.shown.does, page: .keyboard, words: "shortcut key \($0.shown.key)")
     } + GuideTopic.all.flatMap(\.found)
 

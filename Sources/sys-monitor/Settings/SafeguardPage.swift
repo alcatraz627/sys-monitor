@@ -17,20 +17,24 @@ struct SafeguardPage: View {
 
     /// One limit: its name, how it is said, its range and which way is looser.
     private struct Limit: Identifiable {
-        let id: String, title: String, symbol: String, unit: String, range: ClosedRange<Double>, step: Double, help: String
+        let id: String, words: String, title: String, symbol: String, unit: String, range: ClosedRange<Double>, step: Double, help: String
         var plural = true
     }
     private static let single: [Limit] = [
-        .init(id: "warn_proc_gb", title: "Warn above", symbol: "bell", unit: "GB", range: 1...128, step: 1, help: "A notice, once for each process"),
-        .init(id: "kill_proc_gb", title: "Stop above", symbol: "stop.circle", unit: "GB", range: 2...256, step: 1, help: "Unless a rule below sets its own"),
-        .init(id: "cpu_demote_cores", title: "Slow above", symbol: "tortoise", unit: "cores", range: 1...64, step: 0.5, help: "Moved to background priority"),
-        .init(id: "cpu_demote_after_s", title: "Once it lasts", symbol: "timer", unit: "s", range: 10...900, step: 10, help: "How long it may use that many cores first"),
+        .init(id: "warn_proc_gb", words: "memory process gigabytes", title: "Warn above", symbol: "bell", unit: "GB", range: 1...128, step: 1, help: "A notice, once for each process"),
+        .init(id: "kill_proc_gb", words: "memory process kill gigabytes cap", title: "Stop above", symbol: "stop.circle", unit: "GB", range: 2...256, step: 1, help: "Unless a rule below sets its own"),
+        .init(id: "cpu_demote_cores", words: "cpu cores priority", title: "Slow above", symbol: "tortoise", unit: "cores", range: 1...64, step: 0.5, help: "Moved to background priority"),
+        .init(id: "cpu_demote_after_s", words: "cpu seconds slow", title: "Once it lasts", symbol: "timer", unit: "s", range: 10...900, step: 10, help: "How long it may use that many cores first"),
     ]
+    /// The same limits for the settings search.
+    static var findable: [SettingItem] {
+        (single + whole).map { .init(id: "safeguard-" + $0.id, title: $0.title, page: .safeguard, words: "zrecover " + $0.words) }
+    }
     private static let whole: [Limit] = [
-        .init(id: "swap_warn_gb", title: "Memory is short above", symbol: "memorychip", unit: "GB of swap", range: 1...64, step: 1, help: "Then the largest process that may be stopped is stopped"),
-        .init(id: "freeze_load_ratio", title: "Overloaded above", symbol: "speedometer", unit: "waiting per core", range: 1...6, step: 0.1, help: "Then the busiest process is slowed, and stopped if that is not enough"),
-        .init(id: "freeze_warn_s", title: "Notice before a stop", symbol: "hourglass", unit: "s", range: 0...120, step: 5, help: "For CPU. Memory cannot wait"),
-        .init(id: "grant_max_gb", title: "Most that can be allowed", symbol: "plus.circle", unit: "GB", range: 8...256, step: 4, help: "The most memory a temporary allowance can give"),
+        .init(id: "swap_warn_gb", words: "swap pressure", title: "Memory is short above", symbol: "memorychip", unit: "GB of swap", range: 1...64, step: 1, help: "Then the largest process that may be stopped is stopped"),
+        .init(id: "freeze_load_ratio", words: "freeze load", title: "Overloaded above", symbol: "speedometer", unit: "waiting per core", range: 1...6, step: 0.1, help: "Then the busiest process is slowed, and stopped if that is not enough"),
+        .init(id: "freeze_warn_s", words: "countdown seconds freeze", title: "Notice before a stop", symbol: "hourglass", unit: "s", range: 0...120, step: 5, help: "For CPU. Memory cannot wait"),
+        .init(id: "grant_max_gb", words: "allow room grant", title: "Most that can be allowed", symbol: "plus.circle", unit: "GB", range: 8...256, step: 4, help: "The most memory a temporary allowance can give"),
     ]
 
     var body: some View {
