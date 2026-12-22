@@ -116,8 +116,7 @@ func runSelfTest() -> Int32 {
     print("SettingsStore — bar-cell migration + reorder (9.4)")
     // Fresh store backed by an isolated, cleared defaults suite.
     func freshStore(_ suite: String, seed: (UserDefaults) -> Void = { _ in }) -> SettingsStore {
-        let d = UserDefaults(suiteName: suite)!
-        d.removePersistentDomain(forName: suite)
+        let d = ScratchDefaults.make(suite)
         seed(d)
         return SettingsStore(defaults: d)
     }
@@ -154,15 +153,12 @@ func runSelfTest() -> Int32 {
           td.severityThresholds == .defaults, "got \(td.severityThresholds)")
     // Mutate → persists across a reload of the same suite.
     let suite = "selftest.thr.rt"
-    let d1 = UserDefaults(suiteName: suite)!
-    d1.removePersistentDomain(forName: suite)
+    let d1 = ScratchDefaults.make(suite)
     let s1 = SettingsStore(defaults: d1)
-    s1.severityThresholds = SeverityThresholds(cpuWarn: 0.50, cpuCritical: 0.80,
-                                               memWarn: 0.70, memCritical: 0.95)
+    s1.severityThresholds = SeverityThresholds(cpuWarn: 0.50, cpuCritical: 0.80)
     let s2 = SettingsStore(defaults: d1)   // reload from the same backing store
     check("thresholds round-trip through defaults",
-          s2.severityThresholds == SeverityThresholds(cpuWarn: 0.50, cpuCritical: 0.80,
-                                                       memWarn: 0.70, memCritical: 0.95),
+          s2.severityThresholds == SeverityThresholds(cpuWarn: 0.50, cpuCritical: 0.80),
           "got \(s2.severityThresholds)")
 
     print("SettingsStore — panel zoom bounds and snapping")
@@ -189,8 +185,7 @@ func runSelfTest() -> Int32 {
           "got \(zs.panelZoom)")
     // A stale or hand-edited value between steps is snapped on load, not kept.
     let zsuite = "selftest.zoom.rt"
-    let zd = UserDefaults(suiteName: zsuite)!
-    zd.removePersistentDomain(forName: zsuite)
+    let zd = ScratchDefaults.make(zsuite)
     zd.set(1.37, forKey: "panelZoom")
     check("a stored off-step value is snapped on load",
           abs(SettingsStore(defaults: zd).panelZoom - 1.4) < 0.0001,
@@ -200,8 +195,7 @@ func runSelfTest() -> Int32 {
     let ac0 = freshStore("selftest.alert.empty")
     check("alert config defaults to OFF", ac0.alertConfig == .defaults, "got \(ac0.alertConfig)")
     let asuite = "selftest.alert.rt"
-    let ad1 = UserDefaults(suiteName: asuite)!
-    ad1.removePersistentDomain(forName: asuite)
+    let ad1 = ScratchDefaults.make(asuite)
     let as1 = SettingsStore(defaults: ad1)
     as1.alertConfig = AlertConfig(enabled: true, cpuThreshold: 0.70, memThreshold: 0.88,
                                   sustainTicks: 8, cooldownSeconds: 120)
@@ -257,8 +251,7 @@ func runSelfTest() -> Int32 {
         let rs = freshStore("selftest.reset")
         rs.processCount = 25
         rs.throughputUnit = .bitsPerSec
-        rs.severityThresholds = SeverityThresholds(cpuWarn: 0.1, cpuCritical: 0.2,
-                                                   memWarn: 0.3, memCritical: 0.4)
+        rs.severityThresholds = SeverityThresholds(cpuWarn: 0.1, cpuCritical: 0.2)
         rs.alertConfig = AlertConfig(enabled: true, cpuThreshold: 0.1, memThreshold: 0.1,
                                      sustainTicks: 2, cooldownSeconds: 10)
         rs.pinnedPids = [1, 2, 3]
@@ -488,12 +481,16 @@ func runSelfTest() -> Int32 {
               "got \(PanelRootView.topConsumers(list, by: { $0.diskBps }).map(\.name))")
         check("no processes yields no rows",
               PanelRootView.topConsumers(.measuring, by: { $0.netBps }).isEmpty)
+        check("an empty list says idle, still measuring and unreadable apart",
+              PanelRootView.emptyConsumers(.ok([])) == "no traffic"
+              && PanelRootView.emptyConsumers(.measuring) == "measuring"
+              && PanelRootView.emptyConsumers(.unavailable) == "not available"
+              && PanelRootView.emptyConsumers(.ok([]), available: false) == "not available")
 
         // NET and DISK share a row but not a caret: one asks which process is
         // talking, the other which is reading.
         let suite = "selftest.netdisk.sections"
-        let d = UserDefaults(suiteName: suite)!
-        d.removePersistentDomain(forName: suite)
+        let d = ScratchDefaults.make(suite)
         let st = SettingsStore(defaults: d)
         st.toggleSection(.net)
         check("expanding NET leaves DISK collapsed",
@@ -503,8 +500,7 @@ func runSelfTest() -> Int32 {
     print("SettingsStore — expanded metric sections")
     do {
         let suite = "selftest.expanded.rt"
-        let d = UserDefaults(suiteName: suite)!
-        d.removePersistentDomain(forName: suite)
+        let d = ScratchDefaults.make(suite)
         let s = SettingsStore(defaults: d)
         check("every section starts collapsed", s.expandedSections.isEmpty,
               "collapsed is the state the panel ships in, so empty is correct")
@@ -537,8 +533,7 @@ func runSelfTest() -> Int32 {
     print("SettingsStore — pinned pids (8.1)")
     do {
         let suite = "selftest.pins.rt"
-        let d = UserDefaults(suiteName: suite)!
-        d.removePersistentDomain(forName: suite)
+        let d = ScratchDefaults.make(suite)
         let s = SettingsStore(defaults: d)
         check("pins start empty", s.pinnedPids.isEmpty)
         s.togglePin(42); s.togglePin(7)

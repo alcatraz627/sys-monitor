@@ -7,6 +7,9 @@ Newest first. The version is in `VERSION`. `RELEASING.md` has the release steps.
 ### Fixed
 - Quitting while Storage measures folders stops the measurement too. It used to stay
   behind, waiting on a permission question nobody would answer.
+- NET and DISK say "measuring" or "not available" when the apps behind them cannot be
+  read yet, instead of "no traffic".
+- The memory bar is drawn against the memory fitted, so what no band covers is a gap.
 
 ## 1.2.1 (2026-12-22)
 

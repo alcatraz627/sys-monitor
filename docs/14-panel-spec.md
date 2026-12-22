@@ -339,15 +339,10 @@ Listed so a reviewer can go past them rather than rediscover them.
    first run in which the flagship surface is undiscoverable.
 2. **`cpuWarn` carries two unrelated meanings.** It is the severity gate and the per-core
    strip's warn threshold, under one label that names one of them.
-3. **`memWarn` and `memCritical` are orphaned.** Their sliders were removed when
-   `memorySeverity` replaced the percent ramp, but the keys are still persisted and still
-   read as the glyph's fallback when the memory sample is not `.ok`.
-4. **NET and DISK cannot distinguish no traffic from not measured.** Section 2.6 states
-   the principle; `ThroughputCell` does not receive the `Metric` state that would let it
-   honour it.
-5. **GPU memory is specified and not built.** `IOAccelerator` exposes allocated and
+3. **GPU memory is specified and not built.** `IOAccelerator` exposes allocated and
    in-use system memory sudolessly, and on unified memory that is a distinct claim on the
    same pool. Nothing in `Sources/` reads it.
+
 ## 9. How to check any of this
 
 ```bash

@@ -7,8 +7,7 @@ import SwiftUI
 func renderSettings(into dir: String, dark: Bool) -> Int32 {
     try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
     NSApplication.shared.setActivationPolicy(.prohibited)
-    let suite = "probe.settings", defaults = UserDefaults(suiteName: suite)!
-    defaults.removePersistentDomain(forName: suite)
+    let suite = "probe.settings", defaults = ScratchDefaults.make(suite)
     let settings = SettingsStore(defaults: defaults)
     settings.barCells = [.cpu, .mem, .net, .battery]
     settings.alertConfig.enabled = true

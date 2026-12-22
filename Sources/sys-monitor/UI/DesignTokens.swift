@@ -1,25 +1,20 @@
 import SwiftUI
 import AppKit
 
-/// The load levels at which a metric turns elevated (orange) then hot (red).
-/// CPU and memory carry their own pair because the same percentage means
-/// different things — 80% memory is closer to trouble than 80% CPU. These
-/// are user-tunable; the defaults match the values the app shipped with.
+/// The CPU levels at which colour starts: how busy the Mac must be before a
+/// queue counts, and how busy one core must be to look full. Both are set in
+/// Settings. Memory has none, because its colour follows what the system
+/// reports and not a percentage (`RateMath.memorySeverity`).
 public struct SeverityThresholds: Sendable, Hashable, Codable {
     public var cpuWarn: Double
     public var cpuCritical: Double
-    public var memWarn: Double
-    public var memCritical: Double
 
-    public init(cpuWarn: Double, cpuCritical: Double, memWarn: Double, memCritical: Double) {
+    public init(cpuWarn: Double, cpuCritical: Double) {
         self.cpuWarn = cpuWarn
         self.cpuCritical = cpuCritical
-        self.memWarn = memWarn
-        self.memCritical = memCritical
     }
 
-    public static let defaults = SeverityThresholds(
-        cpuWarn: 0.60, cpuCritical: 0.85, memWarn: 0.75, memCritical: 0.92)
+    public static let defaults = SeverityThresholds(cpuWarn: 0.60, cpuCritical: 0.85)
 }
 
 /// Visual constants shared by the panel and the glyph. Kept lean for now —

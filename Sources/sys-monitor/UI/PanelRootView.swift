@@ -562,7 +562,9 @@ struct PanelRootView: View {
                            section: .net,
                            topConsumers: Self.topConsumers(store.snapshot.processes,
                                                            by: { $0.netBps }),
-                           consumersPending: netPending)
+                           emptyNote: Self.emptyConsumers(store.snapshot.processes,
+                                                          available: store.snapshot.perProcessNetAvailable,
+                                                          measured: { $0.netMeasured }))
             // Hide the disk cell entirely when the sampler is permanently
             // unavailable — better than showing empty values forever,
             // which reads as "broken" rather than "doesn't apply on this Mac."
@@ -572,16 +574,22 @@ struct PanelRootView: View {
                                history: store.snapshot.diskHistory,
                                section: .disk,
                                topConsumers: Self.topConsumers(store.snapshot.processes,
-                                                               by: { $0.diskBps }))
+                                                               by: { $0.diskBps }),
+                               emptyNote: Self.emptyConsumers(store.snapshot.processes))
             }
         }
     }
 
-    /// True while the per-process network monitor has no baseline, so an empty
-    /// "who is using it" list means "not measured yet" and not "no traffic".
-    private var netPending: Bool {
-        guard case .ok(let list) = store.snapshot.processes else { return false }
-        return list.contains { !$0.netMeasured }
+    /// What an empty "who is using it" list says. An idle Mac, one still taking
+    /// its first reading and one that cannot be read are three different things.
+    static func emptyConsumers(_ procs: Metric<[ProcSample]>, available: Bool = true,
+                               measured: (ProcSample) -> Bool = { _ in true }) -> String {
+        guard available else { return "not available" }
+        switch procs {
+        case .measuring:    return "measuring"
+        case .unavailable:  return "not available"
+        case .ok(let list): return list.allSatisfy(measured) ? "no traffic" : "measuring"
+        }
     }
 
     private var diskUnavailable: Bool {
@@ -1575,9 +1583,10 @@ private struct MemoryPoolsView: View {
          ("free",       pools.freeBytes,         0.12)]
     }
 
+    /// The memory fitted, not the sum of the bands. What no band accounts for
+    /// shows as a gap at the end rather than widening the others.
     private var total: Double {
-        let t = bands.reduce(0.0) { $0 + Double($1.1) }
-        return t > 0 ? t : 1
+        max(Double(ProcessInfo.processInfo.physicalMemory), bands.reduce(0.0) { $0 + Double($1.1) })
     }
 
     var body: some View {
@@ -1654,9 +1663,8 @@ private struct ThroughputCell: View {
     let section: SettingsStore.PanelSection
     /// Top consumers of this cell's metric, already ranked by the caller.
     let topConsumers: [(name: String, value: Double)]
-    /// True while the per-process rates have no baseline, so an empty list is
-    /// "not measured yet" rather than "no traffic".
-    var consumersPending = false
+    /// Shown in place of the list when it is empty.
+    let emptyNote: String
 
     private var expanded: Bool { settings.expandedSections.contains(section) }
 
@@ -1699,7 +1707,7 @@ private struct ThroughputCell: View {
             if expanded {
                 VStack(alignment: .leading, spacing: 1) {
                     if topConsumers.isEmpty {
-                        Text(consumersPending ? "measuring" : "no traffic")
+                        Text(emptyNote)
                             .font(DesignTokens.numericFont(size: 9))
                             .foregroundStyle(.tertiary)
                     }

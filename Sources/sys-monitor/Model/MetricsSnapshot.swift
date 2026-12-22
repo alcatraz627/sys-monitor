@@ -196,8 +196,8 @@ public struct ProcGroup: Sendable, Equatable, Identifiable {
     /// The walk stops below pid 1, so trees root at the app rather than at
     /// launchd, and it stops at any pid the sampler cannot see, which makes
     /// a process whose parent is invisible its own root. Cycles and long
-    /// chains are bounded by a hop limit; a pid whose parent chain does not
-    /// terminate is treated as its own root rather than dropped.
+    /// chains are bounded by a hop limit; a pid whose parents form a loop is
+    /// grouped under whichever of them the walk stops on, never dropped.
     public static func group(_ samples: [ProcSample]) -> [ProcGroup] {
         guard !samples.isEmpty else { return [] }
         var byPid: [Int32: ProcSample] = [:]

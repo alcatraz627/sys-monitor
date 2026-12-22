@@ -77,8 +77,6 @@ public final class SettingsStore: ObservableObject {
     private static let kThroughputUnit = "throughputUnit"
     private static let kCpuWarn  = "sevCpuWarn"
     private static let kCpuCrit  = "sevCpuCritical"
-    private static let kMemWarn  = "sevMemWarn"
-    private static let kMemCrit  = "sevMemCritical"
     private static let kPinnedPids = "pinnedPids"
     private static let kExpanded   = "expandedSections"
     private static let kHistoryWindow = "historyWindowSeconds"
@@ -150,14 +148,11 @@ public final class SettingsStore: ObservableObject {
         didSet { defaults.set(throughputUnit.rawValue, forKey: Self.kThroughputUnit) }
     }
 
-    /// Load levels at which CPU / memory turn orange then red, in the glyph
-    /// and the panel. User-tunable; persisted as four separate Doubles.
+    /// CPU levels at which colour starts, in the glyph and the panel.
     @Published public var severityThresholds: SeverityThresholds {
         didSet {
             defaults.set(severityThresholds.cpuWarn,     forKey: Self.kCpuWarn)
             defaults.set(severityThresholds.cpuCritical, forKey: Self.kCpuCrit)
-            defaults.set(severityThresholds.memWarn,     forKey: Self.kMemWarn)
-            defaults.set(severityThresholds.memCritical, forKey: Self.kMemCrit)
         }
     }
 
@@ -342,9 +337,7 @@ public final class SettingsStore: ObservableObject {
         }
         self.severityThresholds = SeverityThresholds(
             cpuWarn:     thr(Self.kCpuWarn, d.cpuWarn),
-            cpuCritical: thr(Self.kCpuCrit, d.cpuCritical),
-            memWarn:     thr(Self.kMemWarn, d.memWarn),
-            memCritical: thr(Self.kMemCrit, d.memCritical))
+            cpuCritical: thr(Self.kCpuCrit, d.cpuCritical))
         let storedWindow = (defaults.object(forKey: Self.kHistoryWindow) as? Double) ?? 60
         self.historyWindowSeconds = min(max(storedWindow, 60), 300)
         let storedZoom = (defaults.object(forKey: Self.kPanelZoom) as? Double) ?? 1.0

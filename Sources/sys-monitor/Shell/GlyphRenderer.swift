@@ -195,7 +195,7 @@ public struct GlyphRenderer {
                 parts.append("c\(state(snapshot.cpu))\(Self.cpuPercentText(snapshot))|\(Int(load * 32))|\(sev)")
             case .mem:
                 let load = Self.memLoad(snapshot)
-                let sev = Self.memSeverity(snapshot, warn: thresholds.memWarn, critical: thresholds.memCritical)
+                let sev = Self.memSeverity(snapshot)
                 parts.append("m\(state(snapshot.memory))\(Self.memPercentText(snapshot))|\(Int(load * 32))|\(sev)")
             case .net:
                 let d = Self.netDownBps(snapshot), u = Self.netUpBps(snapshot)
@@ -241,7 +241,7 @@ public struct GlyphRenderer {
                 out.state += "c\(Self.cpuSeverityCell(s, warn: thresholds.cpuWarn))\(Self.cpuPercentText(s) == "—")"
             case .mem:
                 out.percents.append(Self.memLoad(s))
-                out.state += "m\(Self.memSeverity(s, warn: thresholds.memWarn, critical: thresholds.memCritical))\(Self.memPercentText(s) == "—")"
+                out.state += "m\(Self.memSeverity(s))\(Self.memPercentText(s) == "—")"
             case .net:
                 out.rates += [Self.netDownBps(s), Self.netUpBps(s)]
                 out.state += "n\(Self.netDownBps(s) < 0)"
@@ -260,16 +260,8 @@ public struct GlyphRenderer {
         // text. The widget reflows on digit-count changes (e.g. "9%" →
         // "10%" or "999B" → "1KB") rather than hogging menu-bar real
         // estate by always reserving the worst case.
-        var cellWidths: [CGFloat] = []
-        cellWidths.reserveCapacity(cells.count)
-        for cell in cells {
-            cellWidths.append(measureCell(cell, snapshot: snapshot))
-        }
-        let cellsTotal = cellWidths.reduce(0, +)
-        let groupsTotal = CGFloat(max(0, cells.count - 1)) * density.groupGap
-        let totalWidth = density.leftPad + cellsTotal + groupsTotal + density.rightPad
-
-        let size = NSSize(width: totalWidth, height: density.height)
+        let cellWidths = cells.map { measureCell($0, snapshot: snapshot) }
+        let size = NSSize(width: totalWidth(cellWidths), height: density.height)
         let cells = self.cells
         let renderer = self
 
@@ -291,9 +283,12 @@ public struct GlyphRenderer {
     /// value the menu bar has to find room for, so a fit claim can be
     /// asserted rather than eyeballed.
     public func totalWidth(snapshot: MetricsSnapshot) -> CGFloat {
-        let cellsTotal = cells.reduce(CGFloat(0)) { $0 + measureCell($1, snapshot: snapshot) }
-        let groups = CGFloat(max(0, cells.count - 1)) * density.groupGap
-        return density.leftPad + cellsTotal + groups + density.rightPad
+        totalWidth(cells.map { measureCell($0, snapshot: snapshot) })
+    }
+
+    private func totalWidth(_ cellWidths: [CGFloat]) -> CGFloat {
+        let gaps = CGFloat(max(0, cellWidths.count - 1)) * density.groupGap
+        return density.leftPad + cellWidths.reduce(0, +) + gaps + density.rightPad
     }
 
     /// Width of a single cell given the snapshot. Compute cells reserve
@@ -386,7 +381,7 @@ public struct GlyphRenderer {
                 symbol: "memorychip",
                 load: Self.memLoad(snapshot),
                 valueText: Self.memPercentText(snapshot),
-                severity: Self.memSeverity(snapshot, warn: thresholds.memWarn, critical: thresholds.memCritical),
+                severity: Self.memSeverity(snapshot),
                 identityColor: identity, in: rect
             )
         case .net:
@@ -623,11 +618,8 @@ public struct GlyphRenderer {
     /// Memory's colour is decided on the sample, from reclaim evidence, so the
     /// glyph and the panel cannot disagree about the same metric. The percent
     /// ramp is the fallback only when there is no sample to read.
-    fileprivate static func memSeverity(_ s: MetricsSnapshot,
-                                        warn: Double, critical: Double) -> Severity {
-        guard case .ok(let v) = s.memory else {
-            return severity(load: memLoad(s), warn: warn, critical: critical)
-        }
+    fileprivate static func memSeverity(_ s: MetricsSnapshot) -> Severity {
+        guard case .ok(let v) = s.memory else { return .normal }
         switch v.severity {
         case .normal:   return .normal
         case .warn:     return .warn

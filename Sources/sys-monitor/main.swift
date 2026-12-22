@@ -200,8 +200,7 @@ MainActor.assumeIsolated {
         let app = NSApplication.shared
         app.setActivationPolicy(.prohibited)
         let suite = "probe.cpu"
-        let defaults = UserDefaults(suiteName: suite)!
-        defaults.removePersistentDomain(forName: suite)
+        let defaults = ScratchDefaults.make(suite)
         let settings = SettingsStore(defaults: defaults)
         let store = MetricsStore()
         let coordinator = SamplingCoordinator(store: store)
@@ -558,8 +557,7 @@ MainActor.assumeIsolated {
             let store = MetricsStore()
             store.snapshot = snap
             let suite = "probe.panel.\(name)"
-            let defaults = UserDefaults(suiteName: suite)!
-            defaults.removePersistentDomain(forName: suite)
+            let defaults = ScratchDefaults.make(suite)
             let settings = SettingsStore(defaults: defaults)
             if !c.storedDefaults {
                 settings.expandedSections = expanded
@@ -698,8 +696,7 @@ MainActor.assumeIsolated {
         for step in 5...20 {
             let z = Double(step) / 10.0
             let suite = "probe.zoomgrid.\(step)"
-            let defaults = UserDefaults(suiteName: suite)!
-            defaults.removePersistentDomain(forName: suite)
+            let defaults = ScratchDefaults.make(suite)
             let settings = SettingsStore(defaults: defaults)
             settings.panelZoom = z
             let store = MetricsStore()
@@ -778,8 +775,7 @@ MainActor.assumeIsolated {
         app.setActivationPolicy(.accessory)
 
         let suite = "probe.live"
-        let defaults = UserDefaults(suiteName: suite)!
-        defaults.removePersistentDomain(forName: suite)
+        let defaults = ScratchDefaults.make(suite)
         let settings = SettingsStore(defaults: defaults)
         settings.panelZoom = zoom
         let store = MetricsStore()
@@ -847,8 +843,7 @@ MainActor.assumeIsolated {
         let regress = CommandLine.arguments.contains("--regress")
 
         let suite = "probe.resize"
-        let defaults = UserDefaults(suiteName: suite)!
-        defaults.removePersistentDomain(forName: suite)
+        let defaults = ScratchDefaults.make(suite)
         let settings = SettingsStore(defaults: defaults)
         // Start empty. The trace shows the real drift happening as metrics
         // stream in after launch, not as a response to any click.
