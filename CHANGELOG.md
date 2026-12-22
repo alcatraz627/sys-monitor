@@ -2,6 +2,12 @@
 
 Newest first. The version is in `VERSION`. `RELEASING.md` has the release steps.
 
+## 1.4.1 (2026-12-22)
+
+### Fixed
+- For a program inside an app, the safeguard's suggested command could carry the first
+  words of that program's arguments. Only the program's name is kept now.
+
 ## 1.4.0 (2026-12-22)
 
 ### Added

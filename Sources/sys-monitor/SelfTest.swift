@@ -1775,6 +1775,10 @@ func runSelfTest() -> Int32 {
         check("nor a prompt, in the names of what else was busy", busy.map { !"\($0)".contains("bob") && !"\($0)".contains("write about") && $0.burners.map(\.name) == ["Claude Code", "Google Chrome Helper (Rend"] } == true, "\(String(describing: busy))")
         check("an app whose path has spaces keeps its name",
               line("kill", "/Users/x/Library/Application Support/Steam/Frostpunk.app/Contents/MacOS/Frostpunk -w", "pressure=2 swap=1G")?.name == "Frostpunk")
+        let helper = line("kill", "/Applications/Ztrash.app/Contents/MacOS/ZtrashHelper delete holiday photos", "footprint 9 GB >= 8 GB cap")
+        check("words after an app's program are arguments, and are never kept", helper?.program == "ZtrashHelper" && !"\(String(describing: helper))".contains("delete"), "\(String(describing: helper))")
+        check("an app whose own name has spaces is not cut short",
+              line("kill", "/Applications/No Such App.app/Contents/MacOS/No Such App open letter", "pressure=2 swap=1G")?.program == "No Such App")
         check("a bare interpreter is never given room", line("kill", "/usr/bin/python3 -c print(1)", "footprint 9 GB >= 8 GB cap").map { Safeguard.remedy($0) == nil } == true)
         let soon = line("kill-countdown", "/opt/homebrew/bin/node /x/server.js", "machine frozen: load/ncpu=1.7 for 34s, top burner at 6.4 cores; kill in 45s unless it clears", extra: #", "cores": 6.4"#)!
         check("a countdown says how long is left", Safeguard.pending([soon], now: now, alive: { _ in true }).first?.left == 25)

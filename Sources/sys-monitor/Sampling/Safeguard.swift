@@ -91,16 +91,36 @@ enum Safeguard {
                      })
     }
 
-    /// A command line as the naming rules read it. An app's path has spaces in
-    /// it, so it is cut at the first option and not at the first space.
+    /// The program of a command line that runs something inside an app, whose
+    /// path can have spaces in it. What follows the program is an argument and
+    /// must not be taken for part of its name, so a word belongs to the name
+    /// only when the file is there or the app has that name.
+    private static func appProgram(_ line: String) -> String? {
+        let end = [" -", " /"].compactMap { line.range(of: $0)?.lowerBound }.min() ?? line.endIndex
+        // An option can come after a space inside the path: look past it once.
+        guard let app = line.range(of: ".app/Contents/") else { return nil }
+        let stop = app.upperBound <= end ? end
+            : [" -", " /"].compactMap { line.range(of: $0, range: app.upperBound..<line.endIndex)?.lowerBound }.min() ?? line.endIndex
+        let whole = String(line[..<stop])
+        guard let slash = whole.lastIndex(of: "/") else { return nil }
+        let folder = String(whole[...slash]), words = whole[whole.index(after: slash)...].split(separator: " ").map(String.init)
+        guard let first = words.first else { return nil }
+        for n in stride(from: words.count, to: 1, by: -1) {
+            let name = words.prefix(n).joined(separator: " ")
+            if FileManager.default.fileExists(atPath: folder + name) { return folder + name }
+        }
+        let apps = folder.split(separator: "/").filter { $0.hasSuffix(".app") }.map { String($0.dropLast(4)) }
+        let tail = words.joined(separator: " ")
+        return folder + (apps.reversed().first { tail == $0 || tail.hasPrefix($0 + " ") } ?? first)
+    }
+
+    /// A command line as the naming rules read it.
     static func facts(_ line: String) -> ProcessNaming.Facts {
         var program = line.split(separator: " ", maxSplits: 1).first.map(String.init) ?? ""
         var rest = String(line.dropFirst(program.count))
-        if line.hasPrefix("/"), let app = line.range(of: ".app/Contents/") {
-            let tail = line[app.upperBound...]
-            let end = tail.range(of: " -")?.lowerBound ?? tail.range(of: " /")?.lowerBound ?? line.endIndex
-            program = String(line[..<end])
-            rest = String(line[end...])
+        if line.hasPrefix("/"), let inApp = appProgram(line) {
+            program = inApp
+            rest = String(line.dropFirst(inApp.count))
         }
         // The log shortens a busy process to its name and first options, and an
         // app's name has spaces in it: "Google Chrome Helper --type".
