@@ -1,0 +1,217 @@
+import SwiftUI
+import AppKit
+
+/// The dropdown panel's SwiftUI root: CPU + per-core strip, memory + swap,
+/// network/disk throughput, and a sortable process list. Reads everything
+/// from the shared `MetricsStore` — no sampling here, just rendering.
+struct PanelRootView: View {
+    @EnvironmentObject var store: MetricsStore
+    @EnvironmentObject var settings: SettingsStore
+    @EnvironmentObject var panelState: PanelState
+
+    /// While the user is hovering over the process list, we freeze the
+    /// displayed *ordering* to whatever it was when the hover began. This
+    /// stops rows from re-sorting out from under a click or scroll — but
+    /// only the order freezes: each row's CPU/MEM values keep updating
+    /// from the live snapshot, so a spike that starts mid-hover is still
+    /// visible. When the hover ends, we drop back to the live ranking.
+    @State var hoverFrozenPids: [Int32]?
+
+    /// Pids of process rows the user has clicked to expand for detail
+    /// (executable path + copy-kill buttons).
+    @State var expandedPids: Set<Int32> = []
+
+    /// Filters and ranks the list once per reading.
+    @State var rowMaker = ProcessRows()
+
+    /// Per-pid lookup caches hoisted to the panel root so they survive
+    /// the panel close → reopen cycle (NSPanel has isReleasedWhenClosed
+    /// = false) and so a single prune call can keep them bounded.
+    @State var triedLookup: Set<Int32> = []
+
+    @State var pidPath: [Int32: String] = [:]
+    @State var pidIcon: [Int32: NSImage] = [:]
+    @ObservedObject var history = HistoryModel()
+    let onShowSettings: () -> Void
+
+    /// Live height drag from the grip. AppKit's own resize edge is a couple of
+    /// points and an AppKit grip laid over the hosting view never receives a
+    /// mouse, because NSHostingView owns hit-testing for its whole area. So the
+    /// grab target is a SwiftUI view and the window work happens in the caller.
+    var onResizeDrag: ((CGFloat) -> Void)? = nil
+
+    var onResizeEnd: (() -> Void)? = nil
+    var sortBy: SettingsStore.ProcSort { settings.defaultSort }
+    func setSortBy(_ s: SettingsStore.ProcSort) { settings.defaultSort = s }
+    typealias ProcSort = SettingsStore.ProcSort
+
+    /// The panel's one width, at the size in use.
+    static var width: CGFloat { 360.pt }
+
+    /// The moment pointed at, shared by the graphs. Held, not observed.
+    @State var cursor = GraphCursor()
+
+    @StateObject var leftovers = LeftoverModel()
+    @StateObject var ports = PortModel()
+    @ObservedObject var safeguard = SafeguardModel.shared
+    @ObservedObject var paused = PauseModel.shared
+    @State var diagnosis = DiagnosisState.idle
+    var onShowSafeguard: (() -> Void)? = nil
+
+    /// Rest the graphs' pointer here, for the render probe.
+    var previewCursor: Double? = nil
+
+    /// How long the first process reading may take before skeleton rows show.
+    /// A variable only so the render probe can ask for them at once.
+    static var skeletonDelayNanos: UInt64 = 1_000_000_000
+
+    /// Opens with this said in the hint line, for the render probe, which has
+    /// no pointer to hover with.
+    var previewHint: String? = nil
+
+    /// Held, not observed: the root must not redraw on every hover change.
+    /// Only `HintLine` listens to it.
+    @State var hoverHelp = HoverHelp()
+
+    @StateObject var diskUsage = DiskUsageScanner()
+    @State var gripHover = false
+    @State var storageLit = false
+    @FocusState var searching: Bool
+    @Environment(\.colorScheme) var scheme
+
+    /// True once a process reading has been pending for over half a second.
+    @State var slowRefresh = false
+
+    var body: some View {
+        // The WINDOW is authoritative for size; the content divides by the zoom
+        // and scales back up to fill it. Measuring the content instead left
+        // naturalHeight at 0, so the height frame fell to nil and the panel
+        // reported its unscaled height at every zoom: --probe-zoom-grid showed
+        // width tracking 0.5 to 2.0 exactly while height sat at 499 throughout.
+        //
+        // minWidth/minHeight exist because a bare GeometryReader reports a zero
+        // ideal and NSHostingController then shrinks the window to nothing.
+        // Zoom is OFF. It was built on scaleEffect, which is a layer transform
+        // and does not change the size a view reports, so it could not be both
+        // proportional across steps and able to grow the window on expand. It
+        // also dropped the corner radius, blurred text on Retina, and forced a
+        // late resize. Re-enable only via metric scaling: docs/15-zoom.md.
+        panelBody()
+        .background(
+            // Vibrant material so the dropdown has the standard menu-bar
+            // feel even though we own the window chrome.
+            // The wash over it keeps small dim text readable when what shows
+            // through is a dark terminal or a bright page.
+            VisualEffectBackground()
+                .overlay(Color(nsColor: .windowBackgroundColor).opacity(scheme == .light ? 0.55 : 0.30))
+                .overlay(alignment: .top) { if settings.verdictGlow { VerdictGlow(level: verdict.level) } }
+                .clipShape(RoundedRectangle(cornerRadius: 10.pt))
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 10.pt))
+    }
+
+    @ViewBuilder
+    func panelBody() -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            daySection
+            pausedStrip
+            divider
+            cpuSection
+            divider
+            memorySection
+            divider
+            netDiskRow
+            netInterfaceBreakdown
+            if store.snapshot.diskSpace != nil {
+                divider
+                storageRow
+            }
+            if store.snapshot.battery != nil || store.snapshot.powerAvailable {
+                divider
+                energyRow
+            }
+            leftoverSection
+            divider
+            processSection
+            divider
+            // The hint line is the panel's tooltip surface and always shows.
+            // "Coverage row" once hid it by sharing its switch, which turned
+            // off every hint in the panel.
+            HintLine(help: hoverHelp, resting: restingHint)
+            loadLine
+            footer
+            resizeGrip
+        }
+        .environment(\.hoverHelp, hoverHelp)
+        .environment(\.graphCursor, cursor)
+        .environment(\.looks, settings.looks)
+        .onAppear {
+            if let h = previewHint { hoverHelp.enter(UUID(), h) }
+            if let c = previewCursor { cursor.point(at: c, from: UUID()) }
+            look()
+        }
+        .onChange(of: store.snapshot.processGeneration) { _ in look() }
+        .onChange(of: view) { v in if v == .safeguard { safeguard.ask() } }
+        .padding(DesignTokens.Space.s)
+        // Opening or closing a section moves everything below it, so the move
+        // is animated for the eye to follow.
+        .animation(Motion.slow, value: settings.expandedSections)
+        // Every measurement changes with the size, so the views are made again.
+        .id(settings.uiSize)
+    }
+
+    /// The slower questions, each asked at its own pace.
+    func look() {
+        let all = store.snapshot.processes
+        leftovers.look(at: all)
+        ports.look(at: all)
+        paused.check()
+        safeguard.peek()
+        if view == .safeguard { safeguard.ask() }
+    }
+
+    /// What the list shows. A Mac without the safeguard has no list for it.
+    var view: ListView {
+        settings.listView == .safeguard && !Safeguard.exists ? .processes : settings.listView
+    }
+
+    /// Names who is behind a metric, directly under its header, so a high
+    /// reading answers "what is doing this" without a trip to the list.
+    /// Clicking it sorts the process list by that metric.
+    ///
+    /// The line keeps its height when there is nothing to name, so the panel
+    /// does not shift as the first process reading arrives.
+    func culpritLine(_ entries: [String], sort: ProcSort, label: String) -> some View {
+        Button(action: { setSortBy(sort) }) {
+            Text(entries.isEmpty ? " " : entries.joined(separator: "  ·  "))
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .font(DesignTokens.numericFont(size: 10))
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(height: 12.pt)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(entries.isEmpty)
+        // The line truncates, so the hint holds all of it.
+        .explain(entries.isEmpty ? "Nothing to name yet"
+                                 : "Sort by \(label): " + entries.joined(separator: " \u{00B7} "))
+        .accessibilityLabel(entries.isEmpty ? "No busy processes yet"
+                                            : "Sort the list by \(label), " + entries.joined(separator: ", "))
+    }
+
+    /// What the hint line says when the pointer is over nothing: how live the
+    /// panel is, which is the one thing worth knowing at a glance.
+    var restingHint: String {
+        let v = settings.openCadenceSeconds
+        let every = v == v.rounded() ? "\(Int(v)) s" : String(format: "%.1f s", v)
+        return "Live, updating every \(every)"
+    }
+
+    var divider: some View {
+        Rectangle().fill(Color.secondary.opacity(0.25))
+            .frame(height: 0.5)
+            .padding(.vertical, DesignTokens.Space.xs)
+    }
+}

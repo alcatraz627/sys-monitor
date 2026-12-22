@@ -1,0 +1,269 @@
+import SwiftUI
+
+/// The lists: which one, the find box, the order, and what fills them.
+extension PanelRootView {
+    var processSection: some View {
+        let list = rowMaker.answer(rowRequest, from: store.snapshot.processes)
+        return VStack(alignment: .leading, spacing: DesignTokens.Space.xs) {
+            TintTabs(tabs: viewTabs, selection: Binding(get: { view }, set: { settings.listView = $0 }), fills: true)
+            // One gives way to the other in the same place.
+            ZStack(alignment: .top) {
+            if view == .safeguard {
+                SafeguardView(model: safeguard) { (onShowSafeguard ?? onShowSettings)() }
+                    .transition(Motion.swap)
+            } else {
+            VStack(alignment: .leading, spacing: DesignTokens.Space.xs) {
+            searchField
+            // Each tab carries its own metric's level, so the row is a small
+            // reading of the Mac as well as a way to sort.
+            TintTabs(tabs: availableSorts.map { s in
+                .init(id: s, label: s.segmentLabel, symbol: s.symbol, tint: ProcessList.tint(s),
+                      level: level(of: s), hint: sortHint(s))
+            }, selection: Binding(get: { sortBy }, set: { setSortBy($0) }), fills: true)
+            ProcessList(
+                metric: store.snapshot.processes,
+                list: list,
+                sortBy: sortBy,
+                expandedPids: $expandedPids,
+                triedLookup: $triedLookup,
+                pidPath: $pidPath,
+                pidIcon: $pidIcon,
+                ports: ports
+            )
+            .onHover { hovering in
+                if hovering {
+                    // Never freeze an EMPTY order. The panel opens under
+                    // the cursor, so hover usually begins while processes
+                    // are still measuring — freezing [] would pin the
+                    // list empty for the whole hover. Stay live until
+                    // there's a real order to freeze; the cost is one
+                    // unfrozen reorder under the cursor when data lands.
+                    let pids = list.rows.map(\.pid)
+                    hoverFrozenPids = pids.isEmpty ? nil : pids
+                } else {
+                    hoverFrozenPids = nil
+                }
+            }
+            coverageRow(list)
+            }
+            .transition(Motion.swap)
+            }
+            }
+            .animation(Motion.slow, value: view == .safeguard)
+        }
+        // The marker sits at the foot of the section, over the empty end of the
+        // coverage line, so it never covers a row and the filter box in the
+        // header keeps its width.
+        .overlay(alignment: .bottomTrailing) {
+            if slowRefresh, view != .safeguard {
+                HStack(spacing: 4.pt) {
+                    ProgressView().controlSize(.mini).frame(width: 12.pt, height: 12.pt)
+                    Text("Reading")
+                        .font(DesignTokens.numericFont(size: 10))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 6.pt)
+                .padding(.vertical, 2.pt)
+                .background(Capsule().fill(Color.primary.opacity(0.10)))
+                .padding(.trailing, 4.pt)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Reading processes")
+                .explain("Reading processes again")
+            }
+        }
+        // A refresh keeps the rows; only a wait past half a second earns a
+        // marker, so a normal reopen shows nothing extra.
+        .task(id: processesMeasuring) {
+            guard processesMeasuring else { slowRefresh = false; return }
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            if !Task.isCancelled { slowRefresh = true }
+        }
+        .onChange(of: store.snapshot.processGeneration) { _ in
+            if case .ok(let all) = store.snapshot.processes { prunePerPidState(livePids: Set(all.map(\.pid))) }
+        }
+        .onChange(of: panelState.search) { _ in
+            // Filter changes should be reflected immediately even if the
+            // pointer is over the list — otherwise the user types into the
+            // search box and nothing happens until they move away.
+            hoverFrozenPids = nil
+        }
+        .onChange(of: sortBy) { _ in hoverFrozenPids = nil }
+        .onChange(of: view) { _ in hoverFrozenPids = nil }
+    }
+
+    var viewTabs: [TintTab<ListView>] {
+        let tint = ProcessList.tint(sortBy)
+        var tabs: [TintTab<ListView>] = [
+            .init(id: .processes, label: "Processes", symbol: ListView.processes.symbol, tint: tint, hint: PanelHints.listProcesses),
+            .init(id: .apps, label: "Apps", symbol: ListView.apps.symbol, tint: tint, hint: PanelHints.groupByApp),
+            .init(id: .projects, label: "Projects", symbol: ListView.projects.symbol, tint: tint, hint: PanelHints.groupByProject),
+        ]
+        if Safeguard.exists {
+            // It lights up by itself only when something is about to be stopped.
+            let soon = safeguard.pending.first
+            tabs.append(.init(id: .safeguard, label: "Safeguard", symbol: soon == nil ? "shield.lefthalf.filled" : "exclamationmark.shield.fill",
+                              tint: soon == nil ? .green : .red, alarm: soon != nil,
+                              hint: soon.map { "\($0.event.name) is about to be stopped" } ?? PanelHints.safeguard))
+        }
+        return tabs
+    }
+
+    var searchField: some View {
+        HStack(spacing: 4.pt) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 10.pt))
+                .foregroundStyle(.tertiary)
+            TextField("Name, :port or >5:cpu", text: $panelState.search)
+                .textFieldStyle(.plain)
+                .font(DesignTokens.numericFont(size: 11))
+                .focused($searching)
+                .onChange(of: panelState.findRequests) { _ in searching = true }
+                .explain(PanelHints.filterField)
+                .accessibilityLabel("Filter processes")
+            if !panelState.search.isEmpty {
+                Button(action: { panelState.search = "" }) {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 10.pt))
+                        .foregroundStyle(.tertiary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(PanelHints.clearFilter)
+                .explain(PanelHints.clearFilter)
+            }
+        }
+        .padding(.horizontal, 7.pt)
+        .frame(height: 22.pt)
+        .background(RoundedRectangle(cornerRadius: 7.pt, style: .continuous).fill(Color.primary.opacity(0.07)))
+    }
+
+    var rowRequest: ProcessRows.Request {
+        .init(generation: store.snapshot.processGeneration, sort: sortBy, search: panelState.search,
+              view: view, ports: ports.byPid, pins: settings.pinnedPids, limit: settings.processCount,
+              held: hoverFrozenPids)
+    }
+
+    /// A dim line saying the list is a slice: the first N of M that match.
+    @ViewBuilder
+    func coverageRow(_ list: ProcessRows.Answer) -> some View {
+        if settings.showCoverageRow, case let (shown, total) = (list.rows.count, list.matching), total > shown {
+            HStack(spacing: DesignTokens.Space.s) {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 9.pt))
+                    .foregroundStyle(.quaternary)
+                    .frame(width: 10.pt)
+                Text(panelState.search.isEmpty
+                     ? "top \(shown) of \(total) visible"
+                     : "\(shown) of \(total) matching")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .font(DesignTokens.numericFont(size: 10))
+            .foregroundStyle(.tertiary)
+            .padding(.top, 2.pt)
+            .overlay(alignment: .top) {
+                Rectangle().fill(Color.secondary.opacity(0.15)).frame(height: 0.5)
+            }
+            .explain(PanelHints.coverage)
+        }
+    }
+
+    var processesMeasuring: Bool {
+        if case .measuring = store.snapshot.processes { return true }
+        return false
+    }
+
+    /// Drop per-pid UI caches whose process is no longer present. Without
+    /// this, a panel left open across many process churns would keep
+    /// retained NSImages and Strings for every pid it ever saw.
+    func prunePerPidState(livePids: Set<Int32>) {
+        if !expandedPids.isSubset(of: livePids) {
+            expandedPids.formIntersection(livePids)
+        }
+        if !triedLookup.isSubset(of: livePids) {
+            triedLookup.formIntersection(livePids)
+        }
+        // A pin is to a process, and a pid is only its number while it lives.
+        // Left stored, a dead pin would attach to whatever process the system
+        // next gives that number to, including after a restart.
+        if !settings.pinnedPids.isSubset(of: livePids) {
+            settings.pinnedPids.formIntersection(livePids)
+        }
+        pidPath.keys
+            .filter { !livePids.contains($0) }
+            .forEach { pidPath.removeValue(forKey: $0) }
+        pidIcon.keys
+            .filter { !livePids.contains($0) }
+            .forEach { pidIcon.removeValue(forKey: $0) }
+    }
+
+    var availableSorts: [SettingsStore.ProcSort] {
+        Self.pickerSorts(perProcessNet: store.snapshot.perProcessNetAvailable)
+    }
+
+    /// Which sorts the segmented control offers. NET appears only when the
+    /// per-process monitor is available, so this is 4 or 5 entries.
+    static func pickerSorts(perProcessNet: Bool) -> [SettingsStore.ProcSort] {
+        SettingsStore.ProcSort.allCases.filter { s in
+            s != .net || perProcessNet
+        }
+    }
+
+    /// How high a metric is now, 0 to 1, on the scale its own graph uses.
+    func level(of s: ProcSort) -> Double? {
+        switch s {
+        case .cpu:  return cpuLoad
+        case .mem:  return memLoad
+        case .disk: return store.snapshot.diskHistory.points.last?.value ?? 0
+        case .net:  return store.snapshot.netHistory.points.last?.value ?? 0
+        // Power has no top to measure against, so it draws no line.
+        case .pwr:  return nil
+        }
+    }
+
+    /// Says who is first by a metric before you sort by it.
+    func sortHint(_ s: ProcSort) -> String {
+        guard case .ok(let all) = store.snapshot.processes,
+              let top = all.max(by: { ProcessRows.value($0, s) < ProcessRows.value($1, s) }),
+              ProcessRows.value(top, s) > 0 else { return PanelHints.sortPicker }
+        return "Sort by \(s.displayName.lowercased().replacingOccurrences(of: "cpu", with: "CPU")): \(top.title) is first"
+    }
+
+    /// Watts for the process column. Most processes sit well under a watt,
+    /// so a single "0.0 W" for everything would rank rows the reader cannot
+    /// tell apart; milliwatts below 1 W keeps the column discriminating.
+    static func formatWatts(_ w: Double) -> String {
+        if w < 1 { return String(format: "%.0fmW", w * 1000) }
+        return String(format: "%.2fW", w)
+    }
+
+    /// Static so a guard can exercise the row-building itself. Testing
+    /// `ProcGroup`'s aggregates instead proves nothing about this: the watts
+    /// bug lived here, in the rebuild, while every aggregate was correct, and
+    /// a guard aimed at the helper stayed green through it.
+    static func addUp(_ procs: [ProcSample], by view: ListView) -> [ProcSample] {
+        guard view == .apps || view == .projects else { return procs }
+        return (view == .projects ? ProcGroup.byProject(procs) : ProcGroup.byOwner(procs)).map { g in
+            var row = ProcSample(pid: g.root.pid, ppid: g.root.ppid,
+                       name: g.name, cpu: g.cpu, memBytes: g.memBytes,
+                       diskBps: g.diskBps, netBps: g.netBps, watts: g.watts,
+                       netMeasured: g.netMeasured)
+            row.members = g.count
+            row.canSignal = g.singleRoot
+            row.memberPids = g.members.map(\.pid)
+            // The row is the app or project, so it says that name.
+            if view == .projects, let project = g.root.identity?.project {
+                var apps: [String: UInt64] = [:]
+                for m in g.members where m.owner != "Shells" { apps[m.owner, default: 0] += m.memBytes }
+                let most = apps.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.prefix(2).map(\.key)
+                row.identity = ProcessIdentity(project, detail: most.isEmpty ? nil : most.joined(separator: ", "),
+                                               symbol: "folder.fill")
+                row.identity?.project = project
+            } else if let id = g.root.identity {
+                // Its largest process shows best what kind of thing it is.
+                let most = g.members.max { $0.memBytes < $1.memBytes }?.identity?.symbol
+                row.identity = ProcessIdentity(id.owner, detail: g.count == 1 ? id.detail : nil, symbol: most ?? id.symbol)
+            }
+            row.isRestricted = g.members.allSatisfy(\.isRestricted)
+            return row
+        }
+    }
+}

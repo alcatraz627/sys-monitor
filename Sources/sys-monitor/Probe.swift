@@ -78,7 +78,7 @@ func runProbe() {
             a.driverCount,
             Double(a.readBytes)  / 1_073_741_824,
             Double(a.writeBytes) / 1_073_741_824,
-            formatBytes(readBps), formatBytes(writeBps)
+            rateText(readBps), rateText(writeBps)
         ))
         // Heuristic verdict: any drivers + any nonzero cumulative bytes →
         // plausible. Final commit is a user judgment, recorded in
@@ -128,7 +128,7 @@ func runProbe() {
     print("probe done")
 }
 
-private func formatBytes(_ bps: Double) -> String {
+private func rateText(_ bps: Double) -> String {
     if bps < 0 { return "—" }
     if bps >= 1_048_576 { return String(format: "%.2f MB", bps / 1_048_576) }
     if bps >= 1_024     { return String(format: "%.2f KB", bps / 1_024) }
