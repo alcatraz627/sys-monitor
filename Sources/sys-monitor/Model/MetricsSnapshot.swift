@@ -18,6 +18,13 @@ public struct MetricsSnapshot: Sendable, Equatable {
     public var diskSpace: DiskSpaceSample? = nil   // boot volume; panel-tier only
     public var loadAverage: LoadAverage? = nil     // load + uptime; read in both tiers
     public var perInterfaceNet: [InterfaceThroughput] = []  // NET breakdown; panel-tier
+    /// How much macOS is slowing the Mac down to cool it.
+    public var heat: Heat = .normal
+    /// Goes up when `processes` holds a new reading. Most ticks carry the last
+    /// one again, and the panel must not sort 1,400 rows to find that out.
+    public var processGeneration: UInt64 = 0
+    /// Usage added up by app, most CPU first. Empty while the panel is closed.
+    public var apps: [AppUse] = []
     public var cpuHistory: RingBuffer
     /// One history per core, for the expanded heatmap. Both tiers append, so
     /// the window is continuous across an open and close and the view is
@@ -101,6 +108,18 @@ public struct ProcSample: Sendable, Equatable {
     /// `netBps` is a placeholder zero rather than a measured idle. The panel
     /// shows a dash for it.
     public var netMeasured: Bool = true
+    /// What it is in plain words. Nil in fixtures and before it is looked up.
+    public var identity: ProcessIdentity? = nil
+    /// How many processes this row stands for once rows are added up by app.
+    public var members: Int = 1
+    /// False for a row that adds up processes with no common parent, so a
+    /// signal to its pid would reach only one of them.
+    public var canSignal: Bool = true
+
+    /// The name to show: plain words when known, else what the system says.
+    public var title: String { identity?.title ?? (name.isEmpty ? "[pid \(pid)]" : name) }
+    /// The app or job this process counts towards.
+    public var owner: String { identity?.owner ?? name }
 
     /// Build from a raw reading. This is the only path the coordinator
     /// uses, so which memory quantity reaches the UI is decided here rather
@@ -142,6 +161,8 @@ public struct ProcSample: Sendable, Equatable {
 public struct ProcGroup: Sendable, Equatable, Identifiable {
     public let root: ProcSample
     public let members: [ProcSample]
+    /// True when one process started all the others.
+    public var singleRoot = true
 
     public var id: Int32 { root.pid }
     public var name: String { root.name }
@@ -152,6 +173,23 @@ public struct ProcGroup: Sendable, Equatable, Identifiable {
     public var netBps: Double { members.reduce(0) { $0 + $1.netBps } }
     public var watts: Double { members.reduce(0) { $0 + $1.watts } }
     public var netMeasured: Bool { members.allSatisfy { $0.netMeasured } }
+
+    /// Add samples up by the app or job they belong to. Samples with no
+    /// identity fall back to their process tree.
+    ///
+    /// The tree alone is no use on a developer's Mac: everything started from
+    /// a terminal hangs under that terminal, so it would be one row.
+    public static func byOwner(_ samples: [ProcSample]) -> [ProcGroup] {
+        let unnamed = samples.filter { $0.identity == nil }
+        var byName: [String: [ProcSample]] = [:]
+        for s in samples where s.identity != nil { byName[s.owner, default: []].append(s) }
+        return byName.values.map { members in
+            let pids = Set(members.map(\.pid))
+            // The first of them that no other member started.
+            let tops = members.filter { !pids.contains($0.ppid) }.sorted { $0.pid < $1.pid }
+            return ProcGroup(root: tops.first ?? members[0], members: members, singleRoot: tops.count == 1)
+        } + group(unnamed)
+    }
 
     /// Roll samples up to their outermost visible ancestor.
     ///

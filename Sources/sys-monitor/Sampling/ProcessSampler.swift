@@ -32,8 +32,17 @@ import Darwin
 /// Vanished / privilege-denied PIDs are simply skipped (the `proc_pidinfo`
 /// race between listing and reading is normal on a busy system; skipping
 /// is the documented fix, not retrying).
-public struct ProcessSampler: Sampler {
+public final class ProcessSampler: Sampler {
     public init() {}
+
+    /// Names already read, by pid. The short name comes free with the parent
+    /// pid and tells a reused pid from the process that had it before.
+    private var names: [Int32: (short: UInt64, name: String)] = [:]
+
+    /// Drop the names of processes that have ended.
+    public func forget(except live: Set<Int32>) {
+        if names.count > live.count { names = names.filter { live.contains($0.key) } }
+    }
 
     /// Nanoseconds per mach tick, as numerator and denominator. Fixed for the
     /// life of the machine, so it is read once.
@@ -74,6 +83,7 @@ public struct ProcessSampler: Sampler {
 
         var result: [ProcRaw] = []
         result.reserveCapacity(validCount)
+        var nameBuf = [CChar](repeating: 0, count: 256)
 
         for i in 0..<validCount {
             let pid = pids[i]
@@ -105,11 +115,18 @@ public struct ProcessSampler: Sampler {
                 return rc > 0 ? Int32(bitPattern: ptr.pointee.pbsi_ppid) : 0
             }
 
-            var nameBuf = [CChar](repeating: 0, count: 256)
-            let nameLen = nameBuf.withUnsafeMutableBufferPointer { buf -> Int32 in
-                proc_name(pid, buf.baseAddress, UInt32(buf.count))
+            // The first eight letters of the short name, as one number.
+            let short = withUnsafeBytes(of: &shortInfo.pbsi_comm) { $0.loadUnaligned(as: UInt64.self) }
+            let name: String
+            if let known = names[pid], known.short == short {
+                name = known.name
+            } else {
+                let nameLen = nameBuf.withUnsafeMutableBufferPointer { buf -> Int32 in
+                    proc_name(pid, buf.baseAddress, UInt32(buf.count))
+                }
+                name = (nameLen > 0) ? String(cString: nameBuf) : ""
+                names[pid] = (short, name)
             }
-            let name: String = (nameLen > 0) ? String(cString: nameBuf) : ""
 
             // The kernel reports these in mach ticks, not nanoseconds. On Intel
             // the two are the same; on Apple Silicon a tick is 125/3 ns, so

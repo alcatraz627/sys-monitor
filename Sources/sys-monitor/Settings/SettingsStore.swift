@@ -30,7 +30,7 @@ public final class SettingsStore: ObservableObject {
     /// persisted identity, so renaming a case silently forgets that section's
     /// state; add cases, do not rename them.
     public enum PanelSection: String, CaseIterable, Sendable {
-        case cpu, mem, net, disk, storage, energy
+        case day, cpu, mem, net, disk, storage, energy
     }
 
     public enum ProcSort: String, CaseIterable, Sendable {
@@ -90,6 +90,9 @@ public final class SettingsStore: ObservableObject {
     private static let kPerCore    = "showPerCoreStrip"
     private static let kSparklines = "showSparklines"
     private static let kCoverage   = "showCoverageRow"
+    private static let kShowPids   = "showPids"
+    private static let kAppearance = "appearance"
+    private static let kHistory    = "recordHistory"
     private static let kAlertsOn   = "alertsEnabled"
     private static let kAlertCpu   = "alertCpuThreshold"
     private static let kAlertMem   = "alertMemThreshold"
@@ -235,6 +238,25 @@ public final class SettingsStore: ObservableObject {
         didSet { defaults.set(showCoverageRow, forKey: Self.kCoverage) }
     }
 
+    /// The process number column. Off, the room goes to what the process is.
+    @Published public var showPids: Bool {
+        didSet { defaults.set(showPids, forKey: Self.kShowPids) }
+    }
+
+    /// Light, dark, or whatever the Mac is set to.
+    public enum Appearance: String, CaseIterable, Sendable {
+        case system, light, dark
+        public var displayName: String { self == .system ? "System" : self == .light ? "Light" : "Dark" }
+    }
+    @Published public var appearance: Appearance {
+        didSet { defaults.set(appearance.rawValue, forKey: Self.kAppearance) }
+    }
+
+    /// Whether a line a minute is kept on disk for the day view.
+    @Published public var recordHistory: Bool {
+        didSet { defaults.set(recordHistory, forKey: Self.kHistory) }
+    }
+
     /// Processes the user pinned to the top of the list ("watch this one"),
     /// by pid. Pinned rows sort above everything else and are never cut by
     /// the row-count cap. A pinned pid that exits just stops appearing.
@@ -331,6 +353,9 @@ public final class SettingsStore: ObservableObject {
         self.showPerCoreStrip = (defaults.object(forKey: Self.kPerCore) as? Bool) ?? true
         self.showSparklines   = (defaults.object(forKey: Self.kSparklines) as? Bool) ?? true
         self.showCoverageRow  = (defaults.object(forKey: Self.kCoverage) as? Bool) ?? true
+        self.showPids = defaults.bool(forKey: Self.kShowPids)
+        self.appearance = Appearance(rawValue: defaults.string(forKey: Self.kAppearance) ?? "") ?? .system
+        self.recordHistory = (defaults.object(forKey: Self.kHistory) as? Bool) ?? true
         let storedPins = (defaults.object(forKey: Self.kPinnedPids) as? [Int]) ?? []
         self.pinnedPids = Set(storedPins.map(Int32.init))
         // An unknown raw value is dropped rather than defaulted, so a section
@@ -407,6 +432,9 @@ public final class SettingsStore: ObservableObject {
         showPerCoreStrip = true
         showSparklines = true
         showCoverageRow = true
+        showPids = false
+        appearance = .system
+        recordHistory = true
     }
 
     /// Pin or unpin a process by pid (the row's "watch" toggle).

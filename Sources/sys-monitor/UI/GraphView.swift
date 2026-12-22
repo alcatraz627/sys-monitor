@@ -5,10 +5,9 @@ import SwiftUI
 /// per-tick redraw without the framework overhead — a ~60-point Path is
 /// microseconds of work per update and adds essentially nothing to RSS.
 ///
-/// The trace is deliberately neutral: history is SHAPE, not color. A
-/// trace tinted by the current value paints past samples with present
-/// state (a spike from 30 s ago rendered green because now is calm) —
-/// the "now" signal lives in the section header's tinted value instead.
+/// The trace wears its metric's own colour and never the severity colour: a
+/// trace tinted by the current value would repaint a spike from 30 s ago as
+/// calm because now is calm. "Now" is the dot at its end and the header value.
 struct GraphView: View {
 
     /// How the graph maps values to vertical space.
@@ -34,13 +33,16 @@ struct GraphView: View {
     /// are what keep the two graphs from teaching contradictory
     /// readings.
     let showRangeLabels: Bool
+    let tint: Color
 
     init(
         buffer: RingBuffer,
         height: CGFloat = 26,
         scaleMode: ScaleMode = .fixed(0...1),
-        showRangeLabels: Bool = false
+        showRangeLabels: Bool = false,
+        tint: Color = .secondary
     ) {
+        self.tint = tint
         self.buffer = buffer
         self.height = height
         self.scaleMode = scaleMode
@@ -87,11 +89,16 @@ struct GraphView: View {
             area.addLine(to: CGPoint(x: xFor(pts.first!.timestamp), y: size.height))
             area.closeSubpath()
 
-            // Neutral trace + thin wash — see the type comment for why
-            // this is not the current load color.
-            let color = Color.secondary
-            ctx.fill(area, with: .color(color.opacity(0.10)))
-            ctx.stroke(line, with: .color(color.opacity(0.9)), lineWidth: 1.4)
+            ctx.fill(area, with: .linearGradient(
+                Gradient(colors: [tint.opacity(0.34), tint.opacity(0.03)]),
+                startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)))
+            ctx.stroke(line, with: .color(tint.opacity(0.95)),
+                       style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
+            if let last = pts.last {
+                let c = CGPoint(x: xFor(last.timestamp) - 2.5, y: min(max(yFor(last.value), 3), size.height - 3))
+                ctx.fill(Path(ellipseIn: CGRect(x: c.x - 4, y: c.y - 4, width: 8, height: 8)), with: .color(tint.opacity(0.25)))
+                ctx.fill(Path(ellipseIn: CGRect(x: c.x - 2, y: c.y - 2, width: 4, height: 4)), with: .color(tint))
+            }
 
             if showRangeLabels {
                 let font = Font.system(size: 8, design: .monospaced)

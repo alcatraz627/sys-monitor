@@ -20,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var globalHotkey: GlobalHotkey?
     private var cancellables = Set<AnyCancellable>()
     private var testHookSource: DispatchSourceSignal?
+    private let historyKeeper = HistoryKeeper()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let settings = SettingsStore()
@@ -175,6 +176,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             .store(in: &cancellables)
 
+        if settings.recordHistory { historyKeeper.start() }
+        settings.$recordHistory.dropFirst()
+            .sink { [historyKeeper] on in on ? historyKeeper.start() : historyKeeper.stop() }
+            .store(in: &cancellables)
+
+        // The whole app follows one appearance: panel, menus and Settings.
+        settings.$appearance
+            .sink { a in
+                NSApp.appearance = a == .system ? nil : NSAppearance(named: a == .dark ? .darkAqua : .aqua)
+            }
+            .store(in: &cancellables)
+
+        // A second launch asks this copy to show itself, then leaves.
+        DistributedNotificationCenter.default().addObserver(
+            self, selector: #selector(showPanel), name: SingleInstance.show, object: Bundle.main.bundleIdentifier)
+
         settings.$launchAtLogin.dropFirst()
             .sink { enabled in
                 Self.applyLaunchAtLogin(enabled, settings: settings)
@@ -236,11 +253,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         coordinator?.shutdown()
+        historyKeeper.stop()
     }
 
     @objc private func systemDidWake() {
         coordinator?.reBaseline()
     }
+
+    @objc private func showPanel() { panelController?.show() }
 
     @objc private func openSettings() { settingsWindowController?.show() }
 

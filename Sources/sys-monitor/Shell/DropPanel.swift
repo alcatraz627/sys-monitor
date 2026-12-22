@@ -67,6 +67,19 @@ final class DropPanel: NSPanel {
 
     private var isFittingContent = false
 
+    /// Asking SwiftUI for the content's height costs a full layout, and asking
+    /// on every frame of every animation was a third of the open panel's CPU.
+    /// So it is asked once after each reading, and for a moment after a section
+    /// opens or closes, while its height is still moving.
+    private var fitPending = true
+    private var fitUntil: TimeInterval = 0
+
+    func contentMayHaveChanged(settling: Bool = false) {
+        fitPending = true
+        if settling { fitUntil = CACurrentMediaTime() + 0.6 }
+        contentView?.needsLayout = true
+    }
+
     func fitToContentHeight() {
         guard fitsContentHeight, !inLiveResize, !isFittingContent,
               let content = contentViewController?.view else { return }
@@ -92,6 +105,8 @@ final class DropPanel: NSPanel {
     /// tick means an expanded section is measured on the pass that expanded it.
     override func layoutIfNeeded() {
         super.layoutIfNeeded()
+        guard fitPending || CACurrentMediaTime() < fitUntil else { return }
+        fitPending = false
         fitToContentHeight()
     }
 }

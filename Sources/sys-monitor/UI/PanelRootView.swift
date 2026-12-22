@@ -105,6 +105,9 @@ enum PanelHints {
     static func cpuGraph(window: Int) -> String { "CPU, last \(window) s, scale 0 to 100%" }
     static let coreStrip = "Load on each core"
     static let heatmap = "Load per core over time, grouped by core type"
+    static func dayHeader(open: Bool) -> String { open ? "Hide the day" : "Show the day and who used it" }
+    static let groupByApp = "Add up by app"
+    static let listProcesses = "List every process"
     static let pin = "Pin the panel open"
     static let unpin = "Unpin (outside clicks close the panel again)"
 
@@ -142,7 +145,7 @@ enum PanelHints {
     static let pidColumn = "Process ID"
     static let restrictedColumn = "macOS hides this process's disk, network and power"
     static let netPending = "Network use is still being measured"
-    static func groupBadge(_ n: Int) -> String { "\(n) processes grouped under this app" }
+    static func groupBadge(_ n: Int) -> String { "\(n) processes added up in this row" }
 
     static let pinRow = "Pin this process to the top"
     static let unpinRow = "Unpin this process"
@@ -165,7 +168,8 @@ enum PanelHints {
 
     /// Every fixed phrase, for the self-test that holds them to the shape.
     static func all() -> [String] {
-        [cpuHeader(open: true), cpuHeader(open: false), cpuValue, cpuQueueing,
+        [dayHeader(open: true), dayHeader(open: false), groupByApp, listProcesses,
+         cpuHeader(open: true), cpuHeader(open: false), cpuValue, cpuQueueing,
          cpuGraph(window: 300), coreStrip, heatmap, pin, unpin,
          memHeader(open: true), memHeader(open: false), memValue, memReclaiming,
          memGraph(window: 300), memPools, swap, reclaim, pressure, measuring,
@@ -203,13 +207,8 @@ struct PanelRootView: View {
     /// (executable path + copy-kill buttons).
     @State private var expandedPids: Set<Int32> = []
 
-    /// Per-pid exponential-moving-average of CPU usage, used for *ranking*
-    /// only. Display still shows the raw current %. This is the "rank
-    /// hysteresis" mechanism — a process needs to climb the EMA for a few
-    /// ticks before it bubbles up past a neighbor, so the bottom of the
-    /// list stops slot-machining.
-    @State private var smoothedCpu: [Int32: Double] = [:]
-    @State private var smoothedGeneration: UInt64 = 0
+    /// Filters and ranks the list once per reading.
+    @State private var rowMaker = ProcessRows()
 
     /// Per-pid lookup caches hoisted to the panel root so they survive
     /// the panel close → reopen cycle (NSPanel has isReleasedWhenClosed
@@ -217,11 +216,7 @@ struct PanelRootView: View {
     @State private var triedLookup: Set<Int32> = []
     @State private var pidPath: [Int32: String] = [:]
     @State private var pidIcon: [Int32: NSImage] = [:]
-    /// Resolved human display name per pid (localizedName → meaningful
-    /// path segment → proc_name). Filled in the same once-per-pid task
-    /// as the path/icon lookups.
-    @State private var pidDisplayName: [Int32: String] = [:]
-
+    @ObservedObject var history = HistoryModel()
     let onShowSettings: () -> Void
     /// Live height drag from the grip. AppKit's own resize edge is a couple of
     /// points and an AppKit grip laid over the hosting view never receives a
@@ -278,6 +273,8 @@ struct PanelRootView: View {
     @ViewBuilder
     private func panelBody() -> some View {
         VStack(alignment: .leading, spacing: 0) {
+            daySection
+            divider
             cpuSection
             divider
             memorySection
@@ -308,7 +305,7 @@ struct PanelRootView: View {
         .padding(DesignTokens.Space.s)
         // Opening or closing a section moves everything below it, so the move
         // is animated for the eye to follow.
-        .animation(panelMotion, value: settings.expandedSections)
+        .animation(Motion.slow, value: settings.expandedSections)
         // The panel at its natural 360 pt. `body` owns sizing and zoom, because
         // scaling a finished layout carries every raw literal here (a 5 pt heat
         // row, a 3 pt capsule) by construction, and proportions cannot drift.
@@ -316,24 +313,56 @@ struct PanelRootView: View {
 
     // MARK: - Sections
 
+    /// How the Mac is, in a word, with the day behind it.
+    private var daySection: some View {
+        let expanded = settings.expandedSections.contains(.day)
+        return VStack(alignment: .leading, spacing: DesignTokens.Space.xs) {
+            HStack(spacing: DesignTokens.Space.xs) {
+                SectionHeader(expanded: expanded, onTap: { settings.toggleSection(.day) }) {
+                    VerdictRow(verdict: verdict, heat: store.snapshot.heat, history: history, expanded: expanded)
+                }
+                .explain(PanelHints.dayHeader(open: expanded))
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("The Mac is \(verdict.headline)")
+                pinButton
+            }
+            if expanded {
+                DayDetail(history: history)
+                    .padding(.bottom, DesignTokens.Space.s)
+                    .transition(Motion.arrive)
+            }
+        }
+        .animation(Motion.slow, value: store.snapshot.heat)
+    }
+
+    private var verdict: Verdict {
+        var load: Double?
+        if case .ok(let c) = store.snapshot.cpu { load = c.overall }
+        return Verdict.make(cpu: cpuSeverity, memory: memSeverity, utilisation: load,
+                            users: store.snapshot.apps, heat: store.snapshot.heat)
+    }
+
+    private var pinButton: some View {
+        Button(action: { panelState.isPinned.toggle() }) {
+            Image(systemName: panelState.isPinned ? "pin.fill" : "pin")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(panelState.isPinned ? Color.accentColor : Color.secondary)
+                .rotationEffect(.degrees(45))
+                .frame(width: 22, height: 18)
+                .background(RoundedRectangle(cornerRadius: 4)
+                    .fill(Color.accentColor.opacity(panelState.isPinned ? 0.15 : 0)))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(panelState.isPinned ? "Unpin the panel" : "Pin the panel open")
+        .explain(panelState.isPinned ? PanelHints.unpin : PanelHints.pin)
+    }
+
     private var cpuSection: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.xs) {
             SectionHeader(expanded: settings.expandedSections.contains(.cpu),
                           onTap: { settings.toggleSection(.cpu) }) {
                 Text("CPU").font(DesignTokens.numericFont(size: 11, weight: .semibold))
                     .foregroundStyle(.secondary)
-                Button(action: { panelState.isPinned.toggle() }) {
-                    Image(systemName: panelState.isPinned ? "pin.fill" : "pin")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(panelState.isPinned ? Color.accentColor : Color.secondary)
-                        .rotationEffect(.degrees(45))
-                        .frame(width: 22, height: 18)
-                        .background(RoundedRectangle(cornerRadius: 4)
-                            .fill(Color.accentColor.opacity(panelState.isPinned ? 0.15 : 0)))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(panelState.isPinned ? "Unpin the panel" : "Pin the panel open")
-                .explain(panelState.isPinned ? PanelHints.unpin : PanelHints.pin)
                 Spacer()
                 // The header value is where "now" gets its color — the
                 // sparkline trace stays neutral (history is shape).
@@ -353,7 +382,7 @@ struct PanelRootView: View {
             // distribution. The overall bar was a third encoding of "now"
             // and ate vertical real estate for no extra signal.
             if settings.showSparklines {
-                GraphView(buffer: store.snapshot.cpuHistory)
+                GraphView(buffer: store.snapshot.cpuHistory, tint: DesignTokens.cpuTint)
                     .explain(PanelHints.cpuGraph(window: Int(settings.historyWindowSeconds)))
                     .accessibilityLabel(PanelHints.cpuGraph(window: Int(settings.historyWindowSeconds)))
             }
@@ -366,7 +395,7 @@ struct PanelRootView: View {
                     // An expansion pushes its own divider a screenful away, so
                     // without this the detail reads as the next section's.
                     .padding(.bottom, DesignTokens.Space.s)
-                    .transition(.opacity)
+                    .transition(Motion.arrive)
             }
         }
     }
@@ -395,14 +424,14 @@ struct PanelRootView: View {
             if settings.showSparklines {
                 GraphView(buffer: store.snapshot.memHistory,
                           scaleMode: .auto(minSpan: 0.05),
-                          showRangeLabels: true)
+                          showRangeLabels: true, tint: DesignTokens.memTint)
                     .explain(PanelHints.memGraph(window: Int(settings.historyWindowSeconds)))
                     .accessibilityLabel(PanelHints.memGraph(window: Int(settings.historyWindowSeconds)))
             }
             if settings.expandedSections.contains(.mem) {
                 memoryPoolsView
                     .padding(.bottom, DesignTokens.Space.s)
-                    .transition(.opacity)
+                    .transition(Motion.arrive)
             }
             HStack(spacing: DesignTokens.Space.m) {
                 Text("swap \(swapText)")
@@ -450,25 +479,18 @@ struct PanelRootView: View {
                                             : "Sort the list by \(label), " + entries.joined(separator: ", "))
     }
 
-    /// The two busiest processes, skipping anything under 5% of a core so a
-    /// quiet machine names nobody.
+    /// The two busiest apps, helpers and scripts included, skipping anything
+    /// under 5% of a core so a quiet Mac names nobody.
     private var cpuCulprits: [String] {
-        guard case .ok(let list) = store.snapshot.processes else { return [] }
-        return list.filter { $0.cpu >= 0.05 }
-            .sorted { $0.cpu > $1.cpu }
-            .prefix(2)
-            .map { "\(pidDisplayName[$0.pid] ?? $0.name) \(Int(($0.cpu * 100).rounded()))%" }
+        store.snapshot.apps.filter { $0.cores >= 0.05 }.prefix(2)
+            .map { "\($0.name) \(Int(($0.cores * 100).rounded()))%" }
     }
 
-    /// The two heaviest apps by memory. Counted as whole process trees,
-    /// because a browser's memory is spread over dozens of helpers and no
-    /// single one of them looks large.
+    /// The two apps holding the most memory. A browser's is spread over dozens
+    /// of helpers and no single one of them looks large.
     private var memCulprits: [String] {
-        guard case .ok(let list) = store.snapshot.processes else { return [] }
-        return ProcGroup.group(list)
-            .sorted { $0.memBytes > $1.memBytes }
-            .prefix(2)
-            .map { "\(pidDisplayName[$0.root.pid] ?? $0.name) \(formatBytes(Double($0.memBytes)))" }
+        store.snapshot.apps.sorted { $0.bytes > $1.bytes }.prefix(2)
+            .map { "\($0.name) \(formatBytes(Double($0.bytes)))" }
     }
 
     /// Pressure text takes the severity color from the enum: normal stays
@@ -523,7 +545,7 @@ struct PanelRootView: View {
         return list.filter { value($0) > 0 }
             .sorted { value($0) > value($1) }
             .prefix(limit)
-            .map { (name: $0.name, value: value($0)) }
+            .map { (name: $0.title, value: value($0)) }
     }
 
     private var netDiskRow: some View {
@@ -645,18 +667,10 @@ struct PanelRootView: View {
         .explain(PanelHints.power)
     }
 
-    /// A dim pinned row stating, honestly, that the list is a slice — the
-    /// top N of M processes we could attribute, with the rest (and the
-    /// kernel + other-user processes that are invisible without root) not
-    /// shown. This is the truthful "don't pretend the visible list is
-    /// everything" signal. (A literal unaccounted-CPU number was tried and
-    /// dropped: reconciling host-wide CPU against summed per-process
-    /// user+system time leaves ~2 cores of kernel/system time unattributed
-    /// on a quiet machine, which renders as a misleading "kernel 200%"
-    /// next to a 1%-busy list.)
+    /// A dim line saying the list is a slice: the first N of M that match.
     @ViewBuilder
-    private var unaccountedRow: some View {
-        if settings.showCoverageRow, let (shown, total) = coverageCounts, total > shown {
+    private func coverageRow(_ list: ProcessRows.Answer) -> some View {
+        if settings.showCoverageRow, case let (shown, total) = (list.rows.count, list.matching), total > shown {
             HStack(spacing: DesignTokens.Space.s) {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 9))
@@ -677,20 +691,28 @@ struct PanelRootView: View {
         }
     }
 
-    /// (shown, total): how many rows are displayed vs how many processes
-    /// matched the current filter. nil until the first process tick.
-    private var coverageCounts: (Int, Int)? {
-        guard case .ok = store.snapshot.processes else { return nil }
-        let total = filteredProcesses.count
-        return (min(displayedProcesses.count, total), total)
+    private var rowRequest: ProcessRows.Request {
+        .init(generation: store.snapshot.processGeneration, sort: sortBy, search: searchText,
+              byApp: settings.groupProcesses, pins: settings.pinnedPids, limit: settings.processCount,
+              held: hoverFrozenPids)
     }
 
     private var processSection: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Space.xs) {
+        let list = rowMaker.answer(rowRequest, from: store.snapshot.processes)
+        return VStack(alignment: .leading, spacing: DesignTokens.Space.xs) {
             HStack(spacing: DesignTokens.Space.s) {
-                Text("PROCESSES")
-                    .font(DesignTokens.numericFont(size: 11, weight: .semibold))
+                Button { settings.groupProcesses.toggle() } label: {
+                    HStack(spacing: 3) {
+                        Text(settings.groupProcesses ? "APPS" : "PROCESSES")
+                            .font(DesignTokens.numericFont(size: 11, weight: .semibold))
+                        Image(systemName: "chevron.up.chevron.down").font(.system(size: 7, weight: .semibold))
+                    }
                     .foregroundStyle(.secondary)
+                    .contentShape(Rectangle())
+                }
+                    .buttonStyle(PressStyle())
+                    .explain(settings.groupProcesses ? PanelHints.listProcesses : PanelHints.groupByApp)
+                    .accessibilityLabel(settings.groupProcesses ? PanelHints.listProcesses : PanelHints.groupByApp)
                     // Never the element that gives way. Left flexible it wraps
                     // to "PROCESSE / S" once a fifth segment tightens the row;
                     // the filter box is the one thing here that shrinks
@@ -720,14 +742,12 @@ struct PanelRootView: View {
             }
             ProcessList(
                 metric: store.snapshot.processes,
-                ranked: displayedProcesses,
-                treeSize: treeSizeByRootPid,
+                list: list,
                 sortBy: sortBy,
                 expandedPids: $expandedPids,
                 triedLookup: $triedLookup,
                 pidPath: $pidPath,
-                pidIcon: $pidIcon,
-                pidDisplayName: $pidDisplayName
+                pidIcon: $pidIcon
             )
             .onHover { hovering in
                 if hovering {
@@ -737,13 +757,13 @@ struct PanelRootView: View {
                     // list empty for the whole hover. Stay live until
                     // there's a real order to freeze; the cost is one
                     // unfrozen reorder under the cursor when data lands.
-                    let pids = rankedProcesses.map(\.pid)
+                    let pids = list.rows.map(\.pid)
                     hoverFrozenPids = pids.isEmpty ? nil : pids
                 } else {
                     hoverFrozenPids = nil
                 }
             }
-            unaccountedRow
+            coverageRow(list)
         }
         // The marker sits at the foot of the section, over the empty end of the
         // coverage line, so it never covers a row and the filter box in the
@@ -772,8 +792,8 @@ struct PanelRootView: View {
             try? await Task.sleep(nanoseconds: 500_000_000)
             if !Task.isCancelled { slowRefresh = true }
         }
-        .onChange(of: store.snapshot.generation) { gen in
-            updateSmoothedCpu(generation: gen)
+        .onChange(of: store.snapshot.processGeneration) { _ in
+            if case .ok(let all) = store.snapshot.processes { prunePerPidState(livePids: Set(all.map(\.pid))) }
         }
         .onChange(of: searchText) { _ in
             // Filter changes should be reflected immediately even if the
@@ -822,25 +842,6 @@ struct PanelRootView: View {
         )
     }
 
-    /// Rebuild the per-pid EMA from the current snapshot and drop any
-    /// long-tail state for pids no longer alive. New pids seed at 0 so a
-    /// startup CPU spike doesn't anchor the EMA above the process's true
-    /// steady-state load.
-    private func updateSmoothedCpu(generation: UInt64) {
-        guard generation != smoothedGeneration else { return }
-        smoothedGeneration = generation
-        guard case .ok(let procs) = store.snapshot.processes else { return }
-        let alpha: Double = 0.4
-        var next: [Int32: Double] = [:]
-        next.reserveCapacity(procs.count)
-        for p in procs {
-            let prev = smoothedCpu[p.pid] ?? 0
-            next[p.pid] = alpha * p.cpu + (1 - alpha) * prev
-        }
-        smoothedCpu = next
-        prunePerPidState(livePids: Set(procs.map { $0.pid }))
-    }
-
     /// Drop per-pid UI caches whose process is no longer present. Without
     /// this, a panel left open across many process churns would keep
     /// retained NSImages and Strings for every pid it ever saw.
@@ -863,30 +864,6 @@ struct PanelRootView: View {
         pidIcon.keys
             .filter { !livePids.contains($0) }
             .forEach { pidIcon.removeValue(forKey: $0) }
-        pidDisplayName.keys
-            .filter { !livePids.contains($0) }
-            .forEach { pidDisplayName.removeValue(forKey: $0) }
-    }
-
-    /// What the process list actually shows: live ranking when not hovered;
-    /// while hovered, the pid order from hover-begin filled with FRESH
-    /// samples from the current snapshot. Pids that have exited simply
-    /// drop out (no reshuffle); pids that appeared after hover-begin —
-    /// or were below the display cap when it began — stay out until the
-    /// hover ends.
-    private var displayedProcesses: [ProcSample] {
-        // Empty-frozen guard mirrors the capture-side rule in onHover —
-        // an empty order must never mask live data.
-        guard let frozen = hoverFrozenPids, !frozen.isEmpty else { return rankedProcesses }
-        guard case .ok(let all) = store.snapshot.processes else { return [] }
-        // Resolve against the same collapsed rows the list is showing. Using
-        // the raw table here would swap a tree's total for its root's own
-        // usage the moment the cursor entered the list.
-        let procs = collapsedIntoTrees(all)
-        var byPid: [Int32: ProcSample] = [:]
-        byPid.reserveCapacity(procs.count)
-        for p in procs { byPid[p.pid] = p }
-        return frozen.compactMap { byPid[$0] }
     }
 
     /// What the hint line says when the pointer is over nothing: how live the
@@ -924,7 +901,7 @@ struct PanelRootView: View {
                 if expanded {
                     storageUsage
                         .padding(.bottom, DesignTokens.Space.s)
-                        .transition(.opacity)
+                        .transition(Motion.arrive)
                 }
             }
             // Measuring starts when the section is open and the panel is
@@ -992,7 +969,7 @@ struct PanelRootView: View {
             .padding(.top, 1)
         }
         .font(DesignTokens.numericFont(size: 10))
-        .animation(panelMotion, value: diskUsage.entries)
+        .animation(Motion.slow, value: diskUsage.entries)
     }
 
     private var storageScanDetail: String? {
@@ -1131,9 +1108,9 @@ struct PanelRootView: View {
             if !top.isEmpty {
                 lines.append("Top processes (CPU):")
                 for p in top {
-                    let name = p.name.count > 22
-                        ? String(p.name.prefix(21)) + "…"
-                        : p.name.padding(toLength: 22, withPad: " ", startingAt: 0)
+                    let name = p.title.count > 28
+                        ? String(p.title.prefix(27)) + "…"
+                        : p.title.padding(toLength: 28, withPad: " ", startingAt: 0)
                     lines.append("  \(name) \(String(format: "%5.1f%%", p.cpu * 100))  \(formatBytes(Double(p.memBytes)))")
                 }
             }
@@ -1185,7 +1162,7 @@ struct PanelRootView: View {
                 .frame(width: 26, height: 22)
                 .background(RoundedRectangle(cornerRadius: 5).fill(tint.opacity(0.10)))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressStyle())
         .accessibilityLabel(help)
         .explain(help)
     }
@@ -1369,122 +1346,28 @@ struct PanelRootView: View {
         return "—"
     }
 
-    /// The current snapshot's processes after the search filter, before
-    /// sort/truncation. Shared by the ranked list and the coverage count.
-    /// Three filter shapes, dispatched on the needle itself:
-    ///   >N / <N, optional :cpu/:mem/:disk/:net — threshold filters
-    ///   digits  pid contains those digits
-    ///   text    case-insensitive name match (kernel + resolved name)
-    /// One row per process tree, carrying the root's identity and the tree's
-    /// summed usage. Collapsing here, before filtering and sorting, means
-    /// every total is computed over the WHOLE tree rather than over whichever
-    /// members survived a search, and sort, pin and the row cap keep working
-    /// on rows without knowing they stand for more than one process.
-    private func collapsedIntoTrees(_ procs: [ProcSample]) -> [ProcSample] {
-        Self.collapseTrees(procs, enabled: settings.groupProcesses)
-    }
-
     /// Static so a guard can exercise the row-building itself. Testing
     /// `ProcGroup`'s aggregates instead proves nothing about this: the watts
     /// bug lived here, in the rebuild, while every aggregate was correct, and
     /// a guard aimed at the helper stayed green through it.
     static func collapseTrees(_ procs: [ProcSample], enabled: Bool) -> [ProcSample] {
         guard enabled else { return procs }
-        return ProcGroup.group(procs).map { g in
-            ProcSample(pid: g.root.pid, ppid: g.root.ppid,
+        return ProcGroup.byOwner(procs).map { g in
+            var row = ProcSample(pid: g.root.pid, ppid: g.root.ppid,
                        name: g.name, cpu: g.cpu, memBytes: g.memBytes,
                        diskBps: g.diskBps, netBps: g.netBps, watts: g.watts,
                        netMeasured: g.netMeasured)
+            row.members = g.count
+            row.canSignal = g.singleRoot
+            // The row is the app, so it says the app's name.
+            if let id = g.root.identity {
+                row.identity = ProcessIdentity(id.owner, detail: g.count == 1 ? id.detail : nil, symbol: id.symbol)
+            }
+            row.isRestricted = g.members.allSatisfy(\.isRestricted)
+            return row
         }
     }
 
-    /// How many processes each displayed row stands for, keyed by the root
-    /// pid. Absent or 1 means the row is a single process.
-    private var treeSizeByRootPid: [Int32: Int] {
-        guard settings.groupProcesses,
-              case .ok(let procs) = store.snapshot.processes else { return [:] }
-        var out: [Int32: Int] = [:]
-        for g in ProcGroup.group(procs) where g.count > 1 { out[g.root.pid] = g.count }
-        return out
-    }
-
-    private var filteredProcesses: [ProcSample] {
-        guard case .ok(let all) = store.snapshot.processes else { return [] }
-        let procs = collapsedIntoTrees(all)
-        let raw = searchText.trimmingCharacters(in: .whitespaces)
-        if raw.isEmpty { return procs }
-        if let threshold = ProcessList.thresholdFilter(raw) {
-            return procs.filter(threshold)
-        }
-        if raw.allSatisfy({ $0.isNumber }) {
-            return procs.filter { String($0.pid).contains(raw) }
-        }
-        let needle = raw.lowercased()
-        return procs.filter { p in
-            if p.name.lowercased().contains(needle) { return true }
-            if let resolved = pidDisplayName[p.pid] {
-                return resolved.lowercased().contains(needle)
-            }
-            return false
-        }
-    }
-
-    private var rankedProcesses: [ProcSample] {
-        let filtered = filteredProcesses
-        // Sort uses the EMA-smoothed CPU value for ranking so transient
-        // 1-tick spikes don't toss processes around. Stable secondary
-        // tiebreaks on the OTHER metric, then PID, keep order
-        // deterministic between equally-loaded processes.
-        let sorted: [ProcSample]
-        switch sortBy {
-        case .cpu:
-            sorted = filtered.sorted { a, b in
-                let av = smoothedCpu[a.pid] ?? a.cpu
-                let bv = smoothedCpu[b.pid] ?? b.cpu
-                if av           != bv           { return av           > bv }
-                if a.memBytes   != b.memBytes   { return a.memBytes   > b.memBytes }
-                return a.pid < b.pid
-            }
-        case .mem:
-            sorted = filtered.sorted { a, b in
-                if a.memBytes != b.memBytes { return a.memBytes > b.memBytes }
-                if a.cpu      != b.cpu      { return a.cpu      > b.cpu }
-                return a.pid < b.pid
-            }
-        case .disk:
-            // Raw rate, no EMA: disk traffic is bursty by nature and the
-            // user sorting by disk is hunting the burst.
-            sorted = filtered.sorted { a, b in
-                if a.diskBps != b.diskBps { return a.diskBps > b.diskBps }
-                if a.cpu     != b.cpu     { return a.cpu     > b.cpu }
-                return a.pid < b.pid
-            }
-        case .pwr:
-            // Watts is already an interval average, so no smoothing here
-            // either. Denied pids report 0 and rank last, same as disk.
-            sorted = filtered.sorted { a, b in
-                if a.watts != b.watts { return a.watts > b.watts }
-                if a.cpu   != b.cpu   { return a.cpu   > b.cpu }
-                return a.pid < b.pid
-            }
-        case .net:
-            // Same bursty-burst logic as disk — you sort by network to
-            // catch the thing hammering the connection right now.
-            sorted = filtered.sorted { a, b in
-                if a.netBps != b.netBps { return a.netBps > b.netBps }
-                if a.cpu    != b.cpu    { return a.cpu    > b.cpu }
-                return a.pid < b.pid
-            }
-        }
-        // Pinned processes float to the top in their metric order and are
-        // never cut by the row cap; the rest fill the remaining slots.
-        let pins = settings.pinnedPids
-        guard !pins.isEmpty else { return Array(sorted.prefix(settings.processCount)) }
-        let pinned = sorted.filter { pins.contains($0.pid) }
-        let rest   = sorted.filter { !pins.contains($0.pid) }
-        let restSlots = max(0, settings.processCount - pinned.count)
-        return pinned + rest.prefix(restSlots)
-    }
 }
 
 // MARK: - Reusable cells
@@ -1496,22 +1379,9 @@ private struct UsageBar: View {
     var critical: Double = 0.85
 
     var body: some View {
-        GeometryReader { geo in
-            ZStack(alignment: .leading) {
-                RoundedRectangle(cornerRadius: 1.5)
-                    .fill(Color.secondary.opacity(0.18))
-                RoundedRectangle(cornerRadius: 1.5)
-                    // No minimum fill width: an idle core must read as
-                    // EMPTY, not as a pebble indistinguishable from a few
-                    // percent of load. The tighter radius keeps small
-                    // fills bar-shaped instead of blob-shaped.
-                    .fill(DesignTokens.loadColor(load, warn: warn, critical: critical))
-                    .frame(width: geo.size.width * CGFloat(min(max(load, 0), 1)))
-                    // GPU-side interpolation on width — cheap, smooths the
-                    // 1Hz tick edges into a continuous-looking bar.
-                    .animation(.easeInOut(duration: 0.35), value: load)
-            }
-        }
+        // No minimum width: an empty bar must read as empty.
+        BarLayers(values: [load], colors: [DesignTokens.loadNSColor(load, warn: warn, critical: critical)],
+                  track: NSColor.secondaryLabelColor.withAlphaComponent(0.18))
         .frame(height: height)
     }
 }
@@ -1626,14 +1496,9 @@ extension View {
     /// reads as the number moving rather than being replaced.
     func rollsOnChange(_ value: String) -> some View {
         contentTransition(.numericText())
-            .animation(.easeOut(duration: 0.25), value: value)
+            .animation(Motion.slow, value: value)
     }
 }
-
-/// How long a section takes to open or close, and a row to change place.
-/// Short enough to stay out of the way; long enough for the eye to follow
-/// what moved.
-let panelMotion = Animation.easeInOut(duration: 0.22)
 
 private struct SectionCaret: View {
     let expanded: Bool
@@ -1643,7 +1508,7 @@ private struct SectionCaret: View {
             .font(.system(size: 9, weight: .medium))
             .foregroundStyle(.tertiary)
             .rotationEffect(.degrees(expanded ? 90 : 0))
-            .animation(panelMotion, value: expanded)
+            .animation(Motion.slow, value: expanded)
             .frame(width: 10)
     }
 }
@@ -1675,7 +1540,7 @@ private struct SectionHeader<Content: View>: View {
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture(perform: onTap)
-        .animation(.easeOut(duration: 0.12), value: hovering)
+        .animation(Motion.fast, value: hovering)
     }
 }
 
@@ -1710,7 +1575,7 @@ private struct MemoryPoolsView: View {
                         Rectangle()
                             .fill(Color.teal.opacity(opacity))
                             .frame(width: max(0, geo.size.width * Double(bytes) / total))
-                            .animation(.easeInOut(duration: 0.35), value: bytes)
+                            .animation(Motion.slow, value: bytes)
                             .accessibilityLabel(name)
                     }
                 }
@@ -1740,46 +1605,23 @@ private struct MemoryPoolsView: View {
     }
 }
 
+/// One bar per core. A single drawing: eighteen bars that each laid themselves
+/// out on every reading were a good part of what the open panel cost.
 private struct CoreStrip: View {
     @EnvironmentObject var settings: SettingsStore
     let loads: [Double]
 
     var body: some View {
-        // While the open-tier baseline is still being established, the
-        // coordinator publishes an empty `perCore` array. Show a row of
-        // dim placeholder bars sized to the system's actual core count
-        // so the strip occupies its real footprint immediately — no
-        // layout shift when real data lands ~1 s later.
-        if loads.isEmpty {
-            let placeholderCount = ProcessInfo.processInfo.activeProcessorCount
-            return AnyView(stripLayout(loads: Array(repeating: 0.0, count: placeholderCount),
-                                       placeholder: true))
-        }
-        return AnyView(stripLayout(loads: loads, placeholder: false))
-    }
-
-    private func stripLayout(loads: [Double], placeholder: Bool) -> some View {
-        // Balanced rows instead of a hardcoded 9-per-row: a 10-core Mac
-        // gets 5+5, not 9+1, and core counts beyond 27 still lay out
-        // (3 rows of however many fit) instead of being silently cut.
-        let rowCount = loads.count <= 9 ? 1 : (loads.count <= 18 ? 2 : 3)
-        let perRow = Int((Double(loads.count) / Double(rowCount)).rounded(.up))
-        let display = loads
-        let rows: [[Double]] = stride(from: 0, to: display.count, by: perRow).map {
-            Array(display[$0..<min($0 + perRow, display.count)])
-        }
-        return VStack(spacing: 2) {
-            ForEach(0..<rows.count, id: \.self) { i in
-                HStack(spacing: 2) {
-                    ForEach(0..<rows[i].count, id: \.self) { j in
-                        UsageBar(load: rows[i][j], height: 8,
-                                 warn: settings.severityThresholds.cpuWarn,
-                                 critical: settings.severityThresholds.cpuCritical)
-                            .opacity(placeholder ? 0.35 : 1)
-                    }
-                }
-            }
-        }
+        // Before the first reading, empty bars hold the strip's real size.
+        let count = loads.isEmpty ? ProcessInfo.processInfo.activeProcessorCount : loads.count
+        let values = loads.isEmpty ? Array(repeating: 0.0, count: count) : loads
+        let rows = count <= 9 ? 1 : (count <= 18 ? 2 : 3)
+        let perRow = Int((Double(count) / Double(rows)).rounded(.up))
+        let warn = settings.severityThresholds.cpuWarn, critical = settings.severityThresholds.cpuCritical
+        BarLayers(values: values,
+                  colors: values.map { DesignTokens.loadNSColor($0, warn: warn, critical: critical) },
+                  perRow: perRow, track: NSColor.secondaryLabelColor.withAlphaComponent(0.18))
+        .frame(height: CGFloat(rows * 8 + (rows - 1) * 2))
         .explain(PanelHints.coreStrip)
     }
 }
@@ -1833,7 +1675,8 @@ private struct ThroughputCell: View {
             // above carry the live colour). Fixed 0…1 — the buffer already
             // holds the log-normalized fraction.
             if settings.showSparklines {
-                GraphView(buffer: history, height: 16, scaleMode: .fixed(0...1))
+                GraphView(buffer: history, height: 16, scaleMode: .fixed(0...1),
+                          tint: label == "NET" ? DesignTokens.netTint : DesignTokens.diskTint)
                     .explain(PanelHints.activityGraph(window: Int(settings.historyWindowSeconds)))
                     .accessibilityLabel(PanelHints.activityGraph(window: Int(settings.historyWindowSeconds)))
             }
@@ -1856,7 +1699,7 @@ private struct ThroughputCell: View {
                 }
                 .padding(.top, 1)
                 .padding(.bottom, DesignTokens.Space.s)
-                .transition(.opacity)
+                .transition(Motion.arrive)
                 .explain(PanelHints.consumers)
             }
         }
@@ -1937,7 +1780,7 @@ private struct ProcessSkeleton: View {
         .task {
             try? await Task.sleep(nanoseconds: PanelRootView.skeletonDelayNanos)
             guard !Task.isCancelled else { return }
-            withAnimation(.easeIn(duration: 0.2)) { shown = true }
+            withAnimation(Motion.slow) { shown = true }
             guard !reduceMotion else { return }
             withAnimation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true)) { dim = true }
         }
@@ -1952,21 +1795,18 @@ private struct ProcessSkeleton: View {
     }
 }
 
-private struct ProcessList: View {
+struct ProcessList: View {
     @EnvironmentObject var settings: SettingsStore
     let metric: Metric<[ProcSample]>
-    let ranked: [ProcSample]
-    /// Processes per row, keyed by root pid, when rows stand for trees.
-    /// Empty in flat mode.
-    var treeSize: [Int32: Int] = [:]
+    let list: ProcessRows.Answer
     let sortBy: PanelRootView.ProcSort
     @Binding var expandedPids: Set<Int32>
     @Binding var triedLookup: Set<Int32>
     @Binding var pidPath: [Int32: String]
     @Binding var pidIcon: [Int32: NSImage]
-    @Binding var pidDisplayName: [Int32: String]
     /// The last list that had rows, shown dimmed while a fresh one is measured.
     @State private var lastRanked: [ProcSample] = []
+    @State private var hovered: Int32?
 
     var body: some View {
         ScrollView {
@@ -1988,11 +1828,11 @@ private struct ProcessList: View {
             case .ok:
                 // Trailing gutter keeps the overlay scrollbar off the PID
                 // column — an occluded pid is a mis-typed kill target.
-                listView(ranked).padding(.trailing, 10)
+                listView(list.rows).padding(.trailing, 10)
             }
         }
-        .onAppear { if !ranked.isEmpty { lastRanked = ranked } }
-        .onChange(of: ranked) { rows in
+        .onAppear { if !list.rows.isEmpty { lastRanked = list.rows } }
+        .onChange(of: list.rows) { rows in
             if !rows.isEmpty { lastRanked = rows }
         }
         // Flexible: the process list absorbs whatever height the user
@@ -2018,8 +1858,8 @@ private struct ProcessList: View {
                 VStack(spacing: 0) {
                     rowView(for: p)
                     if expanded {
-                        ExpandedRow(pid: p.pid, path: pidPath[p.pid])
-                            .transition(.opacity)
+                        ExpandedRow(process: p, path: pidPath[p.pid])
+                            .transition(Motion.arrive)
                     }
                 }
                 // Selected row + its detail panel read as ONE region: a
@@ -2038,8 +1878,8 @@ private struct ProcessList: View {
         }
         // A row that changes rank slides to its new place instead of
         // vanishing from one line and appearing on another.
-        .animation(panelMotion, value: rows.map { $0.pid })
-        .animation(panelMotion, value: expandedPids)
+        .animation(Motion.slow, value: rows.map { $0.pid })
+        .animation(Motion.slow, value: expandedPids)
     }
 
     private func rowView(for p: ProcSample) -> some View {
@@ -2051,23 +1891,29 @@ private struct ProcessList: View {
                 .foregroundStyle(.tertiary)
                 .rotationEffect(.degrees(expandedPids.contains(p.pid) ? 90 : 0))
                 .frame(width: 10)
-            // App icon if available; reserved width either way so rows
-            // stay column-aligned. Deliberately blank for non-.app
-            // processes — a sea of generic terminal icons would just
-            // create visual noise.
+            // The app's icon, or a small mark for the kind of thing it is.
             Group {
                 if let icon = pidIcon[p.pid] {
                     Image(nsImage: icon).resizable().interpolation(.high)
+                } else {
+                    Image(systemName: p.identity?.symbol ?? "gearshape")
+                        .font(.system(size: 10)).foregroundStyle(.tertiary)
                 }
             }
             .frame(width: 14, height: 14)
-            Text(displayName(for: p))
+            Text(p.title)
                 .lineLimit(1)
                 .truncationMode(.tail)
-            // How many processes this row stands for. Without it a grouped
-            // row is indistinguishable from a single process reporting a
-            // surprising number.
-            if let n = treeSize[p.pid], n > 1 {
+                .layoutPriority(1)
+            if let detail = p.identity?.detail, p.title.count < 24 {
+                Text(detail)
+                    .font(DesignTokens.numericFont(size: 9))
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            // How many processes this row stands for.
+            if case let n = p.members, n > 1 {
                 Text("\(n)")
                     .font(DesignTokens.numericFont(size: 9))
                     .foregroundStyle(.secondary)
@@ -2085,20 +1931,29 @@ private struct ProcessList: View {
             // blurred redraw of forty numbers per sweep; the four header
             // figures roll, and rows move only when their rank changes.
             Text(thirdColumnText(p))
-                .frame(width: 60, alignment: .trailing)
+                .frame(width: 50, alignment: .trailing)
                 .foregroundStyle(sortBy != .mem ? .primary : .secondary)
                 .explain(thirdColumnHint(p))
             Text(formatBytes(Double(p.memBytes)))
-                .frame(width: 64, alignment: .trailing)
+                .frame(width: 50, alignment: .trailing)
                 .foregroundStyle(sortBy == .mem ? .primary : .secondary)
                 .explain(PanelHints.memColumn)
-            Text(String(p.pid))
-                .frame(width: 52, alignment: .trailing)
-                .foregroundStyle(.tertiary)
-                .explain(PanelHints.pidColumn)
+            if settings.showPids {
+                Text(String(p.pid))
+                    .frame(width: 46, alignment: .trailing)
+                    .foregroundStyle(.tertiary)
+                    .explain(PanelHints.pidColumn)
+            }
         }
         .font(DesignTokens.numericFont(size: 11))
         .padding(.vertical, 2)
+        // How this row compares with the top one, as a wash behind it.
+        .background {
+            BarLayers(values: [list.top > 0 ? ProcessRows.value(p, sortBy) / list.top : 0],
+                      colors: [NSColor(Self.tint(sortBy)).withAlphaComponent(hovered == p.pid ? 0.30 : 0.15)],
+                      radius: 4)
+        }
+        .onHover { over in if over { hovered = p.pid } else if hovered == p.pid { hovered = nil } }
         .contentShape(Rectangle())
         .onTapGesture {
             if expandedPids.contains(p.pid) {
@@ -2110,12 +1965,9 @@ private struct ProcessList: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(processRowLabel(for: p))
         .accessibilityHint("Double tap to expand")
-        .explain(pidPath[p.pid] ?? displayName(for: p))
+        .explain([p.title, p.identity?.detail].compactMap { $0 }.joined(separator: ", "))
         .task(id: p.pid) {
-            // Look up path + icon + display name once per pid. All cheap
-            // (proc_pidpath is one syscall; NSWorkspace caches icons
-            // internally), but we still avoid repeating them on every
-            // render by stamping `triedLookup`.
+            // The path and icon, once per process.
             if !triedLookup.contains(p.pid) {
                 triedLookup.insert(p.pid)
                 let path = ProcessIntrospection.executablePath(for: p.pid)
@@ -2125,9 +1977,6 @@ private struct ProcessList: View {
                         pidIcon[p.pid] = icon
                     }
                 }
-                pidDisplayName[p.pid] = Self.resolveDisplayName(
-                    pid: p.pid, procName: p.name, path: path
-                )
             }
         }
     }
@@ -2195,60 +2044,19 @@ private struct ProcessList: View {
         }
     }
 
-    /// Resolved name from the per-pid cache, else the kernel's
-    /// `proc_name` (clipped at ~32 bytes). The cache fills lazily after
-    /// a row's first render, so a name can sharpen one tick after
-    /// appearing — acceptable.
-    private func displayName(for p: ProcSample) -> String {
-        if let resolved = pidDisplayName[p.pid] { return resolved }
-        return p.name.isEmpty ? "[pid \(p.pid)]" : p.name
-    }
-
-    /// Best human name for a process, in preference order: the app's
-    /// localized name (covers every NSRunningApplication, including
-    /// helpers), then the executable basename — UNLESS that basename is
-    /// a bare version string ("2.1.162"), the artifact of binaries that
-    /// live inside versioned framework directories, in which case walk
-    /// up the path past structural segments to the first meaningful one.
-    /// `proc_name` is the floor when there's no path at all.
-    static func resolveDisplayName(pid: Int32, procName: String, path: String?) -> String {
-        if let app = NSRunningApplication(processIdentifier: pid),
-           let localized = app.localizedName, !localized.isEmpty {
-            return localized
+    /// The colour of the metric the list is sorted by.
+    static func tint(_ sort: PanelRootView.ProcSort) -> Color {
+        switch sort {
+        case .cpu:  return DesignTokens.cpuTint
+        case .mem:  return DesignTokens.memTint
+        case .disk: return DesignTokens.diskTint
+        case .net:  return DesignTokens.netTint
+        case .pwr:  return DesignTokens.powerTint
         }
-        let fallback = procName.isEmpty ? "[pid \(pid)]" : procName
-        guard let path else { return fallback }
-        let base = (path as NSString).lastPathComponent
-        if !base.isEmpty && !isVersionLike(base) { return base }
-
-        // Lowercased set + lowercased lookup: directory conventions vary
-        // ("Versions" in frameworks, "versions" in nvm/asdf trees).
-        let structural: Set<String> = [
-            "macos", "contents", "versions", "frameworks", "helpers",
-            "resources", "current", "a", "bin", "sbin", "libexec", "usr",
-            "lib", "install", "installs", "dist", "build", "release",
-        ]
-        for component in path.split(separator: "/").reversed().dropFirst() {
-            let s = String(component)
-            if structural.contains(s.lowercased()) || isVersionLike(s) { continue }
-            return s
-                .replacingOccurrences(of: ".app", with: "")
-                .replacingOccurrences(of: ".framework", with: "")
-                .replacingOccurrences(of: ".xpc", with: "")
-        }
-        return fallback
-    }
-
-    /// "2.1.162", "14", "1.0", "v22.1.0" — digits and dots, optional
-    /// leading "v".
-    private static func isVersionLike(_ s: String) -> Bool {
-        var body = Substring(s)
-        if body.first == "v" || body.first == "V" { body = body.dropFirst() }
-        return !body.isEmpty && body.allSatisfy { $0.isNumber || $0 == "." }
     }
 
     private func processRowLabel(for p: ProcSample) -> String {
-        let name = displayName(for: p)
+        let name = [p.title, p.identity?.detail].compactMap { $0 }.joined(separator: ", ")
         let cpu  = String(format: "%.1f", p.cpu * 100)
         let mem  = formatBytes(Double(p.memBytes))
         return "\(name), \(cpu) percent CPU, \(mem), PID \(p.pid)"
@@ -2260,8 +2068,9 @@ private struct ProcessList: View {
 /// holds no per-process state of its own.
 private struct ExpandedRow: View {
     @EnvironmentObject var settings: SettingsStore
-    let pid: Int32
+    let process: ProcSample
     let path: String?
+    private var pid: Int32 { process.pid }
 
     /// Which signal the user is one click away from sending; nil when no
     /// confirm is pending. Two-step inline confirm instead of a modal —
@@ -2335,12 +2144,14 @@ private struct ExpandedRow: View {
                 // second within 3 s sends. EPERM falls back to copying the
                 // shell command. Fixed frames so arming never shifts a
                 // neighbour under the cursor.
+                if process.canSignal {
                 killIconButton(sig: SIGTERM, armed: "stop.circle", fired: "stop.circle.fill",
                                tint: .orange, help: PanelHints.terminate,
                                confirmHelp: PanelHints.terminateArmed)
                 killIconButton(sig: SIGKILL, armed: "bolt.circle", fired: "bolt.circle.fill",
                                tint: .red, help: PanelHints.forceQuit,
                                confirmHelp: PanelHints.forceQuitArmed)
+                }
                 if let p = path {
                     iconButton("doc.on.doc", tint: .secondary, help: PanelHints.copyPath) {
                         let pb = NSPasteboard.general
@@ -2400,7 +2211,7 @@ private struct ExpandedRow: View {
                 .frame(width: 22, height: 20)
                 .background(RoundedRectangle(cornerRadius: 4).fill(tint.opacity(0.12)))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressStyle())
         .accessibilityLabel(help)
         .explain(help)
     }
@@ -2509,7 +2320,9 @@ private struct ExpandedRow: View {
     /// "alcatraz · 14 threads · up 2h 13m · parent launchd (1)" —
     /// whatever fields resolved; missing ones are simply omitted.
     private func identityLine(_ d: ProcessIntrospection.Details) -> String {
-        var parts: [String] = []
+        var parts: [String] = ["pid \(pid)"]
+        // What the system calls it, for looking it up elsewhere.
+        if !process.name.isEmpty, process.name != process.title { parts.append(process.name) }
         if let u = d.userName { parts.append(u) }
         if let t = d.threadCount { parts.append("\(t) thread\(t == 1 ? "" : "s")") }
         if let s = d.startDate { parts.append("up \(Self.uptimeText(since: s))") }

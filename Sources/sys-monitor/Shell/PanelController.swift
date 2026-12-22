@@ -52,6 +52,10 @@ final class PanelController {
     /// 13% of a core in bursts for a window nobody could see.
     private let panelStore = MetricsStore()
     private var panelFeed: AnyCancellable?
+    private var sectionFeed: AnyCancellable?
+    private let history = HistoryModel()
+    /// Reads the newest minute into the day view. Runs only while open.
+    private var historyTimer: Timer?
 
     init(store: MetricsStore, settings: SettingsStore, coordinator: SamplingCoordinator) {
         self.store = store
@@ -75,6 +79,9 @@ final class PanelController {
         removeVisibilityObservers()
         panel?.orderOut(nil)
         panelFeed = nil
+        sectionFeed = nil
+        historyTimer?.invalidate()
+        historyTimer = nil
         coordinator.enterIdleTier()
     }
 
@@ -86,6 +93,9 @@ final class PanelController {
 
     /// Toggle: open if closed, close if open. Idempotent — driven by the
     /// status-item button's click.
+    /// Open the panel if it is closed. A second launch of the app asks for this.
+    func show() { if !isVisible { open() } }
+
     @objc func toggle() {
         if isVisible { close() } else { open() }
     }
@@ -98,11 +108,33 @@ final class PanelController {
         // Start feeding the panel before it is shown. A sink on a published
         // value fires at once with the current reading, so the first frame is
         // already up to date.
-        panelFeed = store.$snapshot.sink { [weak panelStore] snap in
+        panelFeed = store.$snapshot.sink { [weak panelStore, weak panel] snap in
             panelStore?.snapshot = snap
+            panel?.contentMayHaveChanged()
         }
+        sectionFeed = settings.$expandedSections.sink { [weak panel] _ in
+            // Published before the change lands, so wait for it.
+            DispatchQueue.main.async { panel?.contentMayHaveChanged(settling: true) }
+        }
+        history.load()
+        let timer = Timer(timeInterval: 60, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.history.load() }
+        }
+        timer.tolerance = 10
+        RunLoop.main.add(timer, forMode: .common)
+        historyTimer = timer
         anchor(panel: panel)
+        // Fades in where it hangs. The window itself never moves, so nothing
+        // is laid out for the sake of the effect.
+        panel.alphaValue = Motion.reduced ? 1 : 0
         panel.makeKeyAndOrderFront(nil)
+        if !Motion.reduced {
+            NSAnimationContext.runAnimationGroup { c in
+                c.duration = Motion.fastTime
+                c.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0, 0, 1)
+                panel.animator().alphaValue = 1
+            }
+        }
         // Anchoring used the persisted height. If the content needs more, grow
         // now rather than showing a clipped first frame and correcting on the
         // next layout pass.
@@ -184,6 +216,7 @@ final class PanelController {
         panel.hasShadow = true
 
         let root = PanelRootView(
+            history: history,
             onShowSettings: { [weak self] in self?.onShowSettings?() },
             onResizeDrag: { [weak self] dy in self?.resize(byDragging: dy) },
             onResizeEnd: { [weak self] in self?.commitDraggedHeight() }

@@ -38,6 +38,10 @@ public final class SamplingCoordinator: @unchecked Sendable {
     private let batterySampler = BatterySampler()
     private let diskSpaceSampler = DiskSpaceSampler()
     private let loadSampler = LoadSampler()
+    private let heatSampler = HeatSampler()
+    private let namer = ProcessNamer()
+    private var processGeneration: UInt64 = 0
+    private var lastApps: [AppUse] = []
     /// Per-interface NET rates from the last successful net read — additive
     /// to the aggregate (which keeps its own field-bug-fixed rate path).
     private var lastPerInterfaceNet: [InterfaceThroughput] = []
@@ -388,6 +392,7 @@ public final class SamplingCoordinator: @unchecked Sendable {
         // Per-process network monitoring is open-tier only — stop the
         // NStat query timer when the panel closes.
         netMonitor.stop()
+        powerMonitor.resetBaseline()
 
         startTimer(
             cadence: idleCadenceSeconds,
@@ -776,6 +781,8 @@ public final class SamplingCoordinator: @unchecked Sendable {
         // passing the live pid set so the monitor can prune retired bytes
         // for processes that have exited.
         let livePids = Set(raws.map { $0.pid })
+        procSampler.forget(except: livePids)
+        namer.forget(except: livePids)
         let netByPid = netMonitor.cumulativeBytesByPid(livePids: livePids)
         // A zero before the monitor has a baseline is "not measured", and the
         // panel must not show it as an idle process.
@@ -826,10 +833,13 @@ public final class SamplingCoordinator: @unchecked Sendable {
                 if let prevE = prevProcEnergy[raw.pid], raw.energyNanojoules >= prevE {
                     watts = Double(raw.energyNanojoules - prevE) / 1_000_000_000 / elapsed
                 }
-                samples.append(ProcSample(
+                var sample = ProcSample(
                     raw: raw, cpu: cpu, diskBps: diskBps, netBps: netBps, watts: watts,
                     netMeasured: netReady
-                ))
+                )
+                // Looked up here, off the main thread, once per process.
+                sample.identity = namer.identity(pid: raw.pid, name: raw.name)
+                samples.append(sample)
             }
         }
         prevProcCpu = nextPrevCpu
@@ -838,6 +848,8 @@ public final class SamplingCoordinator: @unchecked Sendable {
         prevProcEnergy = nextPrevEnergy
 
         if !canCompute { return .measuring }
+        lastApps = AppUse.total(samples) { $0.owner }
+        processGeneration &+= 1
         return .ok(samples)
     }
 
@@ -885,7 +897,7 @@ public final class SamplingCoordinator: @unchecked Sendable {
             }
             log.debug("tick gen=\(self.generation) tier=\(self.activeTier == .open ? "open" : "idle", privacy: .public) cpu=\(s(cpu), privacy: .public) mem=\(s(memory), privacy: .public) net=\(s(net), privacy: .public) disk=\(s(disk), privacy: .public) proc=\(s(processes), privacy: .public)")
         }
-        let snap = MetricsSnapshot(
+        var snap = MetricsSnapshot(
             generation: generation,
             cpu: cpu,
             memory: memory,
@@ -905,6 +917,9 @@ public final class SamplingCoordinator: @unchecked Sendable {
             perProcessNetAvailable: netMonitor.isAvailable,
             powerAvailable: powerMonitor.isAvailable
         )
+        snap.heat = heatSampler.read()
+        snap.processGeneration = processGeneration
+        if case .ok = processes { snap.apps = lastApps }
         // Evaluate alerts on the queue (the evaluator is queue-isolated).
         // Loads are nil when the metric isn't .ok this tick → the evaluator
         // treats that as "no reading" and won't alert on missing data.
@@ -933,7 +948,7 @@ public final class SamplingCoordinator: @unchecked Sendable {
         // a UInt64 tick counter cannot wrap on any real timescale
         // (~585 billion years at 1 Hz); ordering protection matters,
         // wrap does not.
-        Task { @MainActor [weak store, log] in
+        Task { @MainActor [weak store, log, snap] in
             if !alerts.isEmpty { alertHandler?(alerts) }
             guard let store else { return }
             guard snap.generation > store.snapshot.generation else {

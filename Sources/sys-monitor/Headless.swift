@@ -1,0 +1,195 @@
+import Foundation
+
+/// The commands other tools call: they print one answer and exit, so nothing
+/// polls this Mac while nobody is asking.
+///
+///   --json [--hours N]   the machine now, plus N hours of history
+///   --who <pid>          what one process is, on one line
+///   --names              what every process is, for checking the naming rules
+///
+/// The format is written down in docs/19-phone-contract.md. Process arguments never
+/// appear in it: only app, script and project names do.
+enum Headless {
+    static func run(_ args: [String]) -> Int32? {
+        if args.contains("--json") {
+            let hours = value("--hours", in: args).flatMap(Double.init) ?? 0
+            guard let answer = json(hours: min(max(hours, 0), 24 * Double(HistoryStore.daysKept))) else {
+                FileHandle.standardError.write(Data("sys-monitor could not read this Mac's counters.\n".utf8))
+                return 1
+            }
+            print(answer)
+            return 0
+        }
+        if args.contains("--who") {
+            guard let pid = value("--who", in: args).flatMap(Int32.init) else {
+                FileHandle.standardError.write(Data("usage: sys-monitor --who <pid>\n".utf8))
+                return 2
+            }
+            guard kill(pid, 0) == 0 || errno == EPERM else {
+                FileHandle.standardError.write(Data("no process \(pid)\n".utf8))
+                return 1
+            }
+            let id = ProcessNamer().identity(pid: pid, name: ProcessIntrospection.name(for: pid) ?? "")
+            print([id.title, id.detail].compactMap { $0 }.joined(separator: " \u{00B7} "))
+            return 0
+        }
+        if args.contains("--names") { names(); return 0 }
+        return nil
+    }
+
+    private static func value(_ flag: String, in args: [String]) -> String? {
+        guard let i = args.firstIndex(of: flag), i + 1 < args.count else { return nil }
+        return args[i + 1]
+    }
+
+    // MARK: - The snapshot
+
+    /// At most this many points: one every five minutes over a day.
+    static let maxPoints = 288
+
+    /// The whole answer, or nil when the Mac's own counters cannot be read.
+    /// Every key is always present; a figure that was not read is null.
+    static func json(hours: Double) -> String? {
+        guard let s = snapshot(hours: hours),
+              let data = try? JSONSerialization.data(withJSONObject: s, options: [.sortedKeys, .withoutEscapingSlashes])
+        else { return nil }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    private static func orNull(_ v: Any?) -> Any { v ?? NSNull() }
+    private static func gb(_ bytes: UInt64) -> NSDecimalNumber { number(Double(bytes) / 1_073_741_824, 1) }
+    private static func mbps(_ bytesPerSecond: Double?) -> Any {
+        orNull(bytesPerSecond.map { number($0 * 8 / 1_000_000, 2) })
+    }
+    /// A decimal that prints as written: 0.3 and not 0.29999999999999999.
+    private static func number(_ v: Double, _ places: Int) -> NSDecimalNumber {
+        NSDecimalNumber(string: String(format: "%.\(places)f", v.isFinite ? v : 0))
+    }
+
+    private static func snapshot(hours: Double) -> [String: Any]? {
+        let cpu = CPUSampler(), memory = MemorySampler(), net = NetworkSampler(), disk = DiskSampler()
+        let processes = ProcessSampler(), restricted = RestrictedProcessReader()
+        func procs() -> [ProcRaw] {
+            let own = (try? processes.read()) ?? []
+            return own + restricted.read(excluding: Set(own.map(\.pid)))
+        }
+        let p0 = procs(), tp0 = monoSeconds()
+        guard let c0 = try? cpu.readOverallTicks(), let m0 = try? memory.read() else { return nil }
+        let n0 = try? net.read(), d0 = try? disk.read(), t0 = monoSeconds()
+        Thread.sleep(forTimeInterval: 0.5)
+        guard let c1 = try? cpu.readOverallTicks(), let m1 = try? memory.read() else { return nil }
+        let n1 = try? net.read(), d1 = try? disk.read(), t1 = monoSeconds(), p1 = procs(), tp1 = monoSeconds()
+        let dt = t1 - t0
+
+        func rate(_ a: UInt64?, _ b: UInt64?) -> Double? {
+            guard let a, let b else { return nil }
+            return RateMath.bytesPerSec(prev: a, now: b, elapsed: dt)
+        }
+        var before: [Int32: UInt64] = [:]
+        for p in p0 { before[p.pid] = p.cpuTimeNs }
+        let samples = p1.compactMap { p -> ProcSample? in
+            guard let b = before[p.pid], p.cpuTimeNs >= b else { return nil }
+            return ProcSample(raw: p, cpu: Double(p.cpuTimeNs - b) / 1e9 / max(tp1 - tp0, 0.1), diskBps: 0, netBps: 0)
+        }
+        let namer = ProcessNamer()
+        let apps = AppUse.total(samples) { namer.identity(pid: $0.pid, name: $0.name).owner }
+
+        let load = RateMath.cpuUtilization(prev: c0, now: c1)
+        let cores = ProcessInfo.processInfo.activeProcessorCount
+        let average = LoadSampler().read()
+        let queue = average.map { $0.one / Double(max(cores, 1)) }
+        var raw: Int32 = 1, size = MemoryLayout<Int32>.size
+        sysctlbyname("kern.memorystatus_vm_pressure_level", &raw, &size, nil, 0)
+        let pressure: MemoryPressure = raw >= 4 ? .critical : raw >= 2 ? .warn : .normal
+        let stall = (RateMath.pagesPerSec(prev: m0.decompressions, now: m1.decompressions, elapsed: dt) ?? 0)
+            + (RateMath.pagesPerSec(prev: m0.swapins, now: m1.swapins, elapsed: dt) ?? 0)
+        let mem = m1.toSample(pressure: pressure, reclaim: ReclaimRate(stallPagesPerSec: stall, evictPagesPerSec: 0))
+        let heat = HeatSampler().read()
+        let verdict = Verdict.make(
+            cpu: RateMath.cpuSeverity(utilisation: load, runQueuePerCore: queue, gate: SeverityThresholds.defaults.cpuWarn),
+            memory: mem.severity, utilisation: load, users: apps, heat: heat)
+        let space = DiskSpaceSampler().read(), battery = BatterySampler().read()
+
+        return [
+            "version": 1,
+            "at": Int(Date().timeIntervalSince1970),
+            "state": verdict.level.rawValue,
+            "state_text": verdict.headline,
+            "state_who": orNull(verdict.who),
+            "cpu_pct": number(load * 100, 0),
+            "cpu_cores": cores,
+            "cpu_waiting_per_core": orNull(queue.map { number($0, 2) }),
+            "mem_used_gb": gb(mem.usedBytes),
+            "mem_total_gb": gb(mem.totalBytes),
+            "swap_used_gb": gb(mem.swapUsedBytes),
+            "mem_pressure": String(describing: pressure),
+            "net_down_mbps": mbps(rate(n0?.inBytes, n1?.inBytes)),
+            "net_up_mbps": mbps(rate(n0?.outBytes, n1?.outBytes)),
+            "disk_read_mb_s": orNull(rate(d0?.readBytes, d1?.readBytes).map { number($0 / 1_048_576, 1) }),
+            "disk_write_mb_s": orNull(rate(d0?.writeBytes, d1?.writeBytes).map { number($0 / 1_048_576, 1) }),
+            "storage_free_gb": orNull(space.map { gb($0.freeBytes) }),
+            "storage_total_gb": orNull(space.map { gb($0.totalBytes) }),
+            "heat": heat.word,
+            "battery_pct": orNull(battery?.percent),
+            "battery_charging": orNull(battery?.charging),
+            "battery_plugged_in": orNull(battery?.onAC),
+            "battery_minutes_left": orNull(battery?.minutesRemaining),
+            "uptime_s": orNull(average.map { Int($0.uptimeSeconds) }),
+            "apps": apps.prefix(8).map {
+                ["name": $0.name, "cpu_cores": number($0.cores, 2), "mem_gb": gb($0.bytes), "processes": $0.processes]
+            },
+            "processes": samples.sorted { $0.cpu > $1.cpu }.prefix(12).map { p -> [String: Any] in
+                let id = namer.identity(pid: p.pid, name: p.name)
+                return ["pid": Int(p.pid), "name": id.title, "detail": orNull(id.detail),
+                        "cpu_cores": number(p.cpu, 2), "mem_gb": number(Double(p.memBytes) / 1_073_741_824, 2)]
+            },
+            "history": hours > 0 ? history(hours: hours) : NSNull(),
+        ]
+    }
+
+    private static func history(hours: Double) -> [String: Any] {
+        let all = HistoryStore().load(since: Date().addingTimeInterval(-hours * 3600))
+        let s = HistorySummary(all)
+        return [
+            "hours": number(hours, 1),
+            "minutes_recorded": s.minutes,
+            "minutes_hot": s.hotMinutes,
+            "cpu_avg_pct": all.isEmpty ? NSNull() : number(s.averageCPU * 100, 0),
+            "apps": s.users.prefix(8).map {
+                ["name": $0.name, "cpu_minutes": number($0.seconds / 60, 1), "mem_peak_gb": number(Double($0.peakMB) / 1024, 1)]
+            },
+            "longest_busy": orNull(s.longestBusy.map {
+                ["from": $0.from, "to": $0.to, "who": orNull($0.who)] as [String: Any]
+            }),
+            "points": points(all, atMost: maxPoints).map {
+                ["t": $0.t, "cpu_pct": number($0.cpu * 100, 0), "mem_pct": number($0.mem * 100, 0)]
+            },
+        ]
+    }
+
+    /// Thin a long stretch by keeping the busiest minute of each group, so a
+    /// short spike is still there after thinning.
+    static func points(_ all: [HistoryMinute], atMost n: Int) -> [HistoryMinute] {
+        let step = max(1, Int((Double(all.count) / Double(max(n, 1))).rounded(.up)))
+        return stride(from: 0, to: all.count, by: step).compactMap { i in
+            all[i..<min(i + step, all.count)].max { $0.cpu < $1.cpu }
+        }
+    }
+
+    // MARK: - Names
+
+    private static func names() {
+        let namer = ProcessNamer()
+        let own = (try? ProcessSampler().read()) ?? []
+        let all = own + RestrictedProcessReader().read(excluding: Set(own.map(\.pid)))
+        var rows: [String: (n: Int, mb: UInt64)] = [:]
+        for p in all {
+            let id = namer.identity(pid: p.pid, name: p.name)
+            let key = [id.owner, id.title, id.detail ?? "", p.name].joined(separator: "\t")
+            rows[key, default: (0, 0)].n += 1
+            rows[key]!.mb += p.displayMemoryBytes / 1_048_576
+        }
+        print("count\tMB\tcounts towards\tshown as\tdetail\tsystem name")
+        for (k, v) in rows.sorted(by: { $0.value.mb > $1.value.mb }) { print("\(v.n)\t\(v.mb)\t\(k)") }
+    }
+}

@@ -26,7 +26,7 @@ final class PowerMonitor: @unchecked Sendable {
     private let queue = DispatchQueue(label: "sys-monitor.power")
     private let log = Logger(subsystem: "dev.sys-monitor.menubar", category: "power")
 
-    private typealias CopyAllT = @convention(c) (UInt64, UInt64) -> Unmanaged<CFMutableDictionary>?
+    private typealias CopyGroupT = @convention(c) (CFString, CFString?, UInt64, UInt64, UInt64) -> Unmanaged<CFMutableDictionary>?
     private typealias CreateSubT = @convention(c) (UnsafeRawPointer?, CFMutableDictionary, UnsafeMutablePointer<Unmanaged<CFMutableDictionary>?>?, UInt64, CFTypeRef?) -> Unmanaged<AnyObject>?
     private typealias CreateSamplesT = @convention(c) (AnyObject, CFMutableDictionary, CFTypeRef?) -> Unmanaged<CFDictionary>?
     private typealias CreateDeltaT = @convention(c) (CFDictionary, CFDictionary, CFTypeRef?) -> Unmanaged<CFDictionary>?
@@ -50,8 +50,9 @@ final class PowerMonitor: @unchecked Sendable {
         queue.sync { self.setup() }
     }
 
-    /// Reset the baseline so the next `read()` re-establishes it. Called
-    /// when the consumer (panel) re-opens after being closed for a while.
+    /// Reset the baseline so the next `read()` re-establishes it. Called when
+    /// the panel opens after being closed, and when it closes, so no sample is
+    /// held while nobody is looking.
     func resetBaseline() {
         queue.async { [weak self] in
             self?.prevSample = nil
@@ -92,7 +93,7 @@ final class PowerMonitor: @unchecked Sendable {
             return unsafeBitCast(p, to: T.self)
         }
         guard
-            let copyAll = fn("IOReportCopyAllChannels", CopyAllT.self),
+            let copyGroup = fn("IOReportCopyChannelsInGroup", CopyGroupT.self),
             let createSub = fn("IOReportCreateSubscription", CreateSubT.self),
             let cs = fn("IOReportCreateSamples", CreateSamplesT.self),
             let cd = fn("IOReportCreateSamplesDelta", CreateDeltaT.self),
@@ -104,8 +105,10 @@ final class PowerMonitor: @unchecked Sendable {
             log.info("power unavailable: IOReport symbol resolution failed")
             return
         }
-        guard let chanU = copyAll(0, 0) else {
-            log.info("power unavailable: CopyAllChannels nil")
+        // Only the energy counters. Subscribing to every counter on the Mac
+        // cost a third of the open panel's CPU and held over 150 MB.
+        guard let chanU = copyGroup("Energy Model" as CFString, nil, 0, 0, 0) else {
+            log.info("power unavailable: no Energy Model channels")
             return
         }
         let chan = chanU.takeRetainedValue()

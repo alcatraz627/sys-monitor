@@ -44,11 +44,16 @@ public enum DesignTokens {
         }
     }
 
+    /// `loadColor` for the layers that draw bars.
+    public static func loadNSColor(_ load: Double, warn: Double, critical: Double) -> NSColor {
+        load < warn ? .systemGreen : load < critical ? .systemOrange : .systemRed
+    }
+
     /// Heatmap cell colour for one core's load. Opacity within the CPU
     /// identity hue, so a parked cluster reads as a pale block and a saturated
     /// one as a solid band, without borrowing another metric's colour.
     public static func cpuHeat(_ load: Double) -> Color {
-        Color.orange.opacity(cpuHeatOpacity(load))
+        cpuTint.opacity(cpuHeatOpacity(load))
     }
 
     /// The opacity behind `cpuHeat`, separated so it can be asserted on.
@@ -76,6 +81,16 @@ public enum DesignTokens {
         case .critical: return .red
         }
     }
+
+    // MARK: - Identity
+
+    // One colour per metric, the same in the menu bar, the graphs and the row
+    // bars. They say which metric, never how bad it is: that is `loadColor`.
+    public static let cpuTint = Color(red: 0.96, green: 0.74, blue: 0.20)
+    public static let memTint = Color.teal
+    public static let netTint = Color.purple
+    public static let diskTint = Color(red: 0.52, green: 0.65, blue: 0.80)
+    public static let powerTint = Color.pink
 
     // MARK: - Spacing
 

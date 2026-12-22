@@ -1,0 +1,34 @@
+import AppKit
+import SwiftUI
+
+/// How things move in sys-monitor: two speeds and one curve, shared with
+/// Switchboard and the session hub so the owner's apps feel the same. With
+/// Reduce Motion on nothing slides; it is simply in its new place.
+///
+/// Every animation in the app uses one of these. `--self-test` reads the
+/// sources and fails on any other.
+enum Motion {
+    static let fastTime = 0.13
+    static let slowTime = 0.26
+
+    static var reduced: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+
+    /// A value changed where it stands, or a hover or press.
+    static var fast: Animation? { reduced ? nil : .timingCurve(0.2, 0, 0, 1, duration: fastTime) }
+    /// Something opened, closed or moved to another place.
+    static var slow: Animation? { reduced ? nil : .timingCurve(0.2, 0, 0, 1, duration: slowTime) }
+
+    /// Lifts four points into place while fading in; fades out where it was.
+    static var arrive: AnyTransition {
+        reduced ? .identity : .asymmetric(insertion: .opacity.combined(with: .offset(y: -4)), removal: .opacity)
+    }
+}
+
+/// A control that gives a little under the pointer when pressed.
+struct PressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.94 : 1)
+            .animation(Motion.fast, value: configuration.isPressed)
+    }
+}

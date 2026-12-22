@@ -24,6 +24,8 @@ MainActor.assumeIsolated {
         exit(runSelfTest())
     }
 
+    if let code = Headless.run(CommandLine.arguments) { exit(code) }
+
     if CommandLine.arguments.contains("--probe") {
         runProbe()
         exit(0)
@@ -218,6 +220,9 @@ MainActor.assumeIsolated {
         panel.fitsContentHeight = true
         panel.setFrame(NSRect(x: -20000, y: -20000, width: 360, height: 720), display: true)
         panel.orderFront(nil)
+        // As the panel controller does it: one height check per reading.
+        let feed = store.$snapshot.sink { [weak panel] _ in panel?.contentMayHaveChanged() }
+        defer { feed.cancel() }
         coordinator.enterOpenTier()
         func cpuSeconds() -> Double {
             var u = rusage()
@@ -326,9 +331,11 @@ MainActor.assumeIsolated {
                 let disk: Double = Double(9_000_000 / (k + 1))
                 let net: Double = Double(4_000_000 / (k + 1))
                 let watts: Double = Double(30 - k * 3) / 100.0
-                out.append(ProcSample(pid: pid, ppid: 1, name: name, cpu: cpu,
-                                      memBytes: mem, diskBps: disk, netBps: net,
-                                      watts: watts))
+                var p = ProcSample(pid: pid, ppid: 1, name: name, cpu: cpu,
+                                   memBytes: mem, diskBps: disk, netBps: net,
+                                   watts: watts)
+                p.identity = PanelFixture.identities[k % PanelFixture.identities.count]
+                out.append(p)
             }
             return out
         }
@@ -373,6 +380,15 @@ MainActor.assumeIsolated {
             }
             s.perCoreHistory = warm ? hist : []
             s.processes = .ok(procs(10))
+            s.processGeneration = 1
+            s.apps = AppUse.total(procs(10)) { $0.owner }
+            for t in 0..<60 {
+                let x = Double(t)
+                s.cpuHistory.append(HistoryPoint(timestamp: x, value: 0.3 + 0.22 * sin(x / 6) + Double((t * 7) % 9) / 60))
+                s.memHistory.append(HistoryPoint(timestamp: x, value: 0.60 + 0.02 * sin(x / 14)))
+                s.netHistory.append(HistoryPoint(timestamp: x, value: max(0, 0.5 + 0.4 * sin(x / 4))))
+                s.diskHistory.append(HistoryPoint(timestamp: x, value: t % 13 < 4 ? 0.8 : 0.15))
+            }
             s.perProcessNetAvailable = true
             s.loadAverage = LoadAverage(one: 3.1, five: 2.8, fifteen: 2.4,
                                         uptimeSeconds: 3 * 86400 + 4 * 3600)
@@ -399,6 +415,10 @@ MainActor.assumeIsolated {
             var showCoverageRow = true
             /// A scan frozen part-way, for the Storage section.
             var scan: DiskUsageScanner.Preview? = nil
+            /// Where along the day chart the pointer rests, 0 to 1.
+            var pointer: Double? = nil
+            var emptyDay = false
+            var byApp = false
         }
         let calm = ReclaimRate(stallPagesPerSec: 0, evictPagesPerSec: 0)
         let busy = ReclaimRate(stallPagesPerSec: 640, evictPagesPerSec: 900)
@@ -517,6 +537,22 @@ MainActor.assumeIsolated {
                                snap: snapshot(reclaim: calm, severity: .normal, pressure: .normal),
                                expanded: [], sort: .cpu, zoom: 2.0))
 
+        var busy2 = snapshot(reclaim: calm, severity: .normal, pressure: .normal)
+        busy2.loadAverage = LoadAverage(one: 60, five: 40, fifteen: 20, uptimeSeconds: 247_000)
+        busy2.cpu = .ok(CPUSample(overall: 0.97, perCore: (0..<18).map { 0.8 + Double($0 % 4) / 20 }))
+        busy2.heat = .slowed
+        cases.append(PanelCase(name: "day-expanded", snap: busy2, expanded: [.day], sort: .cpu))
+        cases.append(PanelCase(name: "day-pointed", snap: snapshot(reclaim: calm, severity: .normal, pressure: .normal),
+                               expanded: [.day], sort: .mem, pointer: 0.62))
+        cases.append(PanelCase(name: "day-empty", snap: snapshot(reclaim: calm, severity: .normal, pressure: .normal),
+                               expanded: [.day], sort: .cpu, emptyDay: true))
+        cases.append(PanelCase(name: "by-app", snap: snapshot(reclaim: calm, severity: .normal, pressure: .normal),
+                               expanded: [], sort: .cpu, byApp: true))
+        // `--case <name>` renders one state, for looking at a change quickly.
+        if let ci = CommandLine.arguments.firstIndex(of: "--case"), ci + 1 < CommandLine.arguments.count {
+            cases = cases.filter { $0.name.contains(CommandLine.arguments[ci + 1]) }
+        }
+
         for c in cases {
             let name = c.name, snap = c.snap, expanded = c.expanded, sort = c.sort
             let store = MetricsStore()
@@ -531,11 +567,16 @@ MainActor.assumeIsolated {
             }
             settings.panelZoom = c.zoom
             settings.showCoverageRow = c.showCoverageRow
+            settings.groupProcesses = c.byApp
+            HistoryModel.fixture = c.emptyDay ? ([], []) : PanelFixture.day()
+            DayDetail.previewPointer = c.pointer
+            let history = HistoryModel()
+            history.load()
             let panelState = PanelState()
             DiskUsageScanner.preview = c.scan
             PanelRootView.skeletonDelayNanos = 0
 
-            let root = PanelRootView(onShowSettings: {}, previewHint: c.hint)
+            let root = PanelRootView(history: history, onShowSettings: {}, previewHint: c.hint)
                 .environmentObject(store)
                 .environmentObject(settings)
                 .environmentObject(panelState)
@@ -867,9 +908,11 @@ MainActor.assumeIsolated {
         // Metrics arrive, then a section opens. Both grow the content, and the
         // trace shows both re-framing the window in the shipped build.
         store.snapshot = snap
+        panel.contentMayHaveChanged()
         RunLoop.main.run(until: Date().addingTimeInterval(0.8))
         let afterData = panel.frame.height
         settings.expandedSections = [.cpu]
+        panel.contentMayHaveChanged(settling: true)
         RunLoop.main.run(until: Date().addingTimeInterval(0.8))
         let after = panel.frame.height
 
@@ -993,6 +1036,8 @@ MainActor.assumeIsolated {
         app.run()
         exit(0)
     }
+
+    if SingleInstance.handOver() { exit(0) }
 
     let app = NSApplication.shared
     let delegate = AppDelegate()
