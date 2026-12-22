@@ -119,6 +119,9 @@ enum ProcessIntrospection {
             if current.pathExtension == "app" {
                 var isDir: ObjCBool = false
                 if fm.fileExists(atPath: current.path, isDirectory: &isDir), isDir.boolValue {
+                    // Without an icon of its own macOS hands back a blank tile.
+                    let info = Bundle(url: current)?.infoDictionary
+                    guard info?["CFBundleIconFile"] != nil || info?["CFBundleIconName"] != nil else { return nil }
                     return NSWorkspace.shared.icon(forFile: current.path)
                 }
             }

@@ -650,6 +650,8 @@ func runSelfTest() -> Int32 {
         check("per-interface in-bytes sum ≤ aggregate", sumIn <= nc.inBytes, "sum \(sumIn) agg \(nc.inBytes)")
         check("per-interface out-bytes sum ≤ aggregate", sumOut <= nc.outBytes, "sum \(sumOut) agg \(nc.outBytes)")
         check("at least one named interface", !nc.perInterface.isEmpty)
+        check("the names are the system's own", nc.perInterface.keys.allSatisfy { if_nametoindex($0) != 0 },
+              nc.perInterface.keys.sorted().joined(separator: " "))
     } else {
         check("NetworkSampler reads", false, "threw")
     }
@@ -823,18 +825,31 @@ func runSelfTest() -> Int32 {
                 (try? ProcessSampler().read())?.first { $0.pid == me }?.cpuTimeNs
             }
             func clockNs() -> UInt64 { clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID) }
+            // Walking 1,500 processes to find this one costs CPU of its own, so
+            // the reading must fall between the burn alone and the burn with
+            // both walks.
+            let outerStart = clockNs()
             if let before = ownCpuNs() {
                 let clockBefore = clockNs()
                 let until = monoSeconds() + 0.4
                 var spin: UInt64 = 0
                 while monoSeconds() < until { spin &+= 1 }
-                let trueNs = Double(clockNs() - clockBefore)
-                let seenNs = Double((ownCpuNs() ?? before) - before)
-                let ratio = trueNs > 0 ? seenNs / trueNs : 0
+                let burned = Double(clockNs() - clockBefore)
+                let seen = Double((ownCpuNs() ?? before) - before)
+                let atMost = Double(clockNs() - outerStart)
                 check("per-process CPU time is in real nanoseconds",
-                      ratio > 0.8 && ratio < 1.25,
-                      String(format: "sampler saw %.0f%% of the CPU this process used", ratio * 100))
+                      seen > burned * 0.8 && seen < atMost * 1.1,
+                      "sampler saw \(Int(seen / 1e6)) ms, between \(Int(burned / 1e6)) and \(Int(atMost / 1e6)) expected")
             }
+        }
+
+        // The history's cheaper reading must agree with the panel's.
+        if let full = try? ProcessSampler().read(), let quick = try? ProcessSampler().readUsage() {
+            let byPid = Dictionary(quick.map { ($0.pid, $0) }, uniquingKeysWith: { a, _ in a })
+            let pairs = full.compactMap { f in byPid[f.pid].map { (f, $0) } }.filter { $0.0.cpuTimeNs > 10_000_000_000 }
+            let far = pairs.filter { $0.0.name != $0.1.name || $0.1.cpuTimeNs < $0.0.cpuTimeNs / 100 * 98 }
+            check("both ways of reading a process agree", pairs.count > 5 && far.count * 20 <= pairs.count,
+                  "\(far.count) of \(pairs.count) differ, such as \(far.first?.0.name ?? "")")
         }
 
         // System processes come from ps. The parser is fed the shapes ps

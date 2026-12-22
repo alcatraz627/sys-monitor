@@ -141,6 +141,7 @@ final class PanelController {
         // is laid out for the sake of the effect.
         panel.alphaValue = Motion.reduced ? 1 : 0
         panel.makeKeyAndOrderFront(nil)
+        panel.makeFirstResponder(nil)
         if !Motion.reduced {
             NSAnimationContext.runAnimationGroup { c in
                 c.duration = Motion.fastTime

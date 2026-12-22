@@ -47,12 +47,10 @@ public struct NetworkSampler: Sampler {
                     // throughput and would dwarf the small numbers we care
                     // about during idle.
                     if if2.ifm_data.ifi_type != UInt8(IFT_LOOP) {
-                        // Resolve the index to a name (en0, utun3, …) for the
-                        // per-interface breakdown. A failed lookup just omits
-                        // that interface from the split, not the aggregate.
-                        var nameBuf = [CChar](repeating: 0, count: Int(IF_NAMESIZE))
-                        let name = if_indextoname(UInt32(if2.ifm_index), &nameBuf) != nil
-                            ? String(cString: nameBuf) : nil
+                        // The name (en0, utun3) follows the record it belongs
+                        // to. Asking for it by index instead costs a system
+                        // call for each interface on every tick.
+                        let name = Self.name(at: base.advanced(by: offset), length: msglen)
                         if let name {
                             perInterface[name] = NetIfaceBytes(
                                 inBytes: if2.ifm_data.ifi_ibytes,
@@ -71,5 +69,16 @@ public struct NetworkSampler: Sampler {
 
         return NetCounters(inBytes: inBytes, outBytes: outBytes, ifaceSet: ifaces,
                            perInterface: perInterface)
+    }
+
+    /// The interface name in the link address that follows an `if_msghdr2`.
+    private static func name(at record: UnsafeRawPointer, length: Int) -> String? {
+        let start = MemoryLayout<if_msghdr2>.size
+        guard let data = MemoryLayout<sockaddr_dl>.offset(of: \.sdl_data), length >= start + data else { return nil }
+        let link = record.advanced(by: start)
+        guard link.load(fromByteOffset: 1, as: UInt8.self) == UInt8(AF_LINK) else { return nil }
+        let count = Int(link.load(fromByteOffset: MemoryLayout<sockaddr_dl>.offset(of: \.sdl_nlen)!, as: UInt8.self))
+        guard count > 0, length >= start + data + count else { return nil }
+        return String(decoding: UnsafeRawBufferPointer(start: link.advanced(by: data), count: count), as: UTF8.self)
     }
 }

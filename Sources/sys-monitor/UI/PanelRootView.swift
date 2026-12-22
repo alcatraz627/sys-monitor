@@ -241,6 +241,7 @@ struct PanelRootView: View {
     @StateObject private var diskUsage = DiskUsageScanner()
     @State private var gripHover = false
     @FocusState private var searching: Bool
+    @Environment(\.colorScheme) private var scheme
     /// True once a process reading has been pending for over half a second.
     @State private var slowRefresh = false
 
@@ -262,7 +263,10 @@ struct PanelRootView: View {
         .background(
             // Vibrant material so the dropdown has the standard menu-bar
             // feel even though we own the window chrome.
+            // The wash over it keeps small dim text readable when what shows
+            // through is a dark terminal or a bright page.
             VisualEffectBackground()
+                .overlay(Color(nsColor: .windowBackgroundColor).opacity(scheme == .light ? 0.55 : 0.30))
                 .clipShape(RoundedRectangle(cornerRadius: 10))
         )
         .clipShape(RoundedRectangle(cornerRadius: 10))
@@ -351,6 +355,8 @@ struct PanelRootView: View {
                     .fill(Color.accentColor.opacity(panelState.isPinned ? 0.15 : 0)))
         }
         .buttonStyle(.plain)
+        // First in the panel, so it would open wearing a focus ring.
+        .focusable(false)
         .accessibilityLabel(panelState.isPinned ? "Unpin the panel" : "Pin the panel open")
         .explain(panelState.isPinned ? PanelHints.unpin : PanelHints.pin)
     }
@@ -519,10 +525,10 @@ struct PanelRootView: View {
                             .frame(width: 76, alignment: .leading)
                         Text("↓\(formatBps(i.inPerSec, unit: settings.throughputUnit).trimmingCharacters(in: .whitespaces))")
                             .font(DesignTokens.numericFont(size: 9))
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(.secondary)
                         Text("↑\(formatBps(i.outPerSec, unit: settings.throughputUnit).trimmingCharacters(in: .whitespaces))")
                             .font(DesignTokens.numericFont(size: 9))
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(.secondary)
                         Spacer()
                     }
                 }
@@ -1127,8 +1133,8 @@ struct PanelRootView: View {
     /// is spending to watch everything else. It's the budget canary: a
     /// glanceable monitor that becomes a top consumer has failed its one
     /// promise, so its own cost should be visible, not hidden in Activity
-    /// Monitor. Tints when the cost crosses into "something's wrong"
-    /// territory (we should sit well under 1%).
+    /// Monitor. Tints when the cost passes what an open panel should take
+    /// (docs/11-perf-audit.md), counted in one core as the list counts it.
     ///
     /// Memory here is the physical footprint (what Activity Monitor's "Memory"
     /// column shows), not RSS — RSS counts shared framework pages and would
@@ -1142,7 +1148,7 @@ struct PanelRootView: View {
             let memBytes = mem > 0 ? Double(mem) : Double(s.memBytes)
             Text(String(format: "self %.1f%% · %@", pct, formatBytes(memBytes)))
                 .font(DesignTokens.numericFont(size: 10))
-                .foregroundStyle(pct >= 3 ? DesignTokens.loadColor(pct >= 8 ? 1.0 : 0.7)
+                .foregroundStyle(pct >= 25 ? DesignTokens.loadColor(pct >= 50 ? 1.0 : 0.7)
                                           : Color.secondary.opacity(0.7))
                 .explain(PanelHints.selfCost)
         }
@@ -1943,7 +1949,7 @@ struct ProcessList: View {
             if let detail = p.identity?.detail, p.title.count < 24 {
                 Text(detail)
                     .font(DesignTokens.numericFont(size: 9))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
@@ -1962,9 +1968,6 @@ struct ProcessList: View {
             // rate when ranked by disk/network — there's no width for a
             // fourth column at 360 pt, and the value you sorted by is the
             // one you want to read.
-            // Row figures change in place. Rolling them was tried and cost a
-            // blurred redraw of forty numbers per sweep; the four header
-            // figures roll, and rows move only when their rank changes.
             Text(thirdColumnText(p))
                 .frame(width: 50, alignment: .trailing)
                 .foregroundStyle(sortBy != .mem ? .primary : .secondary)

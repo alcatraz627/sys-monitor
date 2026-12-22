@@ -35,8 +35,9 @@ import Darwin
 public final class ProcessSampler: Sampler {
     public init() {}
 
-    /// Names already read, by pid. The short name comes free with the parent
-    /// pid and tells a reused pid from the process that had it before.
+    /// Names already read, by pid, each with a mark that tells a reused pid
+    /// from the process that had it before: the short name in `read`, the start
+    /// time in `readUsage`. One sampler uses one of the two.
     private var names: [Int32: (short: UInt64, name: String)] = [:]
 
     /// Drop the names of processes that have ended.
@@ -60,7 +61,39 @@ public final class ProcessSampler: Sampler {
         return (ticks / d) &* n &+ (ticks % d) &* n / d
     }
 
-    public func read() throws -> [ProcRaw] {
+    /// CPU time and memory only, one system call a process where `read` makes
+    /// three. The minute history needs nothing else, and runs all day.
+    public func readUsage() throws -> [ProcRaw] {
+        let pids = try Self.pids()
+        var out: [ProcRaw] = []
+        out.reserveCapacity(pids.count)
+        for pid in pids {
+            var u = rusage_info_current()
+            let ok = withUnsafeMutablePointer(to: &u) { p in
+                p.withMemoryRebound(to: (rusage_info_t?).self, capacity: 1) {
+                    proc_pid_rusage(pid, RUSAGE_INFO_CURRENT, $0) == 0
+                }
+            }
+            guard ok else { continue }
+            // When it started tells a reused number from the process before it.
+            let name: String
+            if let known = names[pid], known.short == u.ri_proc_start_abstime {
+                name = known.name
+            } else {
+                name = ProcessIntrospection.name(for: pid) ?? ""
+                names[pid] = (u.ri_proc_start_abstime, name)
+            }
+            out.append(ProcRaw(pid: pid, ppid: 0, name: name,
+                               cpuTimeNs: Self.machTicksToNs(u.ri_user_time &+ u.ri_system_time),
+                               residentBytes: u.ri_resident_size, footprintBytes: u.ri_phys_footprint,
+                               diskBytes: 0, energyNanojoules: 0))
+        }
+        forget(except: Set(pids))
+        return out
+    }
+
+    /// Every process number in use, less the kernel's placeholder.
+    private static func pids() throws -> [pid_t] {
         // Size probe — passing NULL buffer with 0 size returns the number
         // of bytes needed to hold every PID.
         let neededBytes = proc_listpids(UInt32(PROC_ALL_PIDS), 0, nil, 0)
@@ -80,15 +113,17 @@ public final class ProcessSampler: Sampler {
             throw SamplerError.unavailable(reason: "proc_listpids fetch failed")
         }
         let validCount = Int(written) / MemoryLayout<pid_t>.stride
+        return pids.prefix(validCount).filter { $0 > 0 }
+    }
+
+    public func read() throws -> [ProcRaw] {
+        let pids = try Self.pids()
 
         var result: [ProcRaw] = []
-        result.reserveCapacity(validCount)
+        result.reserveCapacity(pids.count)
         var nameBuf = [CChar](repeating: 0, count: 256)
 
-        for i in 0..<validCount {
-            let pid = pids[i]
-            if pid <= 0 { continue }   // kernel placeholder (pid 0)
-
+        for pid in pids {
             var info = proc_taskinfo()
             let rc = withUnsafeMutablePointer(to: &info) { ptr -> Int32 in
                 proc_pidinfo(

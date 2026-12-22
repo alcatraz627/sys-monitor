@@ -72,7 +72,7 @@ final class HistoryKeeper: @unchecked Sendable {
 
     private func read() -> Now? {
         guard let ticks = try? cpu.readOverallTicks(), let mem = try? memory.read() else { return nil }
-        let procs = (try? processes.read()) ?? []
+        let procs = (try? processes.readUsage()) ?? []
         var used: [Int32: (cpuNs: UInt64, name: String)] = [:]
         used.reserveCapacity(procs.count)
         for p in procs { used[p.pid] = (p.cpuTimeNs, p.name) }
