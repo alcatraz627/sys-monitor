@@ -678,6 +678,43 @@ MainActor.assumeIsolated {
                             size: UISize.allCases.first { CommandLine.arguments.contains($0.rawValue) } ?? .medium))
     }
 
+    // Changes the size with the real panel open: its width must follow, its top
+    // edge stay where it hangs, and its content fit. Shows the panel for a few
+    // seconds. Then asks GitHub once, as the About page does.
+    //   --probe-size-change
+    if CommandLine.arguments.contains("--probe-size-change") {
+        NSApplication.shared.setActivationPolicy(.accessory)
+        let item = NSStatusBar.system.statusItem(withLength: 40)
+        let settings = SettingsStore(defaults: ScratchDefaults.make("probe.sizechange"))
+        let store = MetricsStore(), coordinator = SamplingCoordinator(store: store)
+        coordinator.startIdleTier()
+        let controller = PanelController(store: store, settings: settings, coordinator: coordinator)
+        controller.bind(statusItem: item)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+        controller.show()
+        RunLoop.main.run(until: Date().addingTimeInterval(2))
+        var failed = false
+        let panel = NSApp.windows.compactMap { $0 as? DropPanel }.first
+        let top = panel?.frame.maxY ?? 0
+        for size in [UISize.large, .small, .medium] {
+            settings.uiSize = size
+            RunLoop.main.run(until: Date().addingTimeInterval(1.2))
+            guard let panel, let need = panel.contentViewController?.view.fittingSize.height else { failed = true; break }
+            let ok = panel.isVisible && abs(panel.frame.width - 360 * size.factor) < 1
+                && abs(panel.frame.maxY - top) < 1 && panel.frame.height >= need - 1
+            if !ok { failed = true }
+            print(size.rawValue, panel.frame, "content \(need)", "top \(top)", ok ? "ok" : "WRONG")
+        }
+        controller.close()
+        coordinator.shutdown()
+        NSStatusBar.system.removeStatusItem(item)
+        let check = UpdateCheck()
+        check.run()
+        for _ in 0..<60 where check.state == .checking { RunLoop.main.run(until: Date().addingTimeInterval(0.2)) }
+        print("update check: \(check.state)")
+        exit(failed ? 1 : 0)
+    }
+
     // What the panel would list as left behind, as text.
     //   --left-behind
     if CommandLine.arguments.contains("--left-behind") {
