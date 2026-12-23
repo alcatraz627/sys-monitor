@@ -1473,7 +1473,7 @@ func runSelfTest() -> Int32 {
             ("python3", ["-c", "x.hunter2"]), ("python3", ["-uc", "x.hunter2"]), ("python3", ["-m", "x('hunter2')"]), ("python3", ["worker.py", "-m", "hunter2"]),
             ("node", ["-e", "setInterval(()=>Buffer.from(\"hunter2.x\"),1)"]), ("node", ["--eval=a.hunter2"]), ("node", ["-pe", "a.hunter2"]), ("node", ["-r", "./env.js", "-e", "a.hunter2"]),
             ("node", ["https://x.test/api?key=hunter2"]), ("node", ["server.js", "hunter2.txt"]), ("bun", ["run", "dev", "hunter2.txt"]), ("deno", ["eval", "a.hunter2"]),
-            ("perl", ["-lane", "a.hunter2"]), ("ruby", ["-rjson", "-e", "a.hunter2"]), ("bash", ["-lc", "KEY.hunter2"]), ("git", ["-c", "user.password=hunter2", "fetch"])]
+            ("perl", ["-lane", "a.hunter2"]), ("ruby", ["-rjson", "-e", "a.hunter2"]), ("bash", ["-lc", "KEY.hunter2"]), ("git", ["-c", "http.k=hunter2", "fetch"])]
         let leaks = hidden.filter { "\(id($0.0, "/x/bin/\($0.0)", [$0.0] + $0.1))".contains("hunter2") }
         check("nor in any of the ways to write it, nor what a script was given", leaks.isEmpty, "\(leaks)")
         let named: [(String, [String], String)] = [
