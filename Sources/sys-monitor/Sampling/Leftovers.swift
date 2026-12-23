@@ -170,6 +170,12 @@ final class LeftoverModel: ObservableObject {
     static let patience: TimeInterval = 10
     /// The one hidden last, for as long as the panel stays open.
     @Published var hidden: Leftover?
+    /// The section keeps its place while the first look is under way, and until the panel
+    /// closes when that look finds nothing. Only where the last look, however long ago, found some.
+    @Published private(set) var isHeld = UserDefaults.standard.bool(forKey: LeftoverModel.foundKey)
+    @Published private(set) var hasLooked = false
+    private static let foundKey = "leftoversFound"
+    func panelClosed() { hidden = nil; if hasLooked { isHeld = false } }
     /// Set by a render, which must not read this Mac's processes.
     static var fixture: [Leftover]?
 
@@ -177,7 +183,7 @@ final class LeftoverModel: ObservableObject {
     private var looking = false
 
     func look(at processes: Metric<[ProcSample]>, now: Date = Date()) {
-        if let f = Self.fixture { found = f; return }
+        if let f = Self.fixture { found = f; hasLooked = true; isHeld = false; return }
         guard case .ok(let all) = processes, !looking,
               now.timeIntervalSince(lastLook) >= (leaving.isEmpty ? 30 : 2) else { return }
         looking = true
@@ -187,6 +193,9 @@ final class LeftoverModel: ObservableObject {
             await MainActor.run {
                 self.looking = false
                 if next != self.found { self.found = next }
+                if !self.hasLooked { self.hasLooked = true }
+                let any = !next.isEmpty
+                if UserDefaults.standard.bool(forKey: Self.foundKey) != any { UserDefaults.standard.set(any, forKey: Self.foundKey) }
                 self.settle(Set(next.map(\.pid)), now: now)
             }
         }

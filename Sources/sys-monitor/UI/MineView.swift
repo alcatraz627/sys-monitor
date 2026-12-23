@@ -4,8 +4,9 @@ import SwiftUI
 /// around it. Two buttons and a stretch of the next hours to drag the end along.
 struct MineView: View {
     @ObservedObject var model: MineModel
-    /// What agents run now, which is what the switch is about.
-    var jobs: [AgentJob] = []
+    /// What agents run now, which is what the switch is about. Nil until it is known.
+    var known: [AgentJob]?
+    private var jobs: [AgentJob] { known ?? [] }
     @State private var choosing = false
     @State private var typed = ""
     @FocusState private var typing: Bool
@@ -115,7 +116,7 @@ struct MineView: View {
                 Text("Agents' jobs").font(.system(size: 11.pt, weight: .semibold))
                 if m.on { Label("\(m.slowed) slowed", systemImage: "tortoise.fill").font(.system(size: 10.pt, weight: .medium)).foregroundStyle(m.slowed > 0 ? Self.tint : .secondary) }
                 Spacer(minLength: 0)
-                Text(jobs.isEmpty ? "None" : Self.cores(sum)).font(DesignTokens.numericFont(size: 11, weight: .semibold)).foregroundStyle(jobs.isEmpty ? .secondary : .primary)
+                Text(known == nil ? "Reading" : jobs.isEmpty ? "None" : Self.cores(sum)).font(DesignTokens.numericFont(size: 11, weight: .semibold)).foregroundStyle(jobs.isEmpty ? .secondary : .primary)
             }
             .padding(.top, 4.pt).padding(.bottom, 2.pt)
             .explain(PanelHints.mineJobs)

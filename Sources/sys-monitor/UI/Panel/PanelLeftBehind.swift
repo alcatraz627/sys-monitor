@@ -54,6 +54,17 @@ extension PanelRootView {
             }
             .transition(Motion.arrive)
             .animation(Motion.slow, value: list.map(\.pid))
+        } else if leftovers.isHeld {
+            VStack(alignment: .leading, spacing: DesignTokens.Space.xs) {
+                divider
+                HStack {
+                    SectionName("LEFT BEHIND", "moon.zzz", .secondary)
+                    Spacer()
+                    Text(leftovers.hasLooked ? "None" : "Reading").font(DesignTokens.numericFont(size: 11)).foregroundStyle(.secondary)
+                }
+                .frame(height: 16.pt)
+                undoHide
+            }
         } else if leftovers.hidden != nil {
             VStack(alignment: .leading, spacing: DesignTokens.Space.xs) { divider; undoHide }
         }

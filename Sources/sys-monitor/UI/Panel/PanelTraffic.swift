@@ -36,10 +36,7 @@ extension PanelRootView {
     var netInterfaceBreakdown: some View {
         let now = store.snapshot.perInterfaceNet
         let ifaces = panelState.networks.map { n in now.first { $0.name == n } ?? InterfaceThroughput(name: n, inPerSec: 0, outPerSec: 0) }
-        Color.clear.frame(height: 0).onChange(of: now.map(\.name)) { names in
-            let new = names.filter { !panelState.networks.contains($0) }
-            if !new.isEmpty { panelState.networks += new }
-        }
+        Color.clear.frame(height: 0).onAppear { note(now.map(\.name)) }.onChange(of: now.map(\.name)) { note($0) }
         if ifaces.count >= 2 {
             VStack(alignment: .leading, spacing: 1.pt) {
                 ForEach(ifaces, id: \.name) { i in
@@ -62,6 +59,12 @@ extension PanelRootView {
             .padding(.top, 1.pt)
             .explain(PanelHints.interfaces)
         }
+    }
+
+    /// Keeps the order they were first seen in. An empty answer is a reading not in yet.
+    private func note(_ names: [String]) {
+        let had = panelState.networks, next = had.filter(names.contains) + names.filter { !had.contains($0) }
+        if !names.isEmpty, next != had { panelState.networks = next }
     }
 
     /// Busiest processes for one per-process rate, name and value, biggest

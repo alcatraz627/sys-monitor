@@ -671,6 +671,9 @@ func runSelfTest() -> Int32 {
               "got \(rates)")
         check("idle interface is dropped from the split",
               !rates.contains { $0.name == "utun0" }, "got \(rates)")
+        let first = SamplingCoordinator.perInterfaceRates(prev: now, now: now, elapsed: 1)
+        check("a network in use has its line before its first rate", first.map(\.name) == ["en0"] && first.first?.inPerSec == 0, "got \(first)")
+        check("Mine says nothing of agents' jobs until it has read them", MainActor.assumeIsolated { MineModel().jobs(from: .measuring, generation: 0) == nil })
     }
 
     print("FrequencyMonitor — DVFS tables validated vs powermetrics (10.1)")

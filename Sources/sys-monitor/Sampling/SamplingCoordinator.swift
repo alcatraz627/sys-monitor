@@ -214,6 +214,8 @@ public final class SamplingCoordinator: @unchecked Sendable {
         queue.async { [weak self] in
             guard let self else { return }
             self.desiredTier = .idle
+            // The slow half of this answer is ready before the panel first opens.
+            _ = self.diskSpaceSampler.read(waiting: false)
             self.transitionToIdle()
         }
     }
@@ -689,7 +691,8 @@ public final class SamplingCoordinator: @unchecked Sendable {
             return .unavailable
         }
         defer { prevNet = counters; netClock.stamp(now: now, cadence: cadence) }
-        lastPerInterfaceNet = []   // cleared unless this tick produces a rate
+        // The names alone, until this tick produces a rate.
+        lastPerInterfaceNet = Self.perInterfaceRates(prev: counters, now: counters, elapsed: 1)
 
         guard let prev = prevNet, !isGap else { return .measuring }
         // Interface set changed (VPN flip, USB plug) → treat as gap.
@@ -703,9 +706,9 @@ public final class SamplingCoordinator: @unchecked Sendable {
         return .ok(Throughput(inPerSec: inBps, outPerSec: outBps))
     }
 
-    /// Per-interface rates from two cumulative readings. Skips interfaces
-    /// absent from the prior reading (just appeared) and idle ones; sorted
-    /// busiest-first. Pure — no instance state — so it's unit-testable.
+    /// The networks in use and the rate of each, busiest first. In use means a
+    /// megabyte since the Mac started, quiet now or not, so the lines are there
+    /// from the first frame of the panel and none comes and goes.
     static func perInterfaceRates(prev: NetCounters, now: NetCounters,
                                   elapsed: TimeInterval) -> [InterfaceThroughput] {
         guard elapsed > 0 else { return [] }
@@ -715,10 +718,14 @@ public final class SamplingCoordinator: @unchecked Sendable {
                   let inBps  = RateMath.bytesPerSec(prev: p.inBytes,  now: cur.inBytes,  elapsed: elapsed),
                   let outBps = RateMath.bytesPerSec(prev: p.outBytes, now: cur.outBytes, elapsed: elapsed)
             else { continue }
-            if inBps + outBps < 1 { continue }   // hide idle interfaces
+            if cur.inBytes &+ cur.outBytes < 1_048_576 { continue }
             out.append(InterfaceThroughput(name: name, inPerSec: inBps, outPerSec: outBps))
         }
-        return out.sorted { ($0.inPerSec + $0.outPerSec) > ($1.inPerSec + $1.outPerSec) }
+        let sum = { (i: InterfaceThroughput) in now.perInterface[i.name].map { $0.inBytes &+ $0.outBytes } ?? 0 }
+        return out.sorted { a, b in
+            let (x, y) = (a.inPerSec + a.outPerSec, b.inPerSec + b.outPerSec)
+            return x != y ? x > y : sum(a) > sum(b)
+        }
     }
 
     /// Log-normalize bytes/sec into 0…1 for the sparkline. Mirrors the

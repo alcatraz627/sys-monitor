@@ -139,7 +139,7 @@ struct PanelRootView: View {
         }
         .onChange(of: store.snapshot.processGeneration) { _ in look() }
         .onChange(of: view) { v in if v == .safeguard { safeguard.ask() } }
-        .onChange(of: panelState.seen) { if !$0 { leftovers.hidden = nil } }
+        .onChange(of: panelState.seen) { if !$0 { leftovers.panelClosed() } }
         .padding(DesignTokens.Space.s)
         // Opening or closing a section moves everything below it, so the move
         // is animated for the eye to follow.

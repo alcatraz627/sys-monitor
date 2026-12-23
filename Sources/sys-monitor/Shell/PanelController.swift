@@ -28,9 +28,9 @@ final class PanelState: ObservableObject {
     var findShown: Bool { finding || !search.isEmpty }
     /// Clears the search and puts the box away.
     func endFind() { search = ""; finding = false }
-    /// The networks that carried traffic since the panel opened, in the order
-    /// they were seen. One that falls quiet keeps its line, so the sections
-    /// below do not jump each time it does.
+    /// The networks in use, in the order they were seen. One that falls quiet
+    /// keeps its line, and so does closing the panel, so the sections below
+    /// do not jump.
     @Published var networks: [String] = []
     /// Goes up when the search field should take the keyboard.
     @Published var findRequests = 0
@@ -114,7 +114,6 @@ final class PanelController {
         if let m = keyMonitor { NSEvent.removeMonitor(m); keyMonitor = nil }
         typedAhead = false
         panelState.selected = nil
-        panelState.networks = []
         panelState.openedByLink = false
         removeVisibilityObservers()
         panel?.orderOut(nil)

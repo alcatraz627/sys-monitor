@@ -2,6 +2,13 @@
 
 Newest first. The version is in `VERSION`. `RELEASING.md` has the release steps.
 
+## 1.10.1 (2026-12-24)
+
+### Fixed
+- The tabs stay where they are while the panel opens. Networks, Storage and Left behind came in a moment
+  late and pushed them down, so a quick press landed on the wrong row.
+- Mine says Reading, not None, until it knows what agents run.
+
 ## 1.10.0 (2026-12-24)
 
 ### Added

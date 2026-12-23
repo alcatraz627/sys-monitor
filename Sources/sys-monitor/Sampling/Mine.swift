@@ -140,10 +140,11 @@ final class MineModel: ObservableObject {
     /// Set by a render, which must not ask the real one.
     static var fixture: (mine: Mine, turns: [AgentTurn], waiting: Int)?
 
-    /// What agents run now, worked out once a reading.
-    func jobs(from processes: Metric<[ProcSample]>, generation: UInt64) -> [AgentJob] {
+    /// What agents run now, worked out once a reading. While the next one is awaited it is
+    /// what the last said, and nil before the first.
+    func jobs(from processes: Metric<[ProcSample]>, generation: UInt64) -> [AgentJob]? {
         if let f = Self.fixtureJobs { return f }
-        guard case .ok(let all) = processes else { return [] }
+        guard case .ok(let all) = processes else { return jobsNow?.list }
         if let j = jobsNow, j.generation == generation { return j.list }
         let list = AgentJob.list(all)
         jobsNow = (generation, list)
