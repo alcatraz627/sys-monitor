@@ -20,6 +20,7 @@ enum Rehearsal {
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         NSApplication.shared.setActivationPolicy(.prohibited)
         Safeguard.pretend = true
+        MineModel.fixture = Mine()
         let settings = SettingsStore(defaults: ScratchDefaults.make("rehearsal"))
         let store = MetricsStore(), sampler = SamplingCoordinator(store: store)
         sampler.startIdleTier()
@@ -51,6 +52,8 @@ enum Rehearsal {
             "room": { (controller.window as? DropPanel)?.room = Double($0).map { CGFloat($0) }; controller.close(); controller.show(); wait(1.5) },
             "rows": { settings.processCount = Int($0) ?? 10 },
             "textsize": { settings.uiSize = UISize(rawValue: $0) ?? .medium; controller.close(); controller.show(); wait(1) },
+            // The Mac's own zrecover, in place of the made-up answer.
+            "realmine": { _ in MineModel.fixture = nil; MineModel.shared.look(now: Date().addingTimeInterval(60)); wait(2) },
             "tight": { _ in controller.panelState.tight = true },
             "pin": { controller.panelState.isPinned = $0 != "off" },
             "clickwindow": { _ in clickAppWindow() },

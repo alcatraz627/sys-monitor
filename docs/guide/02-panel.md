@@ -15,6 +15,7 @@ symbol: rectangle.split.1x2
 | STORAGE | Room left on the startup disk | Your largest folders |
 | Power | What the chip draws, and the battery | |
 | Left behind | Tools a closed session left running | Which ones, and what they hold |
+| Mine | Whether agents' heavy jobs are giving way to you, and for how long | Off, 1 hour, or on until you turn it off |
 | The list | Processes, apps or projects | A row's details and actions |
 
 A part with nothing to say is not shown.
@@ -23,6 +24,12 @@ A part with nothing to say is not shown.
 
 Every graph shares one pointer. Rest on a spike in one, and the others show their reading
 at the same moment. The line at the foot of the panel says what is under the pointer.
+
+## Its height
+
+Drag the foot of the panel, on the edge or just below it. The edge lights up where a drag
+would start. The list scrolls in the height you give it. Double-click the edge to have the
+whole list back.
 
 ## The day
 

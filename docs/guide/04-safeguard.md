@@ -28,6 +28,22 @@ zrecover, the tab and the Settings page are not there.
 
 Open a row for the reason in words, and for what would have kept the process running.
 
+## Mine
+
+The switch over the lists is zrecover's too. While it is on, heavy jobs that coding agents
+started run at a low priority, so the Mac stays quick for you. Nothing is paused or stopped,
+and nothing you started yourself is slowed.
+
+| | |
+|---|---|
+| 1 hour | Gives the Mac back by itself |
+| On | Lasts until you press Off |
+| A game's name beside it | zrecover turned it on because that game is running |
+| From 22:00 | A round is set for later, with `zrecover mine 1h --at 22:00` |
+
+An agent you are waiting for is slower too while it is on. The switch is not there when
+zrecover is older and has no `mine` command.
+
 ## Give something more room
 
 Open its row and choose to allow more for two hours. The limit comes back by itself.

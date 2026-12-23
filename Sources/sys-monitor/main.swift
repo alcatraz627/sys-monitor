@@ -439,6 +439,7 @@ MainActor.assumeIsolated {
             var cursor: Double? = nil
             var leftovers: [Leftover] = []
             var guarding = false
+            var mine: Mine? = nil
             var soon = false
             var paused = false
             var open: Int32? = nil
@@ -592,6 +593,12 @@ MainActor.assumeIsolated {
         cases.append(PanelCase(name: "safeguard", snap: plain, expanded: [], sort: .cpu, view: .safeguard, guarding: true))
         cases.append(PanelCase(name: "safeguard-soon", snap: plain, expanded: [], sort: .cpu, view: .safeguard, guarding: true, soon: true))
         cases.append(PanelCase(name: "safeguard-alarm", snap: plain, expanded: [], sort: .cpu, guarding: true, soon: true))
+        let hourOn = Int(Date().timeIntervalSince1970)
+        cases.append(PanelCase(name: "mine-off", snap: plain, expanded: [], sort: .cpu, guarding: true, mine: Mine()))
+        cases.append(PanelCase(name: "mine-hour", snap: plain, expanded: [], sort: .cpu, guarding: true, mine: Mine(on: true, until: hourOn + 2_530, slowed: 6)))
+        cases.append(PanelCase(name: "mine-game", snap: plain, expanded: [], sort: .cpu, guarding: true, mine: Mine(on: true, startedBy: "Kerbal Space Program", slowed: 12)))
+        cases.append(PanelCase(name: "mine-booked", snap: plain, expanded: [], sort: .cpu, guarding: true, mine: Mine(booked: .init(from: hourOn + 7_200, until: hourOn + 10_800))))
+        cases.append(PanelCase(name: "mine-large", snap: plain, expanded: [], sort: .cpu, size: .large, guarding: true, mine: Mine(on: true, until: hourOn + 5_400, slowed: 14)))
         cases.append(PanelCase(name: "paused", snap: plain, expanded: [], sort: .cpu, paused: true))
         for (name, looks) in [("look-studio", Looks(graph: .columns, bar: .peaks, cores: .columns)), ("look-board", Looks(graph: .dots, bar: .segments, cores: .bars)),
                               ("look-map", Looks(graph: .contour, bar: .solid, cores: .tiles)), ("look-night", Looks(graph: .neon, bar: .glow, cores: .columns))] {
@@ -624,6 +631,8 @@ MainActor.assumeIsolated {
             PortModel.fixture = [102: [3000, 9229], 107: [51_300]]
             Safeguard.pretend = c.guarding
             SafeguardModel.fixture = PanelFixture.safeguard(soon: c.soon)
+            MineModel.fixture = c.mine
+            if c.mine != nil { MineModel.shared.look() } else { MineModel.shared.forget() }
             SafeguardView.previewOpen = c.soon ? nil : SafeguardModel.fixture?.events[1].id
             ProcessList.previewOpen = c.open
             settings.appLimits = c.limits

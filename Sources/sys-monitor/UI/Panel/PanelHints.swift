@@ -55,6 +55,10 @@ enum PanelHints {
     static let groupByApp = "Add up by app"
     static let groupByProject = "Add up by project, whatever tool runs in it"
     static let safeguard = "What the safeguard is watching, and what it stopped"
+    static let mine = "Mine: agents' heavy jobs give way to you"
+    static let mineOff = "Agents' jobs run at full speed"
+    static let mineHour = "Slow agents' heavy jobs for an hour"
+    static let mineOn = "Slow agents' heavy jobs until you turn it off"
     static let pause = "Pause it: no CPU, but it keeps its memory"
     static let pauseArmed = "Press again to pause it and what it started"
     static let resume = "Resume it"
@@ -130,7 +134,7 @@ enum PanelHints {
 
     /// Every fixed phrase, for the self-test that holds them to the shape.
     static func all() -> [String] {
-        [dayHeader(open: true), dayHeader(open: false), groupByApp, listProcesses, groupByProject, safeguard,
+        [dayHeader(open: true), dayHeader(open: false), groupByApp, listProcesses, groupByProject, safeguard, mine, mineOff, mineHour, mineOn,
          pause, pauseArmed, resume, resumeAll, tellMe, tellMeOff, portColumn,
          cpuHeader(open: true), cpuHeader(open: false), cpuValue, cpuQueueing,
          cpuGraph(window: 300), coreStrip, heatmap, pin, unpin,

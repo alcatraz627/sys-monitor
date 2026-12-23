@@ -45,4 +45,5 @@ what it was asked, so the word stays green.
 | How graphs, bars and cores are drawn | Settings > Panel |
 | When it notifies you | Settings > Alerts |
 | How often it reads | Settings > Speed |
-| Size, and dark or light | The foot of the Settings sidebar |
+| Size (five of them), and dark or light | The foot of the Settings sidebar |
+| Something you cannot find | The search box in Settings, ⌘F. The arrow keys walk through what it finds |

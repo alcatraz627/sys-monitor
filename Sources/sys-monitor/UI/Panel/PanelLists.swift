@@ -5,6 +5,7 @@ extension PanelRootView {
     var processSection: some View {
         let list = rowMaker.answer(rowRequest, from: store.snapshot.processes)
         return VStack(alignment: .leading, spacing: DesignTokens.Space.xs) {
+            MineRow(model: mine)
             HStack(spacing: DesignTokens.Space.xs) {
                 TintTabs(tabs: viewTabs, selection: Binding(get: { view }, set: { settings.listView = $0 }), fills: true)
                 IconAction("magnifyingglass", findShown ? .accentColor : .secondary, findShown ? PanelHints.closeFind : PanelHints.openFind) {

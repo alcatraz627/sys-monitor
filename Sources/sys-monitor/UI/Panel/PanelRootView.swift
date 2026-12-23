@@ -50,6 +50,8 @@ struct PanelRootView: View {
     @StateObject var ports = PortModel()
     @ObservedObject var safeguard = SafeguardModel.shared
     @ObservedObject var paused = PauseModel.shared
+    /// Held, not observed: only its own row redraws.
+    let mine = MineModel.shared
     @State var diagnosis = DiagnosisState.idle
     var onShowSafeguard: (() -> Void)? = nil
 
@@ -172,6 +174,7 @@ struct PanelRootView: View {
         ports.look(at: all)
         paused.check()
         safeguard.peek()
+        mine.look()
         if view == .safeguard { safeguard.ask() }
     }
 

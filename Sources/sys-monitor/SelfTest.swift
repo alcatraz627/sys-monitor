@@ -1970,6 +1970,19 @@ func runSelfTest() -> Int32 {
         check("asked about nothing it says so", !Why.ask("zz-nobody", now: then, log: log, reports: folder).found)
     }
 
+    print("Mine")
+    do {
+        func read(_ s: String) -> Mine? { Mine.read(Data(s.utf8)) }
+        let hour = read(#"{"on": true, "why": "owner", "from": 1000, "until": 4600, "booked": null, "slowed": 3}"#)
+        check("an hour says what is left and what is slowed", hour?.choice == .hour && hour?.says(now: 2_100) == "41m left" && hour?.slowed == 3, hour?.says(now: 2_100) ?? "nil")
+        check("the last minute is not 0 left", hour?.says(now: 4_590) == "Ending")
+        let game = read(#"{"on": true, "why": "Frostpunk", "from": 1000, "until": null, "booked": null, "slowed": 0}"#)
+        check("a round a game began names the game", game?.choice == .on && game?.says(now: 2_000) == "Frostpunk")
+        let off = read(#"{"on": false, "why": null, "from": null, "until": null, "booked": {"from": 9000, "until": 12600}, "slowed": 0}"#)
+        check("off with a round booked says from when", off?.choice == .off && off?.says(now: 2_000).hasPrefix("From ") == true)
+        check("an older zrecover shows no switch", read(#"{"ok": false, "error": "unknown command 'mine'"}"#) == nil && read("") == nil)
+    }
+
     print("zrecover")
     do {
         let line = #"{"ts": "2026-12-21T10:00:00", "action": "kill", "ok": true, "cmd": "/opt/homebrew/bin/node /x/server.js", "reason": "cpu held"}"#

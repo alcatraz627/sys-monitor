@@ -20,6 +20,7 @@ not broken.
 | What a process is, costs and holds right now | sys-monitor | Shows it, answers `--who` |
 | Which services should run, start and stop, a port's purpose | Switchboard, with `ports.sh` as the ledger | Never lists services. Says which port a process holds |
 | When a process is slowed or stopped for the Mac's sake | zrecover | Shows and edits zrecover's own policy. Never stops one by a limit |
+| Whether agents' jobs give way to the person | zrecover (`mine`) | One switch and what is left of it. Never slows anything itself |
 | A notice about an app's total | sys-monitor alerts | zrecover's limits are per process, so an app of 50 helpers has no owner today |
 | Service cleanup, hung tests | `reap-leaks.py` | Not touched |
 

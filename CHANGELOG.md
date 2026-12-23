@@ -2,6 +2,15 @@
 
 Newest first. The version is in `VERSION`. `RELEASING.md` has the release steps.
 
+## Unreleased
+
+### Added
+- **Mine**, a switch over the lists: agents' heavy jobs give way to you for an hour, or until you turn
+  it off. It says how long is left and how many jobs are slowed. It needs a zrecover that has `mine`.
+
+### Fixed
+- The guide in Settings describes the panel's edge, the five sizes and the search keys.
+
 ## 1.8.0 (2026-12-23)
 
 ### Fixed
