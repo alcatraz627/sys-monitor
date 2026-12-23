@@ -2,7 +2,7 @@
 
 Newest first. The version is in `VERSION`. `RELEASING.md` has the release steps.
 
-## Unreleased
+## 1.10.0 (2026-12-24)
 
 ### Added
 - Settings > Alerts says when macOS shows no banners for the app, with a button to its settings.
@@ -11,7 +11,6 @@ Newest first. The version is in `VERSION`. `RELEASING.md` has the release steps.
 - One notice for a busy stretch, however long. It used to come again every few minutes while the Mac
   stayed busy. The next needs a calm of 5 minutes or more, set in Settings > Alerts.
 - Mine lists what agents run now and how many cores each takes, with a tortoise on the ones slowed.
-
 - Left behind: a job you hide can be brought back at once with Undo, or one by one in Settings > General.
 - A press on a name under CPU or MEM opens Apps when the tab has no list to sort.
 - Settings > Keyboard has the keys of the Sensors tab.
