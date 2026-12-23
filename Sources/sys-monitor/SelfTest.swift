@@ -180,6 +180,8 @@ func runSelfTest() -> Int32 {
             // Every folder below, so a view moved into a new one is still read.
             for f in (FileManager.default.enumerator(at: here.appendingPathComponent(dir), includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []) where f.pathExtension == "swift" {
                 read += 1
+                // Drawn in a space of its own and scaled whole to the panel's width, which follows the size.
+                if f.lastPathComponent == "MacDrawing.swift" { continue }
                 for (n, line) in ((try? String(contentsOf: f, encoding: .utf8)) ?? "").components(separatedBy: "\n").enumerated() {
                     let code = line.components(separatedBy: "//")[0]
                     if code.contains("lineWidth") || code.contains("GraphView(") || code.contains("bar(width") || code.contains("UsageBar(") { continue }
@@ -2004,9 +2006,17 @@ func runSelfTest() -> Int32 {
     print("Sensors")
     do {
         typealias R = SensorReading
-        check("a sensor is named for the part it sits on, or left out", ["Tp0G", "Tg1c", "TH0x", "TB1T", "TaLP", "Ts0P", "Ts0K", "TVD0", "TB0X"].map(R.part)
-              == [.cpu, .gpu, .ssd, .battery, .airLeft, .shell, nil, nil, nil])
-        check("sensors that are asleep do not count", R.heat([0, 80, 90, -9_201, 200]) == .init(average: 85, hottest: 90, count: 2) && R.heat([0, .nan]) == nil)
+        check("a sensor is named for the part it sits on, or left out", ["Tp0G", "Tg1c", "TH0x", "TB1T", "TaLP", "Ts0P", "Ts0K", "TPD3", "TRDf", "TD14", "TVD0", "TB0X", "TPDX", "TDEL", "TPSP"].map(R.part)
+              == [.cpu, .gpu, .ssd, .battery, .airLeft, .shell, .fabric, .power, .board, .display, nil, nil, nil, nil, nil])
+        check("sensors that are asleep do not count", R.heat([0, 80, 90, -9_201, 200]).map { [$0.average, $0.hottest, $0.coolest, Double($0.count), Double($0.spots.count)] } == [85, 90, 80, 2, 5] && R.heat([0, .nan]) == nil)
+        let plan = MacPlan(PanelFixture.sensors(hot: true))
+        check("every sensor of a part has its own place in the drawing", [R.Part.cpu, .gpu, .fabric, .power, .board].allSatisfy { p in plan.tiles[p]?.count == PanelFixture.sensors(hot: true).heat[p]?.count }
+              && plan.spot(at: CGPoint(x: plan.tiles[.gpu]![7].midX, y: plan.tiles[.gpu]![7].midY)).map { $0.spot == .part(.gpu) && $0.tile == 7 } == true)
+        check("a part gone close to is whole in view, and the display needs no zoom", plan.areas.allSatisfy { a in
+            let k = plan.camera(on: a.rect)
+            return CGRect(x: k.x - 0.5, y: k.y - 0.5, width: MacPlan.width / k.zoom + 1, height: plan.height / k.zoom + 1).contains(a.rect)
+        } && plan.camera(on: plan.lid) == .init() && plan.camera(on: plan.cells[0]).zoom > 2)
+        check("no two parts of the drawing lie over each other", plan.areas.enumerated().allSatisfy { i, a in plan.areas.dropFirst(i + 1).allSatisfy { !$0.rect.insetBy(dx: 0.5, dy: 0.5).intersects(a.rect) } })
         check("a fan at its slowest reads 0 and at its fastest 1", R.Fan(rpm: 2_000, least: 2_000, most: 8_000).share == 0 && R.Fan(rpm: 9_000, least: 2_000, most: 8_000).share == 1 && R.Fan(rpm: 0, least: 0, most: 0).share == 0)
         check("degrees follow the Mac's own region", SensorsView.degrees(100, fahrenheit: true) == "212\u{00B0}" && SensorsView.degrees(33.6, fahrenheit: false) == "34\u{00B0}")
         check("a warm battery is as warm as a hot chip", SensorsView.warmth(.battery, 46) == 1 && SensorsView.warmth(.cpu, 46) < 0.2)

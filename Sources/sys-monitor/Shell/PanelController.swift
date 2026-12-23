@@ -448,8 +448,9 @@ final class PanelController {
            [.cpu, .mem, .disk, .net, .power, .up, .down, .nextMatch, .previousMatch, .toggle, .copy].contains(key) { return false }
         switch key {
         case .clear:
-            // Cleared first, then left, then the panel closes.
-            if !listHasRows { if !isPinned { close() } }   // a search kept for the rows is out of sight here
+            // Cleared first, then left, then the panel closes. A part gone close to is stepped back from.
+            if SensorModel.shared.focus != nil { SensorModel.shared.focus = nil }
+            else if !listHasRows { if !isPinned { close() } }   // a search kept for the rows is out of sight here
             else if !panelState.search.isEmpty { panelState.finding = true; panelState.search = "" }
             else if panelState.finding { panelState.endFind(); panel.makeFirstResponder(nil) }
             else if !isPinned { close() }

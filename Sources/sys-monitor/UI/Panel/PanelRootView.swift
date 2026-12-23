@@ -113,7 +113,8 @@ struct PanelRootView: View {
                 .frame(maxHeight: sectionsHeight)
                 .layoutPriority(1)
                 divider
-                processSection.frame(minHeight: 270.pt)
+                // The drawing in Sensors is of no use cut short, so what is above scrolls sooner.
+                processSection.frame(minHeight: view == .sensors ? 415.pt : 270.pt)
             } else {
                 sections
                 divider

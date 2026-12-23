@@ -44,18 +44,26 @@ enum PanelFixture {
                      policy: policy, events: [slowed, stopped, warned], pending: soon ? [next] : [], slowed: [slowed])
     }
 
-    /// A laptop at work, or at rest.
+    /// A laptop at work, or at rest, with as many sensors as the real one has.
     static func sensors(hot: Bool) -> SensorReading {
-        let k = hot ? 1.0 : 0.0
-        func h(_ calm: Double, _ busy: Double, _ over: Double, _ n: Int) -> SensorReading.Heat { .init(average: calm + (busy - calm) * k, hottest: calm + (busy - calm) * k + over, count: n) }
-        return SensorReading(heat: [.cpu: h(46, 88, hot ? 13 : 4, 61), .gpu: h(43, 78, 2, 45), .ssd: h(36, 47, 0, 3), .wifi: h(41, 66, 0, 1), .battery: h(30, 34, 0.6, 3),
-                                    .airLeft: h(38, 61, 0, 1), .airRight: h(37, 58, 0, 1), .shell: h(26, 32, 3, 2)],
+        func h(_ calm: Double, _ busy: Double, _ spread: Double, _ n: Int) -> SensorReading.Heat {
+            .init(spots: (0..<n).map { i in (hot ? busy : calm) + spread * (hot ? 1 : 0.35) * (sin(Double(i) * 1.7) * 0.6 + sin(Double(i) * 0.37 + 1) * 0.4) })
+        }
+        let screen: [Double] = hot ? [30, 31, 30, 31, 30, 32, 34, 32, 35, 32, 34, 44, 37, 46, 34] : [25, 25, 25, 25, 25, 26, 26, 26, 26, 26, 27, 28, 27, 28, 27]
+        return SensorReading(heat: [.cpu: h(46, 88, 13, 61), .gpu: h(43, 78, 6, 45), .fabric: h(42, 80, 9, 12), .power: h(40, 86, 9, 16), .board: h(37, 66, 7, 32),
+                                    .charger: h(33, 57, 0, 1), .ssd: h(36, 47, 2, 2), .wifi: h(41, 66, 0, 1), .battery: h(30, 34, 1.2, 3), .display: .init(spots: screen),
+                                    .airLeft: h(38, 61, 0, 1), .airRight: h(37, 58, 0, 1), .shell: h(26, 31, 2, 2)],
                              fans: hot ? [.init(rpm: 6_340, least: 2_317, most: 7_826), .init(rpm: 6_890, least: 2_317, most: 7_826)] : [.init(rpm: 0, least: 2_317, most: 7_826), .init(rpm: 0, least: 2_317, most: 7_826)],
-                             draw: hot ? 64.5 : 7.4, input: hot ? 71 : nil)
+                             draw: hot ? 64.5 : 7.4, input: hot ? 71 : nil, pack: .init(volts: hot ? 12.9 : 11.8, cycles: 31, health: 89))
     }
     /// One fan and no battery.
-    static let desktopSensors = SensorReading(heat: [.cpu: .init(average: 58, hottest: 66, count: 20), .gpu: .init(average: 49, hottest: 50, count: 12), .ssd: .init(average: 41, hottest: 41, count: 2)],
-                                              fans: [.init(rpm: 1_700, least: 1_000, most: 4_900)], draw: 31)
+    static let desktopSensors: SensorReading = {
+        var r = sensors(hot: false)
+        for p in [SensorReading.Part.battery, .display, .shell, .charger, .wifi, .airLeft, .airRight] { r.heat[p] = nil }
+        r.pack = nil
+        (r.fans, r.draw) = ([.init(rpm: 1_700, least: 1_000, most: 4_900)], 31)
+        return r
+    }()
 
     static func leftovers(now: Date = Date()) -> [Leftover] {
         [("Gradle", "Android build", "hammer", 1_442, 3.0, 1), ("server.js", "node in web-shop", "curlybraces", 763, 52, 4),

@@ -2,6 +2,17 @@ import SwiftUI
 
 /// The lists: which one, the find box, the order, and what fills them.
 extension PanelRootView {
+    /// The rest of what is known about the parts the Sensors tab draws.
+    private var life: MacDrawing.Life {
+        let s = store.snapshot
+        var l = MacDrawing.Life(charge: s.battery?.percent)
+        if case .ok(let m) = s.memory, m.totalBytes > 0 { l.memory = Double(m.usedBytes) / Double(m.totalBytes) }
+        if let d = s.diskSpace, d.totalBytes > 0 { (l.storage, l.storageSize) = (1 - Double(d.freeBytes) / Double(d.totalBytes), formatDisk(d.freeBytes) + " free") }
+        if case .ok(let t) = s.disk { l.disk = [formatBps(t.inPerSec, unit: settings.throughputUnit), formatBps(t.outPerSec, unit: settings.throughputUnit)] }
+        if case .ok(let t) = s.net { l.net = [formatBps(t.inPerSec, unit: settings.throughputUnit), formatBps(t.outPerSec, unit: settings.throughputUnit)] }
+        return l
+    }
+
     var processSection: some View {
         let list = rowMaker.answer(rowRequest, from: store.snapshot.processes)
         return VStack(alignment: .leading, spacing: DesignTokens.Space.xs) {
@@ -11,7 +22,7 @@ extension PanelRootView {
                 switch view {
                 case .safeguard: SafeguardView(model: safeguard) { (onShowSafeguard ?? onShowSettings)() }.transition(Motion.swap)
                 case .mine:      MineView(model: mine).transition(Motion.swap)
-                case .sensors:   SensorsView(model: sensors).transition(Motion.swap)
+                case .sensors:   SensorsView(model: sensors, life: life).transition(Motion.swap)
                 default:         rowsBelow(list).transition(Motion.swap)
                 }
             }
