@@ -1505,15 +1505,24 @@ func runSelfTest() -> Int32 {
         }
         store.append(minute(2)); store.append(minute(1))
         // What a crash part-way through a line leaves behind.
-        if let h = try? FileHandle(forWritingTo: store.file(for: now)) { h.seekToEndOfFile(); h.write(Data("{\"t\":1\n".utf8)); try? h.close() }
+        if let h = try? FileHandle(forWritingTo: store.file(for: now)) { h.seekToEndOfFile(); h.write(Data("{\"t\":1".utf8)); try? h.close() }
         store.append(minute(0))
-        check("minutes read back, a broken line left out", store.load(since: now.addingTimeInterval(-600), now: now).count == 3)
+        check("minutes read back, and a line cut short takes no other with it", store.load(since: now.addingTimeInterval(-600), now: now).count == 3)
         let old = now.addingTimeInterval(-20 * 86_400)
         try? Data("{}\n".utf8).write(to: store.file(for: old))
         store.prune(now: now)
         check("days past the limit go and today stays",
               !FileManager.default.fileExists(atPath: store.file(for: old).path)
               && FileManager.default.fileExists(atPath: store.file(for: now).path))
+        // The app has run since yesterday, and the first minute of today is written.
+        try? Data("{}\n".utf8).write(to: store.file(for: old))
+        try? FileManager.default.removeItem(at: store.file(for: now))
+        store.append(minute(0))
+        check("they go while the app runs, too", !FileManager.default.fileExists(atPath: store.file(for: old).path))
+        check("a night asleep is not a minute", HistoryKeeper.isMinute(60) && HistoryKeeper.isMinute(72) && !HistoryKeeper.isMinute(28_806) && !HistoryKeeper.isMinute(3))
+        let gb = UInt64(1) << 30
+        let kept = HistoryKeeper.worthKeeping((1...8).map { ("busy\($0)", Double($0), gb / 16) } + [("busy8", 0, gb), ("asleep", 0, 4 * gb), ("small", 0, gb / 4)])
+        check("a large app that is idle is kept, and a small one is not", kept.map(\.n) == ["busy8", "busy7", "busy6", "busy5", "busy4", "busy3", "asleep"] && kept[0].m == 1_088 && kept[6].c == 0, "\(kept)")
         // Ten busy minutes with one quiet one inside, then calm, then a short burst.
         let day = (0..<40).map { i -> HistoryMinute in
             let ago = 40 - i, busy = (5..<15).contains(i) && i != 9 || (30..<33).contains(i)
