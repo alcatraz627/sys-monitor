@@ -108,7 +108,8 @@ main thread (AppKit + SwiftUI)                 background serial queue
 | `Preview/` | Pictures of every state, of changes as they happen (`MotionProbe`), and the app in use by key and click (`Rehearsal`) |
 | `DaySection.swift` | The top line, the strip of the day, and the chart under it |
 | `MineView.swift` | The Mine tab: the switch, the time it ends, the hours ahead |
-| `SensorsView.swift` | The Sensors tab: the Mac from above, and the graph of the part pointed at |
+| `SensorsView.swift` | The Sensors tab: what is pointed at, its figure and its ten minutes |
+| `MacDrawing.swift` | The open Mac: where each part is, how it is drawn, the close-up, the fan blades |
 | `SafeguardView.swift` | The panel's Safeguard list |
 | `ProcessRows.swift` | Filter, order and cut the list, once per reading |
 | `BarLayers.swift` | Bars moved by Core Animation, so gliding costs the app nothing |

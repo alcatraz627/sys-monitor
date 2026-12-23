@@ -8,8 +8,9 @@ Newest first. The version is in `VERSION`. `RELEASING.md` has the release steps.
 - **Mine**, a tab: agents' heavy jobs give way to you. One button turns it on and off, another sets when
   it ends, by typing a time or in jumps of 5 minutes to 6 hours. A strip shows the hours ahead, with the
   times agents have booked the screen. It needs a zrecover that has `mine`.
-- **Sensors**, a tab: the Mac from above, each part coloured by how warm it is, with the fans and the
-  watts. Point at a part for its last ten minutes. Nothing is read while the tab is not showing.
+- **Sensors**, a tab: the open Mac with about 250 of its own sensors, each in the colour of its warmth,
+  and the fans, watts, charge, memory and storage. Press a part to go close and follow one sensor.
+  Point at the graph to see the whole Mac as it was then. Nothing is read while the tab is out of sight.
 
 ### Fixed
 - The guide in Settings describes the panel's edge, the five sizes and the search keys.

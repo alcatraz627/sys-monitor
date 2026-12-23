@@ -39,7 +39,7 @@ enum Rehearsal {
         play.onKey = { other == nil && controller.handle($0) }
         play.state = {
             let s = controller.panelState
-            return "\(controller.window?.isVisible == true ? "open" : "CLOSED"), \(settings.listView.rawValue), by \(settings.defaultSort.rawValue), search \"\(s.search)\", row \(s.selected.map(String.init) ?? "none")"
+            return "\(controller.window?.isVisible == true ? "open" : "CLOSED"), \(settings.listView.rawValue), by \(settings.defaultSort.rawValue), search \"\(s.search)\", row \(s.selected.map(String.init) ?? "none")" + (settings.listView == .sensors ? ", \(SensorModel.shared.past.count) sensor readings, at \(SensorModel.shared.pinned.name)\(SensorModel.shared.isClose ? ", close" : "")" : "")
         }
         play.own = [
             "blank": { _ in },

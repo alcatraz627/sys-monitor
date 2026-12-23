@@ -26,20 +26,33 @@ at the same moment. The line at the foot of the panel says what is under the poi
 
 ## Sensors
 
-The Mac from above, each part in the colour of its own warmth: blue is cool, red is hot. A
+Your Mac with its lid open and its keyboard off. Every square, chip and battery cell has the
+colour of its own warmth, from blue for cool to red for hot. Each part has its own scale: a
 battery is hot at 45 degrees and a chip at 100, so the same colour means the same worry.
 
-| Part | What it shows |
+| In the drawing | What it shows |
 |---|---|
-| CPU, Graphics | The average, and the hottest spot beside it when they differ |
-| The rings | Each fan's speed. A full ring is full speed |
-| Small tiles | Storage and Wi-Fi |
-| The slots at the back | The air at each side |
-| The bolt | What the whole Mac draws, and what the charger gives |
+| CPU, GPU, Power, Board | A square a sensor, with the average above. The one with a white corner is the hottest |
+| The thin row under the GPU | The rest of the chip |
+| Teal blocks beside them | Memory. They fill as it is used |
+| SSD, with a line under it | Storage and its warmth, and how full the disk is |
+| The screen | Fifteen places on the display |
+| Battery | Three pairs of cells. They empty as the charge goes down |
+| Fans | Turns a minute. The ring is full at full speed |
+| A square with a line through it | A sensor that is asleep |
 
-Point at a part for its last ten minutes. Click to stay on it. The sensors are read only
-while this tab shows, so its graphs start when you open it. A part your Mac has no sensor
-for is left out.
+| Do this | To |
+|---|---|
+| Point at a part | See its figure, and the last ten minutes of it |
+| Press a part, or Return | Go close, where each square shows its own figure |
+| Press a square, close up | Follow that one sensor in the graph |
+| Press again, or Esc | Step back |
+| ↑ and ↓ | Go from part to part |
+| Point at a graph | See the whole Mac as it was at that moment |
+
+The parts are placed as in a MacBook Pro. The Mac does not say which sensor of a chip sits
+where, so the squares stand in the order it lists them. Sensors are read every two seconds,
+and only while this tab can be seen, so a graph has a gap for the time it was not.
 
 ## Its height
 
