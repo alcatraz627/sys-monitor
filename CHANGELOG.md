@@ -2,7 +2,7 @@
 
 Newest first. The version is in `VERSION`. `RELEASING.md` has the release steps.
 
-## Unreleased
+## 1.9.0 (2026-12-23)
 
 ### Added
 - **Mine**, a tab: agents' heavy jobs give way to you. One button turns it on and off, another sets when
