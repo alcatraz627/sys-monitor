@@ -5,6 +5,8 @@ Newest first. The version is in `VERSION`. `RELEASING.md` has the release steps.
 ## Unreleased
 
 ### Changed
+- One notice for a busy stretch, however long. It used to come again every few minutes while the Mac
+  stayed busy. The next needs a calm of 5 minutes or more, set in Settings > Alerts.
 - Mine lists what agents run now and how many cores each takes, with a tortoise on the ones slowed.
 
 ### Fixed

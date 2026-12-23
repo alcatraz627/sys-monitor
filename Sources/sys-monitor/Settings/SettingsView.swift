@@ -193,7 +193,7 @@ struct SettingsView: View {
                     .setting("mem-alert")
                 stepper("For at least", "timer", sustained, $settings.alertConfig.sustainTicks, 2...30)
                     .setting("sustain")
-                stepper("Then quiet for", "moon.zzz", "\(Int(settings.alertConfig.cooldownSeconds / 60)) min", cooldownMinutes, 1...60)
+                stepper("Again once calm for", "moon.zzz", "\(cooldownMinutes.wrappedValue) min", cooldownMinutes, 5...60)
                     .setting("quiet")
             }
         }
@@ -306,7 +306,7 @@ struct SettingsView: View {
     /// Alert cooldown surfaced in whole minutes; stored as seconds.
     private var cooldownMinutes: Binding<Int> {
         Binding(
-            get: { Int(settings.alertConfig.cooldownSeconds / 60) },
+            get: { Int(settings.alertConfig.calm / 60) },
             set: { settings.alertConfig.cooldownSeconds = Double($0) * 60 }
         )
     }
@@ -400,7 +400,7 @@ extension SettingItem {
         .init(id: "cpu-alert", title: "CPU above", page: .alerts, words: "threshold notification"),
         .init(id: "mem-alert", title: "Memory above", page: .alerts, words: "threshold notification ram"),
         .init(id: "sustain", title: "For at least", page: .alerts, words: "sustained samples"),
-        .init(id: "quiet", title: "Then quiet for", page: .alerts, words: "cooldown minutes"),
+        .init(id: "quiet", title: "Again once calm for", page: .alerts, words: "cooldown minutes quiet repeat"),
         .init(id: "app-limits", title: "Tell me when it passes", page: .alerts, words: "app project memory limit notice gigabytes"),
         .init(id: "safeguard-state", title: "Pause the safeguard", page: .safeguard, words: "zrecover watching resume stop kill"),
         .init(id: "safeguard-profile", title: "Profile", page: .safeguard, words: "zrecover engineering creative"),

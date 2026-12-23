@@ -198,7 +198,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 historyKeeper.set(records: on && !SingleInstance.isTrial, limits: limits, quiet: quiet) { hits in
                     let events = hits.map { h in
                         AlertEvent(kind: .limit, title: "\(h.limit.name) passed \(SizeText.limit(h.limit.gb))",
-                                   body: String(format: "It holds %.1f GB of memory.", h.gb), tag: "." + h.limit.id,
+                                   body: String(format: "%.1f GB held", h.gb), tag: "." + h.limit.id,
                                    place: h.limit.project ? .memory : .find(h.limit.name))
                     }
                     Task { @MainActor in notifier.post(events) }

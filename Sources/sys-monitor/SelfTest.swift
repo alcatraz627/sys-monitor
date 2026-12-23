@@ -221,10 +221,13 @@ func runSelfTest() -> Int32 {
         check("3/3 high → cpu fires once", fire.count == 1 && fire.first?.kind == .cpu, "got \(fire)")
         _ = ev.evaluate(cpuLoad: 0.9, memLoad: 0.1, now: 4)
         _ = ev.evaluate(cpuLoad: 0.9, memLoad: 0.1, now: 5)
-        check("sustained within cooldown → silent",
-              ev.evaluate(cpuLoad: 0.9, memLoad: 0.1, now: 6).isEmpty)
-        check("past cooldown → re-fires",
-              ev.evaluate(cpuLoad: 0.9, memLoad: 0.1, now: 104).first?.kind == .cpu)
+        var later = 0
+        // An hour more of it, with a dip every minute.
+        for t in stride(from: 6.0, to: 3_600, by: 5) { later += ev.evaluate(cpuLoad: Int(t) % 60 < 10 ? 0.4 : 0.9, memLoad: 0.1, now: t).count }
+        check("a busy hour is one notice, not one a minute", later == 0, "\(later) more")
+        for t in stride(from: 3_600.0, to: 3_960, by: 5) { _ = ev.evaluate(cpuLoad: 0.2, memLoad: 0.1, now: t) }
+        let again = stride(from: 3_960.0, to: 4_200, by: 5).reduce(0) { $0 + ev.evaluate(cpuLoad: 0.9, memLoad: 0.1, now: $1).count }
+        check("after a calm the next stretch is told once", again == 1, "\(again)")
     }
     do {
         let cfg = AlertConfig(enabled: true, cpuThreshold: 0.80, memThreshold: 0.90,
@@ -1744,8 +1747,8 @@ func runSelfTest() -> Int32 {
             HistoryMinute(t: t, cpu: cpu, mem: 0.5, swap: 0, down: 0, up: 0, read: 0, write: 0, bat: nil, queue: queue, hot: nil, span: 60, who: [])
         }
         let limits = AlertConfig(enabled: true, cpuThreshold: 0.8, memThreshold: 0.9, sustainTicks: 5, cooldownSeconds: 300)
-        check("notices are counted with the quiet time between them",
-              AlertPreview.count([minute(0, 0.9), minute(60, 0.9), minute(360, 0.9), minute(420, 0.1)], limits) == 2)
+        check("the preview counts a stretch once, as the notices do",
+              AlertPreview.count([minute(0, 0.9), minute(60, 0.9), minute(240, 0.9), minute(540, 0.9), minute(600, 0.9)], limits) == 2)
         check("a busy CPU with nothing waiting sends no notice", AlertPreview.count([minute(0, 0.95, queue: 0.3)], limits) == 0)
         check("the widget calls a minute what the panel would", minute(0, 0.2, queue: 3).cpuSeverity == .normal && minute(0, 0.9, queue: 1.6).cpuSeverity == .warn && minute(0, 0.9, queue: 2.4).cpuSeverity == .critical)
         check("the live icon shows the busiest core of each quarter",

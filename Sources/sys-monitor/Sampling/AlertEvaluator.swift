@@ -13,9 +13,13 @@ public struct AlertConfig: Sendable, Equatable {
     /// How many consecutive ticks a metric must stay high before firing —
     /// the debounce that turns a transient spike into a real condition.
     public var sustainTicks: Int
-    /// After firing, stay silent for this long even if still high, so a
-    /// persistent condition notifies once, not every tick.
+    /// One notice for a busy stretch, however long it lasts. The next needs the
+    /// Mac to have been calm for this long first.
     public var cooldownSeconds: Double
+    /// Shorter than this and a busy evening, which dips every minute, would
+    /// send one each time.
+    static let leastCalm = 300.0
+    var calm: Double { max(cooldownSeconds, Self.leastCalm) }
 
     public init(enabled: Bool, cpuThreshold: Double, memThreshold: Double,
                 sustainTicks: Int, cooldownSeconds: Double) {
@@ -68,9 +72,9 @@ public struct AlertEvent: Sendable, Equatable {
 /// owns no I/O and reads no clock — `now` is passed in — so the whole
 /// debounce-and-cooldown behavior is exercisable in `--self-test`.
 ///
-/// Per-metric it tracks a streak of consecutive high ticks and the time it
-/// last fired. A metric fires when its streak reaches `sustainTicks` and it
-/// is past its cooldown; dropping below the threshold (or going
+/// Per-metric it tracks a streak of consecutive high ticks and when it was last
+/// high. A metric fires when its streak reaches `sustainTicks`, once until it has
+/// been calm for long enough; dropping below the threshold (or going
 /// unavailable) resets the streak.
 public struct AlertEvaluator: Sendable {
     public var config: AlertConfig
@@ -80,8 +84,9 @@ public struct AlertEvaluator: Sendable {
     /// When each high stretch began.
     private var cpuSince: Double?
     private var memSince: Double?
-    private var cpuLastFired: Double?
-    private var memLastFired: Double?
+    /// The last high reading of a stretch that has had its notice.
+    private var cpuTold: Double?
+    private var memTold: Double?
 
     public init(config: AlertConfig) { self.config = config }
 
@@ -107,32 +112,31 @@ public struct AlertEvaluator: Sendable {
         // would overlap `self`'s exclusive access.
         var events: [AlertEvent] = []
         if let e = Self.step(load: cpuLoad, threshold: config.cpuThreshold,
-                             sustainTicks: config.sustainTicks, cooldown: config.cooldownSeconds,
-                             streak: &cpuStreak, lastFired: &cpuLastFired, now: now, held: cpuHeld, kind: .cpu) {
+                             sustainTicks: config.sustainTicks, calm: config.calm,
+                             streak: &cpuStreak, told: &cpuTold, now: now, held: cpuHeld, kind: .cpu) {
             events.append(e)
         }
         if let e = Self.step(load: memLoad, threshold: config.memThreshold,
-                             sustainTicks: config.sustainTicks, cooldown: config.cooldownSeconds,
-                             streak: &memStreak, lastFired: &memLastFired, now: now, held: memHeld, kind: .memory) {
+                             sustainTicks: config.sustainTicks, calm: config.calm,
+                             streak: &memStreak, told: &memTold, now: now, held: memHeld, kind: .memory) {
             events.append(e)
         }
         return events
     }
 
     private static func step(load: Double?, threshold: Double,
-                             sustainTicks: Int, cooldown: Double,
-                             streak: inout Int, lastFired: inout Double?,
+                             sustainTicks: Int, calm: Double,
+                             streak: inout Int, told: inout Double?,
                              now: Double, held: Bool, kind: AlertKind) -> AlertEvent? {
         guard let load else { streak = 0; return nil }   // unavailable → reset
         guard load >= threshold else { streak = 0; return nil }
 
         streak += 1
+        // The same stretch still, with no long enough calm since its notice.
+        if let last = told, now - last < calm { told = now; return nil }
         guard streak >= sustainTicks, held else { return nil }
-
-        // Sustained. Fire unless still cooling down from the last one.
-        if let last = lastFired, now - last < cooldown { return nil }
-        lastFired = now
-        streak = 0   // re-count from scratch toward the next possible fire
+        told = now
+        streak = 0
 
         return .high(kind, load)
     }

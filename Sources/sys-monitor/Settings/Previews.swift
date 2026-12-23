@@ -187,7 +187,10 @@ struct AlertPreview: View {
     static func count(_ minutes: [HistoryMinute], _ c: AlertConfig) -> Int {
         func times(_ high: (HistoryMinute) -> Bool) -> Int {
             var n = 0, last = Int.min / 2
-            for m in minutes where high(m) && Double(m.t - last) >= c.cooldownSeconds { n += 1; last = m.t }
+            for m in minutes where high(m) {
+                if Double(m.t - last) >= c.calm { n += 1 }
+                last = m.t
+            }
             return n
         }
         // A CPU notice needs work waiting as well as the figure. How short of
