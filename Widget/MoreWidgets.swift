@@ -264,15 +264,17 @@ struct AppsView: View {
     let family: WidgetFamily
     let at: Date
     let sheet: AppCost.Sheet?
+    /// The app is there, whether or not it has measured anything.
+    var running = false
 
     var body: some View {
         let apps = (sheet?.apps ?? []).filter { !$0.hours.isEmpty }.sorted { $0.day > $1.day }
-        let all = apps.reduce(0) { $0 + $1.day }, heavy = apps.filter(\.isHeavy).count
+        let all = Together.share(apps.map { $0.hours.map { ($0.h, $0.c, $0.s) } }), heavy = apps.filter(\.isHeavy).count
         let room = family == .systemLarge ? 9 : family == .systemMedium ? 4 : 3
         VStack(alignment: .leading, spacing: 5) {
             WidgetHead(word: apps.isEmpty ? "Your apps" : heavy == 0 ? "All light" : heavy == 1 ? "1 heavy app" : "\(heavy) heavy apps",
                        color: apps.isEmpty ? .secondary : heavy == 0 ? .green : .orange, at: family == .systemSmall ? nil : at)
-            if apps.isEmpty { Nothing(symbol: "square.stack.3d.up", text: "sys-monitor is not running") } else {
+            if apps.isEmpty { Nothing(symbol: "square.stack.3d.up", text: running ? "Measured while history is on" : "sys-monitor is not running") } else {
                 VStack(spacing: family == .systemLarge ? 6 : 3) {
                     ForEach(apps.prefix(room)) { a in
                         WidgetLink(to: WidgetPlace.find(a.name).url) {
@@ -415,7 +417,7 @@ struct StorageWidget: Widget {
 struct AppsWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: WidgetKind.apps, provider: Reader(minutes: 15, empty: nil) { AppCost.Sheet.read(freshFor: 1200) }) { e in
-            Sized { AppsView(family: $0, at: e.date, sheet: e.value) }
+            Sized { AppsView(family: $0, at: e.date, sheet: e.value, running: !NSRunningApplication.runningApplications(withBundleIdentifier: widgetApp).isEmpty) }
         }
         .configurationDisplayName("Your apps").description("What your own apps and their widgets cost this Mac.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])

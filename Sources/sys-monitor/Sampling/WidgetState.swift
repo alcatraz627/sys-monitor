@@ -142,3 +142,21 @@ struct StorageTrend: Equatable {
         return Int((Double(free) / -p).rounded())
     }
 }
+
+/// What several apps cost taken together.
+enum Together {
+    /// One hour of one app: seconds of CPU, and how long it was there to be read.
+    typealias Hour = (h: Int, c: Double, s: Double)
+
+    /// Their share of one core over the time any of them ran. Each app's own
+    /// average covers only its own hours, so those averages do not add up.
+    static func share(_ apps: [[Hour]]) -> Double {
+        var used = 0.0, there: [Int: Double] = [:]
+        for h in apps.joined() {
+            used += h.c
+            there[h.h] = max(there[h.h] ?? 0, h.s)
+        }
+        let time = there.values.reduce(0, +)
+        return time > 0 ? used / time : 0
+    }
+}

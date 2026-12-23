@@ -1550,6 +1550,10 @@ func runSelfTest() -> Int32 {
         check("only the real app writes the history and the costs",
               !SingleInstance.trial(id: "dev.sys-monitor.menubar", arguments: ["x"]) && SingleInstance.trial(id: "dev.sys-monitor.menubar.dev", arguments: ["x"])
               && SingleInstance.trial(id: nil, arguments: ["x"]))
+        // Half a core in the morning from one, half in the afternoon from the other.
+        let halves = [0..<12, 12..<24].map { $0.map { Together.Hour(h: $0, c: 1800, s: 3600) } }
+        check("two apps that never ran together are not added up as if they had", Together.share(halves) == 0.5 && Together.share([]) == 0, "\(Together.share(halves))")
+        check("two that did are", Together.share([halves[0], halves[0]]) == 1)
         check("an app from a company is not one of the owner's", CostBook.isPublished("/Applications/Google Chrome.app") || !FileManager.default.fileExists(atPath: "/Applications/Google Chrome.app"))
         check("the widget's reading knows who started a process",
               HistoryKeeper.family((try? ProcessSampler().readUsage()) ?? []) { _ in 0 }.first { $0.pid == getpid() }?.ppid == getppid())

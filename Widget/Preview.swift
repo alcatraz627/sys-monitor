@@ -40,6 +40,7 @@ struct Preview {
         for (name, sheet) in [("some", AppCost.Sheet(at: 0, apps: some)), ("light", .init(at: 0, apps: Array(some.dropFirst()))), ("live", AppCost.Sheet.read()), ("none", nil)] {
             WidgetShots.draw("apps-\(name)", [.systemSmall, .systemMedium, .systemLarge], to: out) { AppsView(family: $0, at: now, sheet: sheet) }
         }
+        WidgetShots.draw("apps-unmeasured", [.systemSmall, .systemMedium, .systemLarge], to: out) { AppsView(family: $0, at: now, sheet: nil, running: true) }
         let old = Int(now.timeIntervalSince1970)
         let left = [WidgetState.Left(title: "server.js", detail: "audio-doctor", started: old - 9 * 3600, mb: 420),
                     .init(title: "esbuild", detail: nil, started: old - 3 * 86_400, mb: 88), .init(title: "chrome-headless-shell", detail: "sys-monitor", started: old - 2400, mb: 310)]
