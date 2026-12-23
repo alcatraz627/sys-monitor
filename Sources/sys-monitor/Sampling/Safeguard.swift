@@ -33,8 +33,8 @@ enum Safeguard {
     /// Run one command and wait for it. Never called on the main thread.
     /// Its daemon takes up to 45 seconds to start, because macOS waits between two
     /// starts, and it says how that went only then.
-    static func run(_ args: [String]) -> Result<Data, Failed> {
-        let limit: TimeInterval = args.first == "daemon" ? 50 : 6
+    static func run(_ args: [String], limit: TimeInterval? = nil) -> Result<Data, Failed> {
+        let limit = limit ?? (args.first == "daemon" ? 50 : 6)
         guard let tool else { return .failure(Failed(text: "zrecover is not installed")) }
         guard let a = Command.run(tool, args, limit: limit) else { return .failure(Failed(text: "zrecover gave no answer")) }
         guard a.status == 0 else {
