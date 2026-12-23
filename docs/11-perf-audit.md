@@ -65,6 +65,7 @@ apart: TIME must not move.
 ## How to measure
 
 ```bash
+python3 ../claude-mac-kit/tools/perf-check.py sys-monitor   # start here: cost, rhythm, past day, and the busy function
 APP=~/Applications/sys-monitor.app/Contents/MacOS/sys-monitor
 $APP --probe-cpu 22                    # the open panel, sitting still
 $APP --probe-cpu 22 --still            # the same with nothing moving
