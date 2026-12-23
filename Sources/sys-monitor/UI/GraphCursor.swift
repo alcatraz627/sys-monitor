@@ -28,16 +28,17 @@ final class GraphCursor: ObservableObject {
     /// How long ago, as every graph says it.
     nonisolated static func age(_ s: Double) -> String {
         let s = Int(s.rounded())
+        if s >= 3_600 { return "\(s / 3_600) h \(s % 3_600 / 60) min ago" }
         return s < 60 ? "\(s) s ago" : s % 60 == 0 ? "\(s / 60) min ago" : "\(s / 60)m \(s % 60)s ago"
     }
 
     /// The reading nearest a moment, or nil where there was none.
-    nonisolated static func reading(in points: [HistoryPoint], ago: Double, end: Double? = nil) -> HistoryPoint? {
+    nonisolated static func reading(in points: [HistoryPoint], ago: Double, end: Double? = nil, reach: Double = 6) -> HistoryPoint? {
         guard let last = points.last else { return nil }
         let t = (end ?? last.timestamp) - ago
         guard let near = points.min(by: { abs($0.timestamp - t) < abs($1.timestamp - t) }) else { return nil }
         // The closed panel reads every five seconds at most.
-        return abs(near.timestamp - t) <= 6 ? near : nil
+        return abs(near.timestamp - t) <= reach ? near : nil
     }
 }
 
@@ -63,6 +64,8 @@ struct GraphMark: View {
     let range: ClosedRange<Double>
     let tint: Color
     let readout: (Double) -> String
+    /// How far from a reading a moment may be and still be that reading.
+    var reach = 6.0
     @State private var id = UUID()
     private static let hairline: CGFloat = 1
 
@@ -91,7 +94,7 @@ struct GraphMark: View {
 
     @ViewBuilder private func mark(_ ago: Double, in size: CGSize) -> some View {
         let x = (1 - ago / max(buffer.windowSeconds, 1)) * size.width
-        let near = GraphCursor.reading(in: buffer.points, ago: ago, end: end)
+        let near = GraphCursor.reading(in: buffer.points, ago: ago, end: end, reach: reach)
         Rectangle().fill(Color.primary.opacity(0.45)).frame(width: Self.hairline, height: size.height).offset(x: x)
         if let near {
             let span = max(range.upperBound - range.lowerBound, 0.001)

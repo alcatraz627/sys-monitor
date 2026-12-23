@@ -45,6 +45,8 @@ struct GraphView: View {
     let gap: Double?
     /// When now is. Nil for the newest reading, which is the same unless what is drawn has stopped answering.
     let end: Double?
+    /// How far from a reading a moment pointed at may be.
+    let reach: Double
     /// Drawn this way whatever the setting, for the pictures that offer it.
     var fixed: GraphLook?
     private var look: GraphLook { fixed ?? looks.graph }
@@ -59,8 +61,10 @@ struct GraphView: View {
         rangeLabel: @escaping (Double) -> String = { String(format: "%.0f%%", $0 * 100) },
         gap: Double? = nil,
         end: Double? = nil,
+        reach: Double = 6,
         fixed: GraphLook? = nil
     ) {
+        self.reach = reach
         (self.rangeLabel, self.gap, self.end) = (rangeLabel, gap, end)
         self.fixed = fixed
         self.readout = readout
@@ -119,7 +123,7 @@ struct GraphView: View {
         .overlay {
             if let cursor, let readout {
                 GraphMark(cursor: cursor, buffer: buffer, end: end, range: resolvedRange(points: buffer.points),
-                          tint: tint, readout: readout)
+                          tint: tint, readout: readout, reach: reach)
             }
         }
     }

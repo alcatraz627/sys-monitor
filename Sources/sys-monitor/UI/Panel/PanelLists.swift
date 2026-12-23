@@ -8,7 +8,11 @@ extension PanelRootView {
         var l = SensorReading.Levels(charge: s.battery?.percent, isPluggedIn: s.battery?.onAC)
         if case .ok(let m) = s.memory, m.totalBytes > 0 { l.memory = Double(m.usedBytes) / Double(m.totalBytes) }
         if let d = s.diskSpace, d.totalBytes > 0 { (l.storage, l.free) = (1 - Double(d.freeBytes) / Double(d.totalBytes), formatDisk(d.freeBytes)) }
-        if case .ok(let t) = s.disk { (l.read, l.written) = (bare(t.inPerSec), bare(t.outPerSec)) }
+        if case .ok(let t) = s.disk { (l.read, l.written) = (bare(t.inPerSec), bare(t.outPerSec)); (l.diskIn, l.diskOut) = (t.inPerSec, t.outPerSec) }
+        if case .ok(let t) = s.net { (l.netIn, l.netOut) = (t.inPerSec, t.outPerSec) }
+        if case .ok(let c) = s.cpu { l.cores = c.perCore }
+        if case .ok(let m) = s.memory { l.pools = .init(app: Double(m.pools.appBytes), wired: Double(m.pools.wiredBytes), squeezed: Double(m.pools.compressedBytes), all: Double(max(m.totalBytes, 1))) }
+        if case .ok(let p) = s.power { (l.neural, l.graphicsWatts) = (p.aneWatts, p.gpuWatts) }
         return l
     }
 
@@ -21,7 +25,7 @@ extension PanelRootView {
                 switch view {
                 case .safeguard: SafeguardView(model: safeguard) { (onShowSafeguard ?? onShowSettings)() }.transition(Motion.swap)
                 case .mine:      MineView(model: mine, known: mine.jobs(from: store.snapshot.processes, generation: store.snapshot.processGeneration)).transition(Motion.swap)
-                case .sensors:   SensorsView(model: sensors, levels: sensorLevels, isSeen: panelState.seen, scrolls: sensorsScroll).transition(Motion.swap)
+                case .sensors:   SensorsView(model: sensors, levels: sensorLevels, isSeen: panelState.seen).transition(Motion.swap)
                 default:         rowsBelow(list).transition(Motion.swap)
                 }
             }

@@ -66,6 +66,7 @@ final class HistoryKeeper: @unchecked Sendable {
     func set(records: Bool, limits: [AppLimit], quiet: Double, onLimit: @escaping @Sendable ([LimitWatch.Hit]) -> Void) {
         queue.async { [self] in
             self.records = records
+            if !records { SensorKeeper.shared.stop() }
             self.onLimit = onLimit
             watch.limits = limits
             watch.quiet = quiet
@@ -169,6 +170,7 @@ final class HistoryKeeper: @unchecked Sendable {
             timer?.cancel()
             timer = nil
             before = nil
+            SensorKeeper.shared.stop()
         }
     }
 
@@ -177,6 +179,7 @@ final class HistoryKeeper: @unchecked Sendable {
         defer { before = now.reading }
         guard let before, let minute = Self.minute(from: before, to: now, namer: namer, hot: heat.read() >= .slowed) else { return }
         if records {
+            SensorKeeper.shared.tick(memory: now.memory)
             store.append(minute)
             costs.add(now.procs.compactMap { p in
                 ProcessIntrospection.executablePath(for: p.pid).map {

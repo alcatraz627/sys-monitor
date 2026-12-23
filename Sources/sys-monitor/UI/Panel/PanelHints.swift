@@ -66,13 +66,20 @@ enum PanelHints {
     static let mineJobs = "What agents run now; Mine makes the heavy ones wait"
     static let mineSlow = "Runs only when nothing else needs the Mac"
     static let sensors = "Heat, fans and power, part by part"
-    static let sensorBoard = "Blue is cool and red is hot for each part; press it"
-    static let sensorSquare = "Press a square to follow that sensor, Esc to go back"
-    static let sensorWhole = "Press again or Esc to go back"
+    static let sensorDrag = "Drag to turn, scroll or pinch to zoom, press a part"
+    static let sensorDragOnly = "Drag to turn, pinch or \u{2325} scroll to zoom"
     static let sensorMoment = "The Mac above, as it was at this moment"
-    static let sensorAll = "Follow the whole part again"
-    static let sensorClose = "Look closer (Return)"
-    static let sensorBack = "Show the whole Mac (Esc)"
+    static let sensorIn = "Closer (+)"
+    static let sensorOut = "Farther (\u{2212})"
+    static let sensorHome = "The whole Mac again (0)"
+    static let sensorBack = "Let go of it (Esc)"
+    static let sensorFine = "Every 2 seconds while this page is open"
+    static let sensorDay = "Once a minute, also while the panel is closed"
+    static let sensorLanes = "Each lane is a part, by its own cool and hot"
+    static let sensorCores = "How many cores' worth of work is being done"
+    static let sensorPower = "Where the watts go, and what the charger gives"
+    static let sensorBands = "Share of all sensors that are cool, warm and hot"
+    static let sensorCost = "What reading the sensors in the background costs"
     static let sensorWatts = "What the whole Mac draws"
     static let pause = "Pause it: no CPU, but it keeps its memory"
     static let pauseArmed = "Press again to pause it and what it started"
@@ -150,7 +157,7 @@ enum PanelHints {
 
     /// Every fixed phrase, for the self-test that holds them to the shape.
     static func all() -> [String] {
-        [dayHeader(open: true), dayHeader(open: false), groupByApp, listProcesses, groupByProject, safeguard, mine, mineOff, mineOn, mineUntil, mineTyped, mineNoEnd, mineStrip, mineJobs, mineSlow, sensors, sensorBoard, sensorSquare, sensorWhole, sensorMoment, sensorAll, sensorClose, sensorBack, sensorWatts,
+        [dayHeader(open: true), dayHeader(open: false), groupByApp, listProcesses, groupByProject, safeguard, mine, mineOff, mineOn, mineUntil, mineTyped, mineNoEnd, mineStrip, mineJobs, mineSlow, sensors, sensorDrag, sensorDragOnly, sensorMoment, sensorIn, sensorOut, sensorHome, sensorBack, sensorFine, sensorDay, sensorLanes, sensorCores, sensorPower, sensorBands, sensorCost, sensorWatts,
          pause, pauseArmed, resume, resumeAll, tellMe, tellMeOff, portColumn,
          cpuHeader(open: true), cpuHeader(open: false), cpuValue, cpuQueueing,
          cpuGraph(window: 300), coreStrip, heatmap, pin, unpin,

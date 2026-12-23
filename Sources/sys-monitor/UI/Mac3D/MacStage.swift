@@ -10,6 +10,10 @@ import SwiftUI
 /// movement ends, so that turning the Mac never lays the panel out again.
 @MainActor
 final class MacStage: ObservableObject {
+    /// There is one panel, so there is one.
+    static let shared = MacStage()
+    /// The live layer is wanted even with made-up readings, as in a rehearsal.
+    static var isStaged = false
     /// Where the eye came to rest. The names and the card are placed by it.
     @Published private(set) var settled = MacCamera.rest
     /// The Mac is being turned, or is on its way somewhere.
@@ -24,7 +28,7 @@ final class MacStage: ObservableObject {
     private var size = CGSize(width: 344, height: 286)
     private var isLaptop = true
     private var home = MacCamera.rest
-    static let lid: Float = 1.80
+    static let lid: Float = 1.885
     /// Asks the view for a picture.
     var wake: () -> Void = {}
 
@@ -230,7 +234,8 @@ final class MacSceneNSView: NSView {
     override var mouseDownCanMoveWindow: Bool { false }
 
     private func attach(_ r: MacRenderer) {
-        (renderer, metal?.device) = (r, r.device)
+        renderer = r
+        metal?.device = r.device
         resize()
         touch()
         if !stage.isReady { stage.isReady = true }
@@ -238,7 +243,8 @@ final class MacSceneNSView: NSView {
     func close() {
         isClosed = true
         rest()
-        (renderer, metal?.device) = (nil, nil)
+        renderer = nil
+        metal?.device = nil
     }
 
     func show(_ m: MacModel, isDark: Bool, lit: (part: Float, place: Float), isFocused: Bool, fans: [Double]) {

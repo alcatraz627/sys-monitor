@@ -14,7 +14,7 @@ struct MacCamera: Equatable {
     var target = SIMD3<Float>(0, 0, 0)
 
     /// How it is first seen: from the left of the person using it, and above.
-    static let rest = MacCamera(yaw: -0.20, pitch: 0.86, distance: 800, target: SIMD3(0, 48, -26))
+    static let rest = MacCamera(yaw: -0.42, pitch: 0.87, distance: 800, target: SIMD3(0, 48, -26))
     static let lens: Float = 0.52                    // the angle seen from top to bottom
     static let pitches: ClosedRange<Float> = 0.12...1.52
     static let distances: ClosedRange<Float> = 46...1_100

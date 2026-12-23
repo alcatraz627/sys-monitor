@@ -22,6 +22,10 @@ struct SensorReading: Equatable, Sendable {
             hottest = awake.max()
             coolest = awake.min()
         }
+        /// A part of which only the average was kept: its sensors have no figure of their own.
+        init(count: Int, average: Double?, hottest: Double?) {
+            (spots, self.average, self.hottest, coolest) = (.init(repeating: 0, count: count), average, hottest, nil)
+        }
         /// One sensor, or nil when it sleeps or there is no such one.
         func one(_ i: Int) -> Double? { spots.indices.contains(i) && spots[i] > 0 ? spots[i] : nil }
     }
@@ -51,7 +55,7 @@ struct SensorReading: Equatable, Sendable {
         /// Bytes: what apps hold, what the system keeps, what is squeezed small, and all there is.
         var pools: Pools?
         /// Bytes a second, and watts of the Neural Engine.
-        var diskIn: Double?, diskOut: Double?, netIn: Double?, netOut: Double?, neural: Double?
+        var diskIn: Double?, diskOut: Double?, netIn: Double?, netOut: Double?, neural: Double?, graphicsWatts: Double?
         var links = MacLinks()
     }
     struct Pools: Equatable, Sendable { var app: Double, wired: Double, squeezed: Double, all: Double }
@@ -62,6 +66,22 @@ struct SensorReading: Equatable, Sendable {
     var unread: SensorReading {
         var r = SensorReading(heat: heat.mapValues { .init(spots: $0.spots.map { _ in 0 }) }, fans: fans.map { .init(rpm: nil, most: $0.most) })
         r.isUnread = true
+        return r
+    }
+
+    /// The same Mac as it was in a minute gone by, as far as that was kept.
+    func then(_ m: SensorMinute) -> SensorReading {
+        var r = unread
+        r.isUnread = false
+        for (p, h) in heat { r.heat[p] = .init(count: h.spots.count, average: m[p], hottest: m.high(p)) }
+        r.fans = fans.enumerated().map { .init(rpm: $0.offset < 2 ? m.fans[$0.offset] : nil, most: $0.element.most) }
+        (r.draw, r.input, r.pack) = (m.draw, m.input, nil)
+        r.levels.charge = m.charge.map { Int(($0 * 100).rounded()) }
+        r.levels.graphics = m.graphics.map { .init(whole: $0, drawing: nil, tiling: nil) }
+        if let app = m.memory[0], let wired = m.memory[1], let squeezed = m.memory[2], let all = m.memory[3], all > 0 {
+            r.levels.pools = .init(app: app * 1e9, wired: wired * 1e9, squeezed: squeezed * 1e9, all: all * 1e9)
+            r.levels.memory = (app + wired + squeezed) / all
+        }
         return r
     }
 
@@ -186,13 +206,17 @@ final class SensorReader: @unchecked Sendable {
 
     deinit { if port != 0 { IOServiceClose(port) } }
 
-    func read() -> SensorReading {
+    /// All of them, or every second one of each large group.
+    func read(half: Int? = nil) -> SensorReading {
         var r = SensorReading()
-        for (part, sensors) in parts { r.heat[part] = SensorReading.heat(sensors.map { value($0) ?? 0 }) }
+        for (part, sensors) in parts {
+            let some = half.map { h in sensors.count > 12 ? sensors.enumerated().filter { $0.offset % 2 == h }.map(\.element) : sensors } ?? sensors
+            r.heat[part] = SensorReading.heat(some.map { value($0) ?? 0 })
+        }
         r.fans = fans.map { .init(rpm: value($0.now), most: $0.most) }
         r.draw = draw.flatMap(value).flatMap { $0 > 0.05 && $0 < 1_000 ? $0 : nil }
         r.input = input.flatMap(value).flatMap { $0 > 0.05 && $0 < 1_000 ? $0 : nil }
-        r.pack = Self.pack()
+        if half == nil { r.pack = Self.pack() }
         return r
     }
 
@@ -239,8 +263,15 @@ final class SensorReader: @unchecked Sendable {
     }
 }
 
-/// The readings behind the Sensors tab, and what is picked there. Nothing is read,
-/// and the controller is not even opened, until that tab is on screen, and it stops with it.
+/// How far back the graphs go: the ten minutes read while the page is open, or the
+/// day that is read once a minute in the background.
+enum SensorSpan: String, CaseIterable, Sendable {
+    case fine = "10 min", day = "24 h"
+    var seconds: Double { self == .fine ? 600 : 86_400 }
+}
+
+/// The readings behind the Sensors tab, and what is picked there. Nothing is read
+/// every two seconds until that tab is on screen, and it stops with it.
 @MainActor
 final class SensorModel: ObservableObject {
     static let shared = SensorModel()
@@ -262,7 +293,10 @@ final class SensorModel: ObservableObject {
     /// What the caption and the graph are about, and which of its sensors, if one.
     @Published var pinned = SensorSpot.part(.cpu)
     @Published var pinnedTile: Int?
+    /// Staying with what was picked: the rest steps back until it is let go.
     @Published var isClose = false
+    /// How far back the graphs go.
+    @Published var span = SensorSpan.fine
     /// Counts the picks made with the keyboard, which the pointer gives way to.
     @Published private(set) var keyed = 0
     /// What the pointer is on, so that Return goes close to what is shown.
@@ -273,11 +307,14 @@ final class SensorModel: ObservableObject {
     /// Everything that can be picked, in the order the arrow keys go.
     var spots: [SensorSpot] {
         guard let r = now else { return [] }
+        let l = r.levels, isLaptop = r.heat[.battery] != nil
         return SensorReading.Part.allCases.filter { r.heat[$0] != nil }.map(SensorSpot.part) + r.fans.indices.map(SensorSpot.fan) + (r.draw == nil ? [] : [.power])
+            + [.memory, .neural, .thunderbolt, .displayEngine, .media] + (r.fans.isEmpty ? [] : [.cooling])
+            + (isLaptop ? [.bluetooth] + MacLinks.Socket.allCases.map(SensorSpot.socket) + [.headphones] : []) + l.cores.indices.map(SensorSpot.core)
     }
     func pick(_ s: SensorSpot, tile: Int? = nil, close: Bool = false) {
         (pinned, pinnedTile) = (s, tile)
-        isClose = close && s.hasCloseUp
+        isClose = close && s != .power
     }
     func step(_ by: Int) {
         let all = spots
@@ -296,12 +333,12 @@ final class SensorModel: ObservableObject {
     func toggleClose() {
         if isClose { isClose = false; return }
         if let p = pointed, p != pinned { pick(p) }
-        isClose = pinned.hasCloseUp
+        isClose = pinned != .power
         keyed += 1
     }
 
     /// One figure of one thing, in a reading.
-    static func value(_ s: SensorSpot, _ tile: Int?, in r: SensorReading) -> Double? {
+    nonisolated static func value(_ s: SensorSpot, _ tile: Int?, in r: SensorReading) -> Double? {
         switch s {
         case .part(let p): return tile.map { i in r.heat[p]?.one(i) } ?? r.heat[p]?.average
         case .fan(let i):  return r.fans.indices.contains(i) ? r.fans[i].rpm : nil
@@ -309,6 +346,8 @@ final class SensorModel: ObservableObject {
         case .core(let i): return r.levels.cores.indices.contains(i) ? r.levels.cores[i] : nil
         case .memory:      return r.levels.memory
         case .neural:      return r.levels.neural
+        case .cooling:     return r.heat[.cpu]?.average
+        case .socket(.magsafe): return r.input
         default:           return nil
         }
     }
@@ -318,6 +357,27 @@ final class SensorModel: ObservableObject {
         var b = RingBuffer(windowSeconds: Self.window)
         for p in past { if let v = Self.value(s, tile, in: p.reading) { b.append(.init(timestamp: p.at, value: v)) } }
         memo = (s, tile, past.last?.at, b)
+        return b
+    }
+    /// The same over the day, for a whole part: the day keeps no figure for one sensor.
+    func line(_ s: SensorSpot, _ tile: Int?, day: [SensorMinute]?, now: Int) -> RingBuffer {
+        guard let day else { return line(s, tile) }
+        var b = RingBuffer(windowSeconds: 86_400)
+        guard tile == nil else { return b }
+        for m in day {
+            let v: Double? = {
+                switch s {
+                case .part(let p):      return m[p]
+                case .cooling:          return m[.cpu]
+                case .fan(let i):       return i < 2 ? m.fans[i] : nil
+                case .power:            return m.draw
+                case .socket(.magsafe): return m.input
+                case .memory:           return m.memory[3].flatMap { all in all > 0 ? m.memory.prefix(3).reduce(0) { $0 + ($1 ?? 0) } / all : nil }
+                default:                return nil
+                }
+            }()
+            if let v { b.append(.init(timestamp: Double(m.at), value: v)) }
+        }
         return b
     }
     private var memo: (spot: SensorSpot, tile: Int?, at: TimeInterval?, line: RingBuffer)?
@@ -332,6 +392,7 @@ final class SensorModel: ObservableObject {
     static var fixture: SensorReading?
 
     private var reader: SensorReader?
+    private let links = LinkReader()
     /// Looks still to be made for a list that may be short.
     private var looksLeft = 3
     private var task: Task<Void, Never>?
@@ -348,19 +409,23 @@ final class SensorModel: ObservableObject {
         task = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
-                let had = self.reader?.isWhole == false && self.looksLeft > 0 ? nil : self.reader
-                if had == nil, self.reader != nil { self.looksLeft -= 1 }
+                let again = self.reader?.isWhole == false && self.looksLeft > 0
+                if again { self.looksLeft -= 1 }
+                let links = self.links
                 let (reader, reading) = await Task.detached(priority: .utility) { () -> (SensorReader?, SensorReading?) in
-                    let r = had ?? SensorReader()
-                    return (r, r?.read())
+                    let desk = SensorDesk.shared.whole(again: again)
+                    var reading = desk.reading
+                    reading?.levels.links = links.read()
+                    reading?.levels.graphics = LinkReader.graphics()
+                    return (desk.reader, reading)
                 }.value
                 guard !Task.isCancelled else { return }
                 self.reader = reader
                 if reader?.isEmpty ?? !SensorReader.isThere { self.isAbsent = true; self.task = nil; return }
                 if self.isSilent != (reading == nil) { self.isSilent = reading == nil }
                 if let reading, !reading.heat.isEmpty || !reading.fans.isEmpty { self.take(reading, at: monoSeconds()) }
-                let again = reading == nil || reader?.isWhole == false && self.looksLeft > 0
-                try? await Task.sleep(nanoseconds: UInt64(again ? 10 : Self.pause) * 1_000_000_000)
+                let isSlow = reading == nil || reader?.isWhole == false && self.looksLeft > 0
+                try? await Task.sleep(nanoseconds: UInt64(isSlow ? 10 : Self.pause) * 1_000_000_000)
             }
         }
     }
@@ -372,8 +437,10 @@ final class SensorModel: ObservableObject {
     func stop() { wanted = []; task?.cancel(); task = nil }
 
     private func take(_ r: SensorReading, at t: TimeInterval) {
-        var r = r
-        r.levels = levels
+        var r = r, l = levels
+        // The panel's figures, and with them what only this page reads.
+        if Self.fixture == nil { (l.links, l.graphics) = (r.levels.links, r.levels.graphics) } else { l = r.levels }
+        r.levels = l
         past.append((t, r))
         past.removeAll { $0.at < t - Self.window }
         now = r
