@@ -170,8 +170,13 @@ struct SensorsView: View {
     }
     /// How long ago the moment pointed at was.
     private var age: String? {
-        guard case .at(let t) = then, let last = model.past.last?.at, last > t else { return nil }
-        return GraphCursor.age(last - t)
+        guard let last = model.past.last?.at else { return nil }
+        switch then {
+        case .at(let t): return last > t ? GraphCursor.age(last - t) : nil
+        case .unread:    return nil
+        // Opened again, it shows the last reading until the next one is in.
+        case .now:       return SensorModel.fixture == nil && monoSeconds() - last > SensorModel.gap ? GraphCursor.age(monoSeconds() - last) : nil
+        }
     }
 
     private func caption(_ r: SensorReading) -> some View {

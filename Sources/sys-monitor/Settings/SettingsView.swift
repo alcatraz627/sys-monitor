@@ -237,6 +237,10 @@ struct SettingsView: View {
                 LabeledContent(k.shown.does) { KeyCap(text: k.shown.key) }.setting("key-\(k.rawValue)")
             }
         }
+        Section("In Sensors") {
+            ForEach(PanelKeys.inSensors, id: \.key) { k in LabeledContent(k.does) { KeyCap(text: k.key) } }
+        }
+        .setting("key-sensors")
     }
 
     @ViewBuilder private var generalPage: some View {
@@ -259,8 +263,11 @@ struct SettingsView: View {
         }
         Section {
             if !settings.keptLeftovers.isEmpty {
-                LabeledContent("Kept in left behind", "eye.slash", value: "\(settings.keptLeftovers.count)")
-                Button("List them again") { settings.keptLeftovers = [] }
+                ForEach(settings.keptLeftovers.sorted(), id: \.self) { k in
+                    let names = k.split(separator: "|", maxSplits: 1).map(String.init)
+                    LabeledContent("\(names.first ?? k) hidden in left behind", "eye.slash") { Button("List it again") { settings.keptLeftovers.remove(k) } }
+                        .help(names.count > 1 ? names[1] : "")
+                }
             }
             Button("Reset every setting", role: .destructive) { confirmReset = true }
                 .setting("reset")
@@ -410,6 +417,7 @@ extension SettingItem {
         .init(id: "open-cadence", title: "Open panel updates every", page: .speed, words: "cadence interval refresh"),
         .init(id: "login", title: "Open at login", page: .general, words: "launch startup start"),
         .init(id: "switcher", title: "Show in Dock and app switcher", page: .general, words: "alt tab cmd tab dock icon"),
+        .init(id: "key-sensors", title: "Keys in Sensors", page: .keyboard, words: "arrows zoom part sensor return escape"),
         .init(id: "updates", title: "Check for updates", page: .about, words: "version new download release"),
         .init(id: "notes", title: "What's new", page: .about, words: "changelog release notes version"),
         .init(id: "places", title: "Where files are kept", page: .about, words: "path folder finder history location"),

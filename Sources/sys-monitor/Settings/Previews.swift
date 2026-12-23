@@ -60,14 +60,14 @@ struct PanelPreview: View {
     }
 
     var body: some View {
-        let load = snapshot.cpuLoad ?? 0.3
+        let load = snapshot.cpuLoad ?? 0
         let warn = settings.severityThresholds.cpuWarn, full = settings.severityThresholds.cpuCritical
         HStack(alignment: .top, spacing: 14.pt) {
             VStack(alignment: .leading, spacing: 5.pt) {
                 HStack {
                     Text("CPU").foregroundStyle(.secondary)
                     Spacer()
-                    Text("\(Int((load * 100).rounded()))%")
+                    Text(snapshot.cpuLoad.map { "\(Int(($0 * 100).rounded()))%" } ?? "\u{2013}")
                 }
                 .font(DesignTokens.numericFont(size: 10, weight: .semibold))
                 if settings.showSparklines {
@@ -103,8 +103,8 @@ struct PanelPreview: View {
                         BarLayers(values: [r.share], colors: [NSColor(ProcessList.tint(settings.defaultSort)).withAlphaComponent(0.2)], radius: 3, look: settings.looks.wash)
                     }
                 }
-                Text(settings.showCoverageRow ? "top \(settings.processCount) of 412 visible" : " ")
-                    .font(DesignTokens.numericFont(size: 8)).foregroundStyle(.tertiary)
+                Text("Examples, \(settings.processCount) rows in the panel")
+                    .font(DesignTokens.numericFont(size: 9)).foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity)
         }
@@ -118,7 +118,7 @@ struct PanelPreview: View {
 
     private var cores: [Double] {
         if case .ok(let c) = snapshot.cpu, !c.perCore.isEmpty { return c.perCore }
-        return (0..<18).map { Double(($0 * 7) % 100) / 100 }
+        return [Double](repeating: 0, count: ProcessInfo.processInfo.processorCount)
     }
 
     /// The history as the chosen length would show it.

@@ -242,7 +242,7 @@ func runSelfTest() -> Int32 {
         // open panel reads every second.
         var quick = AlertEvaluator(config: cfg)
         let fired = (0...6).map { !quick.evaluate(cpuLoad: 0.9, memLoad: nil, now: Double($0), every: 2).isEmpty }
-        check("an open panel does not make an alert come sooner", fired == [false, false, false, false, true, false, false], "\(fired)")
+        check("an open panel does not make an alert come sooner", fired == [false, false, false, false, false, false, true], "\(fired)")
         var ev2 = AlertEvaluator(config: cfg)
         _ = ev2.evaluate(cpuLoad: 0.85, memLoad: nil, now: 1)
         _ = ev2.evaluate(cpuLoad: nil, memLoad: nil, now: 2)   // unavailable resets
@@ -1812,6 +1812,9 @@ func runSelfTest() -> Int32 {
         func v(_ c: MetricSeverity, _ m: MetricSeverity, _ u: Double? = 0.3, _ h: Heat = .normal) -> Verdict {
             Verdict.make(cpu: c, memory: m, utilisation: u, users: users, heat: h)
         }
+        let blind = Verdict.make(cpu: .normal, memory: .normal, utilisation: 0.1, users: [], memoryIsRead: false)
+        check("without a memory reading it is not calm, and trouble it does know is still told",
+              blind.level == .waiting && PanelHints.headlines.contains(blind.headline) && Verdict.make(cpu: .critical, memory: .normal, utilisation: 1, users: [], memoryIsRead: false).level == .overloaded)
         check("short memory outranks a busy CPU and names the largest app", v(.warn, .warn).who == "Big")
         check("an overloaded CPU names the busiest app", v(.critical, .normal).level == .overloaded && v(.critical, .normal).who == "Hot")
         check("hard work with no queue stays calm", v(.normal, .normal, 0.95).level == .calm)
@@ -2101,6 +2104,7 @@ func runSelfTest() -> Int32 {
         check("room given reads as words", status?.grants.first?.who == "server.js" && status?.grants.first?.what == "up to 20 GB" && status?.state == .watching)
 
         let raw = Safeguard.Failed(text: "error: unknown key at line 3")
+        check("more room is offered only when it is more", Safeguard.roomFor(64) == 48 && Safeguard.roomFor(8) == 12)
         check("a refusal is a state, with the raw words kept behind it", Safeguard.Problem.refused(["config", "set", "a", "1"], raw) == .init(says: "Not changed", raw: raw.text)
               && Safeguard.Problem.refused(["daemon", "start"], raw).says == "Not started" && Safeguard.Problem.refused(["daemon", "restart"], raw).says == "Not restarted")
 
@@ -2138,7 +2142,7 @@ func runSelfTest() -> Int32 {
         check("a time is read the ways people type it", ["23:30", "2330", "11:30 pm", "1130PM", "23.30"].map(typed) == [90, 90, 90, 90, 90] && typed("9") == 660 && typed("12 am") == 120, "\(["23:30", "2330", "11:30 pm", "1130PM", "23.30", "9", "12 am"].map(typed))")
         check("a time gone by is tomorrow's", typed("21:59") == 1_439)
         check("anything else is not a time", ["", ":", "25:00", "12:60", "13 pm", "0 am", "abc", "-1", "12:3:4", "\u{0664}"].allSatisfy { typed($0) == nil })
-        check("steps go from the end there is, or from a round time", Mine.moved(10_000, by: -15, now: 5_000) == 9_100 && Mine.moved(nil, by: 60, now: 1_001) == 4_800)
+        check("steps go from the end there is, or from now", Mine.moved(10_000, by: -15, now: 5_000) == 9_100 && Mine.moved(nil, by: 60, now: 1_001) == 4_601)
         check("and never into the past or past a day", Mine.moved(5_200, by: -60, now: 5_000) == 5_060 && Mine.moved(nil, by: 6_000, now: 0) == 86_400)
 
         let desk = #"{"watch": {"beat": 995}, "slots": [{"who": "sb", "start": 900, "end": 1500}, {"who": "old", "start": 1, "end": 900}], "queue": [{"who": "vb", "from": 4000, "secs": 600}, {"who": "lm", "secs": 60}]}"#

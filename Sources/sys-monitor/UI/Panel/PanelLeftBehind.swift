@@ -6,6 +6,19 @@ extension PanelRootView {
         leftovers.found.filter { !settings.keptLeftovers.contains($0.key) }
     }
 
+    /// The last one hidden, until the panel closes, with the way back.
+    @ViewBuilder
+    private var undoHide: some View {
+        if let h = leftovers.hidden, settings.keptLeftovers.contains(h.key) {
+            HStack(spacing: 6.pt) {
+                Text("\(h.title) hidden").font(DesignTokens.numericFont(size: 10)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 4.pt)
+                TextAction("Undo", "arrow.uturn.backward") { settings.keptLeftovers.remove(h.key); leftovers.hidden = nil }
+            }
+            .frame(height: 20.pt)
+        }
+    }
+
     /// What closed sessions left running. Absent when there is nothing.
     @ViewBuilder
     var leftoverSection: some View {
@@ -26,7 +39,7 @@ extension PanelRootView {
                     VStack(spacing: 1.pt) {
                         ForEach(list.prefix(6)) { l in
                             LeftoverRow(item: l, leaving: leftovers.leaving[l.pid] != nil, stayed: leftovers.stayed.contains(l.pid),
-                                        keep: { settings.keptLeftovers.insert(l.key) },
+                                        keep: { settings.keptLeftovers.insert(l.key); leftovers.hidden = l },
                                         quit: { leftovers.quit(l) })
                         }
                         if list.count > 6 {
@@ -37,9 +50,12 @@ extension PanelRootView {
                     }
                     .transition(Motion.arrive)
                 }
+                undoHide
             }
             .transition(Motion.arrive)
             .animation(Motion.slow, value: list.map(\.pid))
+        } else if leftovers.hidden != nil {
+            VStack(alignment: .leading, spacing: DesignTokens.Space.xs) { divider; undoHide }
         }
     }
 }

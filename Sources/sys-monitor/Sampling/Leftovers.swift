@@ -168,6 +168,8 @@ final class LeftoverModel: ObservableObject {
     /// Still there long after it was asked. Asking again will not help.
     @Published private(set) var stayed: Set<Int32> = []
     static let patience: TimeInterval = 10
+    /// The one hidden last, for as long as the panel stays open.
+    @Published var hidden: Leftover?
     /// Set by a render, which must not read this Mac's processes.
     static var fixture: [Leftover]?
 

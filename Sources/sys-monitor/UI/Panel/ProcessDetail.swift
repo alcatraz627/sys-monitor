@@ -243,9 +243,9 @@ struct ExpandedRow: View {
         if sig == SIGTERM,
            let app = NSRunningApplication(processIdentifier: pid),
            app.activationPolicy == .regular {
-            _ = app.terminate()
+            let asked = app.terminate()
             if paused.isPaused(process) { paused.resume(process) }
-            killFeedback = "asked to quit"
+            killFeedback = asked ? "asked to quit" : "not asked, macOS refused"
             scheduleFeedbackRevert()
             return
         }
@@ -253,7 +253,7 @@ struct ExpandedRow: View {
         // A paused process cannot act on being asked, so it is let go as well.
         defer { if frozen { paused.resume(process) } }
         if kill(pid, sig) == 0 {
-            killFeedback = sig == SIGKILL ? "killed" : "terminated"
+            killFeedback = sig == SIGKILL ? "killed" : "asked to quit"
         } else if errno == EPERM {
             let cmd = "kill \(sig == SIGKILL ? "-9" : "-TERM") \(pid)"
             let pb = NSPasteboard.general

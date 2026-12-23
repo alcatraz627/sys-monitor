@@ -293,6 +293,7 @@ struct HistoryPage: View {
             Section("Last 7 days") {
                 DayChart(minutes: history.minutes, from: history.from, to: history.to)
                     .frame(height: 90.pt)
+                LabeledContent("CPU time", value: "").foregroundStyle(.secondary).help("A minute of one core is a minute, so a day can hold more than 24 hours")
                 ForEach(history.summary.users.prefix(6)) { u in
                     LabeledContent(u.name, value: DayDetail.duration(u.seconds))
                 }

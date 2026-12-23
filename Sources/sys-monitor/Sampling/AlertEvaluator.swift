@@ -96,7 +96,7 @@ public struct AlertEvaluator: Sendable {
     /// `every` is how far apart the readings are that "for at least" is counted
     /// in. An open panel reads faster, and must not fire any sooner.
     public mutating func evaluate(cpuLoad: Double?, memLoad: Double?, now: Double, every: Double = 0) -> [AlertEvent] {
-        let hold = Double(max(config.sustainTicks - 1, 0)) * every * 0.9
+        let hold = Double(config.sustainTicks) * every - every * 0.1
         func held(_ load: Double?, _ threshold: Double, _ since: inout Double?) -> Bool {
             guard let load, load >= threshold else { since = nil; return false }
             if since == nil { since = now }

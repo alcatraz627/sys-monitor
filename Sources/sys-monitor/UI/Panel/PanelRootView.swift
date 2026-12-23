@@ -139,6 +139,7 @@ struct PanelRootView: View {
         }
         .onChange(of: store.snapshot.processGeneration) { _ in look() }
         .onChange(of: view) { v in if v == .safeguard { safeguard.ask() } }
+        .onChange(of: panelState.seen) { if !$0 { leftovers.hidden = nil } }
         .padding(DesignTokens.Space.s)
         // Opening or closing a section moves everything below it, so the move
         // is animated for the eye to follow.
@@ -192,7 +193,11 @@ struct PanelRootView: View {
     /// The line keeps its height when there is nothing to name, so the panel
     /// does not shift as the first process reading arrives.
     func culpritLine(_ entries: [String], sort: ProcSort, label: String) -> some View {
-        Button(action: { setSortBy(sort) }) {
+        Button(action: {
+            setSortBy(sort)
+            // A tab without rows has nothing to sort, and the names are apps.
+            if !view.hasRows { settings.listView = .apps }
+        }) {
             Text(entries.isEmpty ? " " : entries.joined(separator: "  ·  "))
                 .lineLimit(1)
                 .truncationMode(.tail)

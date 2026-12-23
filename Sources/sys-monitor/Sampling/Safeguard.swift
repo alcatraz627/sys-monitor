@@ -200,6 +200,11 @@ enum Safeguard {
         return "The Mac calmed down"
     }
 
+    /// What came of it. One that failed left the process as it was.
+    static func says(_ e: Event) -> String {
+        e.ok ? says(e.kind) : e.kind == .slowed ? "Not slowed" : "Not stopped"
+    }
+
     static func says(_ k: Event.Kind) -> String {
         switch k {
         case .stopped: return "Stopped"
@@ -221,7 +226,8 @@ enum Safeguard {
         if e.cores != nil, !e.reason.hasPrefix("footprint"), !e.reason.contains("pressure") {
             return ["allow", "--match", match, "--class", "slow-only", "--for", "2h"]
         }
-        return ["allow", "--match", match, "--gb", String(roomFor(e.gb)), "--for", "2h"]
+        // More than zrecover gives at most is nothing to offer.
+        return Double(roomFor(e.gb)) > e.gb ? ["allow", "--match", match, "--gb", String(roomFor(e.gb)), "--for", "2h"] : nil
     }
 
     /// Half as much again, in whole gigabytes, inside what zrecover allows.

@@ -46,7 +46,7 @@ extension PanelRootView {
         var load: Double?
         if case .ok(let c) = store.snapshot.cpu { load = c.overall }
         return Verdict.make(cpu: cpuSeverity, memory: memSeverity, utilisation: load,
-                            users: store.snapshot.apps, heat: store.snapshot.heat)
+                            users: store.snapshot.apps, heat: store.snapshot.heat, memoryIsRead: { if case .ok = store.snapshot.memory { return true }; return false }())
     }
 
     var pinButton: some View {

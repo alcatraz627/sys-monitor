@@ -12,7 +12,7 @@ public struct Verdict: Sendable, Equatable {
     /// `users` is what each app is using now: cores for CPU, bytes for memory.
     public static func make(cpu: MetricSeverity, memory: MetricSeverity,
                             utilisation: Double?, users: [AppUse],
-                            heat: Heat = .normal) -> Verdict {
+                            heat: Heat = .normal, memoryIsRead: Bool = true) -> Verdict {
         guard let utilisation else { return Verdict(level: .waiting, headline: "Reading", who: nil) }
         // Memory first: a Mac short of memory feels slow even when the CPU is idle.
         if memory != .normal, memory >= cpu {
@@ -25,6 +25,8 @@ public struct Verdict: Sendable, Equatable {
         case .warn:     return Verdict(level: .busy, headline: "Busy", who: top)
         case .normal where heat >= .slowed:
             return Verdict(level: heat == .severe ? .overloaded : .busy, headline: "Slowed by heat", who: top)
+        // Calm is a word about both, so it needs both.
+        case .normal where !memoryIsRead: return Verdict(level: .waiting, headline: "Memory not read", who: nil)
         case .normal:
             // Working hard without a queue is not trouble, so it keeps the calm colour.
             return Verdict(level: .calm, headline: utilisation >= 0.5 ? "Working" : "Calm", who: top)

@@ -52,9 +52,7 @@ struct Mine: Equatable, Sendable {
 
     /// `end` moved by some minutes, never into the past and never more than a day ahead.
     static func moved(_ end: Int?, by minutes: Int, now: Int) -> Int {
-        // From nothing it counts from the next whole five minutes, so the clock shows a round time.
-        let base = end ?? (now + 299) / 300 * 300
-        return min(max(base + minutes * 60, now + 60), now + 86_400)
+        min(max((end ?? now) + minutes * 60, now + 60), now + 86_400)
     }
 }
 
@@ -154,10 +152,13 @@ final class MineModel: ObservableObject {
     private var jobsNow: (generation: UInt64, list: [AgentJob])?
     static var fixtureJobs: [AgentJob]?
 
+    /// A choice is on its way and not yet confirmed.
+    @Published private(set) var working = false
+    /// What zrecover last said itself.
+    private var confirmed: Mine?
     private var last = Date.distantPast
     private var asking = false
     private var wanted: [String]?
-    private var working = false
 
     /// When it ends, or would if it were turned on now. Nil is no end at all.
     var until: Int? { state?.on == true ? state?.until : draft.flatMap { $0 > now ? $0 : nil } }
@@ -181,7 +182,12 @@ final class MineModel: ObservableObject {
                 if self.turns != desk.turns { self.turns = desk.turns }
                 if self.waiting != desk.waiting { self.waiting = desk.waiting }
                 // A choice made in the meantime is newer than this answer.
-                if self.wanted == nil, !self.working, answer != self.state { self.state = answer }
+                guard self.wanted == nil, !self.working else { return }
+                // It has answered before, so this is a hitch and not a Mac without it.
+                guard answer != nil || self.confirmed == nil else { self.problem = "Not answering"; return }
+                if self.problem == "Not answering" { self.problem = nil }
+                self.confirmed = answer
+                if answer != self.state { self.state = answer }
             }
         }
     }
@@ -226,7 +232,7 @@ final class MineModel: ObservableObject {
                 }.value
                 if wanted == nil {
                     problem = refused
-                    if let answer { state = answer }
+                    if let answer { (state, confirmed) = (answer, answer) } else if refused != nil { state = confirmed }
                 }
             }
             working = false

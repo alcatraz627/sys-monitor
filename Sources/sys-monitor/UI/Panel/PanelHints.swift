@@ -17,11 +17,12 @@ enum PanelHints {
         case "Busy":            return "Work is starting to queue for the CPU"
         case "Overloaded":      return "Far more work is waiting than the cores can take"
         case "Short on memory": return "macOS is moving memory around to make room"
+        case "Memory not read": return "macOS gave no answer about memory"
         case "Slowed by heat":  return "macOS is slowing the Mac to cool it"
         default:                return "Reading the Mac for the first time"
         }
     }
-    static let headlines = ["Calm", "Working", "Busy", "Overloaded", "Short on memory", "Slowed by heat", "Reading"]
+    static let headlines = ["Calm", "Working", "Busy", "Overloaded", "Short on memory", "Slowed by heat", "Memory not read", "Reading"]
 
     static func core(_ i: Int, kind: String?, load: Double) -> String {
         "Core \(i + 1)" + (kind.map { ", \($0)" } ?? "") + ": \(Int((load * 100).rounded()))%"
@@ -41,7 +42,7 @@ enum PanelHints {
     static func leftHeader(open: Bool) -> String {
         open ? "Hide what closed sessions left running" : "Show what closed sessions left running"
     }
-    static let keepLeftover = "Keep it, and stop listing it here"
+    static let keepLeftover = "Never list this job here again"
     static let quitLeftover = "Ask it to quit, with everything it started"
     static let quitLeftoverArmed = "Press again to ask it to quit"
 

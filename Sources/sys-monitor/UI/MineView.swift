@@ -19,11 +19,11 @@ struct MineView: View {
         let m = model.state ?? Mine()
         VStack(alignment: .leading, spacing: 8.pt) {
             HStack(spacing: 6.pt) {
-                PillButton(title: m.on ? "On" : "Off", symbol: "power", lit: m.on, hint: m.on ? PanelHints.mineOff : PanelHints.mineOn) { model.turn(on: !m.on) }
-                PillButton(title: model.until.map { "Until \(DayDetail.clock($0, days: false))" } ?? "No end", symbol: "clock",
+                PillButton(title: model.working ? m.on ? "Starting" : "Stopping" : m.on ? "On" : "Off", symbol: "power", lit: m.on, hint: m.on ? PanelHints.mineOff : PanelHints.mineOn) { model.turn(on: !m.on) }
+                PillButton(title: choosing ? "Until" : model.until.map { "Until \(DayDetail.clock($0, days: false))" } ?? "No end", symbol: "clock",
                            lit: choosing, trailing: "chevron.down", hint: PanelHints.mineUntil) { open(!choosing) }
                 Spacer(minLength: 0)
-                Text(m.says(until: model.until, now: model.now)).font(DesignTokens.numericFont(size: 11, weight: .semibold))
+                Text(choosing ? "" : m.says(until: model.until, now: model.now)).font(DesignTokens.numericFont(size: 11, weight: .semibold))
                     .foregroundStyle(m.on ? Color.primary : .secondary).lineLimit(1)
             }
             if choosing { chooser.transition(Motion.arrive) }
@@ -69,20 +69,21 @@ struct MineView: View {
                 Spacer(minLength: 0)
                 TextAction("No end", "infinity") { model.end(at: nil); show(nil) }.explain(PanelHints.mineNoEnd)
             }
-            stepRow("plus", 1)
-            stepRow("minus", -1)
+            stepRow("Later", 1)
+            stepRow("Sooner", -1)
         }
         .padding(8.pt)
         .background(RoundedRectangle(cornerRadius: 8.pt).fill(Color.primary.opacity(0.05)))
         .overlay(RoundedRectangle(cornerRadius: 8.pt).strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5))
     }
 
-    private func stepRow(_ symbol: String, _ sign: Int) -> some View {
+    private func stepRow(_ word: String, _ sign: Int) -> some View {
         HStack(spacing: 3.pt) {
-            Image(systemName: symbol).font(.system(size: 9.pt, weight: .bold)).foregroundStyle(.secondary).frame(width: 14.pt)
+            Text(word).font(.system(size: 10.pt, weight: .medium)).foregroundStyle(.secondary).frame(width: 42.pt, alignment: .leading)
             ForEach(Self.steps, id: \.minutes) { s in
                 StepButton(title: s.name) {
-                    let t = Mine.moved(model.until, by: sign * s.minutes, now: Int(Date().timeIntervalSince1970))
+                    // From what is in the box, when that is a time.
+                    let t = Mine.moved(Mine.time(typed: typed) ?? model.until, by: sign * s.minutes, now: Int(Date().timeIntervalSince1970))
                     model.end(at: t); show(t); selectTime()
                 }
                 // Sooner than now is no end at all.
@@ -163,7 +164,7 @@ struct HoursAhead: View {
                 RoundedRectangle(cornerRadius: 5.pt).fill(Color.primary.opacity(0.06)).frame(height: 30.pt)
                 ForEach(Self.hours(now: now, span: span), id: \.self) { t in
                     Rectangle().fill(Color.primary.opacity(0.12)).frame(width: 0.5, height: 30.pt).offset(x: x(t))
-                    Text(DayDetail.clock(t, days: false)).font(DesignTokens.numericFont(size: 9)).foregroundStyle(.tertiary).fixedSize()
+                    Text(DayDetail.clock(t, days: false)).font(DesignTokens.numericFont(size: 10)).foregroundStyle(.secondary).fixedSize()
                         .frame(width: 40.pt).offset(x: min(max(x(t) - 20.pt, 0), w - 40.pt), y: 33.pt)
                 }
                 claim(from: 0, to: model.until.map(x) ?? w, open: model.until == nil, width: w)

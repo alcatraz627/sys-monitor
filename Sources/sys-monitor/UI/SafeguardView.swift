@@ -130,9 +130,10 @@ struct SafeguardView: View {
     private func closest(_ held: [Safeguard.Held]) -> some View {
         group("Closest to a limit") {
             ForEach(held) { h in
-                HeldRow(held: h, give: {
-                    model.tell([["allow", "--pid", "\(h.pid)", "--gb", String(Safeguard.roomFor(h.limit, most: model.policy?.number("grant_max_gb") ?? 48)), "--for", "2h"]])
-                })
+                let room = Safeguard.roomFor(h.limit, most: model.policy?.number("grant_max_gb") ?? 48)
+                HeldRow(held: h, room: room) {
+                    model.tell([["allow", "--pid", "\(h.pid)", "--gb", String(room), "--for", "2h"]])
+                }
             }
         }
     }
@@ -144,7 +145,7 @@ struct SafeguardView: View {
                     Text(g.who).lineLimit(1).truncationMode(.middle)
                     Text(g.what).foregroundStyle(.secondary)
                     Spacer(minLength: 0)
-                    Text("until \(DayDetail.clock(g.until, days: false))").foregroundStyle(.tertiary)
+                    Text("until \(DayDetail.clock(g.until, days: false))").foregroundStyle(.secondary)
                     IconAction("xmark", .secondary, "Take the room back") { model.tell([["revoke", g.id]]) }
                 }
                 .font(DesignTokens.numericFont(size: 11)).frame(height: 20.pt)
@@ -170,7 +171,7 @@ struct SafeguardView: View {
         let id = (now ? "now-" : "") + e.id
         let open = opened == id
         return VStack(alignment: .leading, spacing: 0) {
-            EventLine(event: e, word: Safeguard.says(e.kind), open: open)
+            EventLine(event: e, word: Safeguard.says(e), open: open)
                 .onTapGesture { opened = open ? nil : id }
             if open {
                 EventDetail(event: e) { args in model.tell([args]) }.transition(Motion.arrive)
@@ -194,7 +195,7 @@ private struct EventLine: View {
             Text(word.lowercased()).foregroundStyle(.secondary).fixedSize()
             Spacer(minLength: 2.pt)
             Text(event.cores.map { String(format: "%.1f cores", $0) } ?? SizeText.gb(event.gb)).foregroundStyle(.secondary).fixedSize()
-            Text(DayDetail.clock(event.at, days: false)).foregroundStyle(.tertiary).fixedSize().frame(minWidth: 40.pt, alignment: .trailing)
+            Text(DayDetail.clock(event.at, days: false)).foregroundStyle(.secondary).fixedSize().frame(minWidth: 40.pt, alignment: .trailing)
         }
         .font(DesignTokens.numericFont(size: 11))
         .padding(.horizontal, 3.pt)
@@ -207,6 +208,7 @@ private struct EventLine: View {
     }
 
     private var symbol: String {
+        guard event.ok else { return "exclamationmark.triangle.fill" }
         switch event.kind {
         case .stopped: return "stop.circle.fill"
         case .slowed:  return "tortoise.fill"
@@ -214,7 +216,7 @@ private struct EventLine: View {
         default:       return "circle"
         }
     }
-    private var tint: Color { event.kind == .stopped ? .red : event.kind == .slowed ? .orange : .yellow }
+    private var tint: Color { !event.ok ? .orange : event.kind == .stopped ? .red : event.kind == .slowed ? .orange : .yellow }
 }
 
 private struct EventDetail: View {
@@ -258,6 +260,8 @@ private struct EventDetail: View {
 /// A process against its limit: the bar is the share of the limit it has used.
 struct HeldRow: View {
     let held: Safeguard.Held
+    /// The limit the button would give, in gigabytes. No more than it has now is no offer.
+    var room = 0
     /// Nil where there is no button for more room.
     var give: (() -> Void)?
     @State private var over = false
@@ -269,9 +273,12 @@ struct HeldRow: View {
             if let d = held.detail { RowDetail(text: Text(d)) }
             Spacer(minLength: 2.pt)
             Text(SizeText.of(held.gb, held.limit)).fixedSize()
-                .foregroundStyle(held.near ? tint : .secondary)
-            if let give, held.near || over {
-                IconAction("plus", .secondary, "Give it half as much again for 2 hours", give)
+                .foregroundStyle(held.near ? .primary : .secondary)
+            if let give {
+                // Its place is kept, so the figures stand in one line and do not move under the pointer.
+                IconAction("plus", .secondary, "Allow \(room) GB for 2 hours", give)
+                    .opacity(Double(room) > held.limit && (held.near || over) ? 1 : 0)
+                    .disabled(Double(room) <= held.limit)
             }
         }
         .font(DesignTokens.numericFont(size: 11))

@@ -12,7 +12,22 @@ Newest first. The version is in `VERSION`. `RELEASING.md` has the release steps.
   stayed busy. The next needs a calm of 5 minutes or more, set in Settings > Alerts.
 - Mine lists what agents run now and how many cores each takes, with a tortoise on the ones slowed.
 
+- Left behind: a job you hide can be brought back at once with Undo, or one by one in Settings > General.
+- A press on a name under CPU or MEM opens Apps when the tab has no list to sort.
+- Settings > Keyboard has the keys of the Sensors tab.
+- Mine: a jump counts from the exact time, and from what is typed in the box. The rows say Later and Sooner.
+
 ### Fixed
+- Safeguard says Not stopped or Not slowed when that is what happened, and offers more room only when it is more.
+- Mine shows Starting and Stopping, and goes back to what is so when zrecover refuses. One missed answer no
+  longer hides the tab.
+- The word at the top is not Calm when macOS gave no answer about memory.
+- Sensors says how old its picture is until the first new reading is in.
+- "For at least 10 s" is 10 seconds. It could be 8.
+- Asking an app to quit says so. It said terminated while the app could still be running.
+- Figures that were hard to read: limits in Safeguard, the hours in Mine, the scale of the graphs, and the
+  list while it is read again.
+- The day says CPU time over its totals, and names the busiest app in full.
 - `--help` lists the commands, and an unknown one says so. Both used to start the app.
 - What your apps cost counts only the installed copy. Builds being tried carried the same name, and their
   memory and CPU were added to the app.

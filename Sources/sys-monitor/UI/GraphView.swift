@@ -92,14 +92,13 @@ struct GraphView: View {
             look.draw(trace, in: &ctx, size: size, tint: tint)
 
             if showRangeLabels {
-                let font = Font.system(size: 8.pt, design: .monospaced)
-                let labelColor = Color.secondary.opacity(0.7)
-                let hi = Text(rangeLabel(valueRange.upperBound))
-                    .font(font).foregroundColor(labelColor)
-                let lo = Text(rangeLabel(valueRange.lowerBound))
-                    .font(font).foregroundColor(labelColor)
-                ctx.draw(hi, at: CGPoint(x: 3, y: 5), anchor: .leading)
-                ctx.draw(lo, at: CGPoint(x: 3, y: size.height - 5), anchor: .leading)
+                for (value, y) in [(valueRange.upperBound, 1.0), (valueRange.lowerBound, size.height - 1)] {
+                    let t = ctx.resolve(Text(rangeLabel(value)).font(.system(size: 8.pt, weight: .medium, design: .monospaced)).foregroundColor(.secondary))
+                    let s = t.measure(in: size), top = y < 2 ? y : y - s.height
+                    // On a ground of its own, so the trace does not run through the figure.
+                    ctx.fill(Path(roundedRect: CGRect(x: 1.pt, y: top, width: s.width + 4.pt, height: s.height), cornerRadius: 2.pt), with: .color(Color(nsColor: .windowBackgroundColor).opacity(0.72)))
+                    ctx.draw(t, at: CGPoint(x: 3.pt, y: top), anchor: .topLeading)
+                }
             }
         }
         .frame(height: height.pt)

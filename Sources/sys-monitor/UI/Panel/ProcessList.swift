@@ -90,7 +90,7 @@ struct ProcessList: View {
                     if panelState.seen { ProcessSkeleton() } else { Color.clear.frame(minHeight: 200.pt) }
                 } else {
                     listView(lastRanked).padding(.trailing, 10.pt)
-                        .opacity(0.55)
+                        .opacity(0.8)
                 }
             case .unavailable:
                 unavailableView

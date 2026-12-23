@@ -169,8 +169,10 @@ struct DayDetail: View {
                 Text(readout)
                     .font(DesignTokens.numericFont(size: 10))
                     .foregroundStyle(pointer == nil ? Color.secondary : Color.primary)
-                    .lineLimit(1).truncationMode(.tail)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .lineLimit(2).truncationMode(.tail)
+                    .fixedSize(horizontal: false, vertical: true)
+                    // Two lines always, so the chart stays put while the pointer crosses it.
+                    .frame(maxWidth: .infinity, minHeight: 26.pt, alignment: .leading)
                 TintTabs(tabs: HistoryModel.Range.allCases.map {
                     .init(id: $0, label: $0.label, tint: DesignTokens.cpuTint, hint: "Show the last \($0.label)")
                 }, selection: $history.range)
@@ -203,7 +205,7 @@ struct DayDetail: View {
         if let pointer { return Self.says(history, at: pointer) }
         if let b = history.summary.longestBusy {
             return "Busiest \(Self.clock(b.from, days: history.range == .week)) to \(Self.clock(b.to, days: false))"
-                + (b.who.map { " \u{00B7} \($0)" } ?? "")
+                + (b.who.map { "\n\($0)" } ?? "")
         }
         return history.minutes.isEmpty ? "" : "CPU \(Int((history.summary.averageCPU * 100).rounded()))% on average"
     }
@@ -248,6 +250,9 @@ struct DayDetail: View {
     private var users: some View {
         let top = Array(rows.prefix(5)), most = max(top.first?.seconds ?? 1, 1)
         return VStack(spacing: 1.pt) {
+            Text("CPU time").font(DesignTokens.numericFont(size: 10)).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .trailing).padding(.horizontal, 4.pt)
+                .explain("A minute of one core is a minute, so a day can hold more than 24 hours")
             ForEach(top) { u in
                 HStack(spacing: DesignTokens.Space.s) {
                     Text(u.name).lineLimit(1).truncationMode(.middle)
