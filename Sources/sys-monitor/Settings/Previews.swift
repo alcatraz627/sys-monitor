@@ -137,13 +137,13 @@ struct AlertPreview: View {
 
     var body: some View {
         let c = settings.alertConfig, n = Self.count(history.minutes, c)
+        let notice = AlertEvent.high(.cpu, c.cpuThreshold).behind([AppUse(name: history.summary.users.first?.name ?? "node", cores: 1, bytes: 0, processes: 1)])
         HStack(alignment: .center, spacing: 14.pt) {
             HStack(spacing: 9.pt) {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 30.pt, height: 30.pt)
                 VStack(alignment: .leading, spacing: 1.pt) {
-                    Text("High CPU").font(.system(size: 12.pt, weight: .semibold))
-                    Text("CPU has been at \(Int((c.cpuThreshold * 100).rounded()))% for a while.")
-                        .font(.system(size: 11.pt)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    Text(notice.title).font(.system(size: 12.pt, weight: .semibold)).lineLimit(1)
+                    Text(notice.body).font(.system(size: 11.pt))
                 }
                 Spacer(minLength: 0)
             }

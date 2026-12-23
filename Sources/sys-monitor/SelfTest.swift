@@ -248,6 +248,11 @@ func runSelfTest() -> Int32 {
         _ = ev3.evaluate(cpuLoad: 0.1, memLoad: 0.95, now: 2)
         check("memory fires independently of cpu",
               ev3.evaluate(cpuLoad: 0.1, memLoad: 0.95, now: 3).first?.kind == .memory)
+        let apps = [AppUse(name: "node", cores: 3, bytes: 1 << 30, processes: 1), AppUse(name: "Chrome", cores: 0.2, bytes: 9 << 30, processes: 9)]
+        let busy = AlertEvent.high(.cpu, 0.834).behind(apps), short = AlertEvent.high(.memory, 0.9).behind(apps)
+        check("a notice names the app behind it, and a click goes there",
+              busy.title == "CPU: node" && busy.body == "CPU 83%" && busy.place == .find("node") && short.title == "Memory: Chrome" && short.place == .find("Chrome"), "\(busy) \(short)")
+        check("with nobody to name it still says what it is", AlertEvent.high(.cpu, 0.834).behind([]).title == "CPU 83%" && AlertEvent.high(.cpu, 0.9).behind([apps[1]]).title == "CPU 90%")
         var ev4 = AlertEvaluator(config: AlertConfig(enabled: false, cpuThreshold: 0.1,
                                  memThreshold: 0.1, sustainTicks: 1, cooldownSeconds: 0))
         check("disabled → no fire even at trivial threshold",
@@ -2089,6 +2094,10 @@ func runSelfTest() -> Int32 {
         check("each process is held to the limit that applies to it, and one that is never stopped is left out",
               status?.held.map(\.limit) == [8, 20, 24] && status?.held.map(\.pid) == [5, 7, 8] && status?.held.first?.near == true, "\(String(describing: status?.held))")
         check("room given reads as words", status?.grants.first?.who == "server.js" && status?.grants.first?.what == "up to 20 GB" && status?.state == .watching)
+
+        let raw = Safeguard.Failed(text: "error: unknown key at line 3")
+        check("a refusal is a state, with the raw words kept behind it", Safeguard.Problem.refused(["config", "set", "a", "1"], raw) == .init(says: "Not changed", raw: raw.text)
+              && Safeguard.Problem.refused(["daemon", "start"], raw).says == "Not started" && Safeguard.Problem.refused(["daemon", "restart"], raw).says == "Not restarted")
 
         // "What happened to it", on a log and a folder of crash reports made here.
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("sysmon-why-\(getpid())")

@@ -91,7 +91,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // tick (idle tier too) so alerts fire with the panel closed.
         alertNotifier.requestAuthorization()
         let notifier = alertNotifier
-        coordinator.setAlertHandler { events in notifier.post(events) }
+        notifier.onOpen = { [weak self] in self?.go(to: $0) }
+        coordinator.setAlertHandler { [weak store, historyKeeper] events in
+            // The open panel knows who it is. Closed, someone has to look.
+            if let apps = store?.snapshot.apps, !apps.isEmpty { notifier.post(events.map { $0.behind(apps) }); return }
+            historyKeeper.whoNow { apps in Task { @MainActor in notifier.post(events.map { $0.behind(apps) }) } }
+        }
         coordinator.updateAlertConfig(settings.alertConfig)
         coordinator.updateSeverityThresholds(settings.severityThresholds)
         coordinator.updateHistoryWindow(settings.historyWindowSeconds)
@@ -193,7 +198,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 historyKeeper.set(records: on && !SingleInstance.isTrial, limits: limits, quiet: quiet) { hits in
                     let events = hits.map { h in
                         AlertEvent(kind: .limit, title: "\(h.limit.name) passed \(SizeText.limit(h.limit.gb))",
-                                   body: String(format: "It holds %.1f GB of memory.", h.gb), tag: "." + h.limit.id)
+                                   body: String(format: "It holds %.1f GB of memory.", h.gb), tag: "." + h.limit.id,
+                                   place: h.limit.project ? .memory : .find(h.limit.name))
                     }
                     Task { @MainActor in notifier.post(events) }
                 }
@@ -328,7 +334,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// A click on a widget. It opens a place and changes nothing.
     func application(_ application: NSApplication, open urls: [URL]) {
-        guard let place = urls.lazy.compactMap(WidgetPlace.init).first else { return }
+        if let place = urls.lazy.compactMap(WidgetPlace.init).first { go(to: place) }
+    }
+
+    private func go(to place: WidgetPlace) {
         waitingLink = place
         followLink()
     }

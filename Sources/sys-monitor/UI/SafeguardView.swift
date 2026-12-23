@@ -15,10 +15,6 @@ struct SafeguardView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.xs) {
             stateLine
-            if let p = model.problem {
-                Text(p).font(DesignTokens.numericFont(size: 10)).foregroundStyle(.orange).lineLimit(2)
-                    .transition(.opacity)
-            }
             ScrollView {
                 VStack(alignment: .leading, spacing: 8.pt) {
                     if !model.pending.isEmpty { soon }
@@ -44,9 +40,15 @@ struct SafeguardView: View {
         HStack(spacing: 6.pt) {
             Image(systemName: stateSymbol).font(.system(size: 12.pt, weight: .medium)).foregroundStyle(stateTint)
             Text(stateText).font(.system(size: 12.pt, weight: .semibold))
-            if model.busy || model.status == nil { ProgressView().controlSize(.mini).frame(width: 12.pt, height: 12.pt) }
+            if model.busy || model.status == nil && model.problem == nil { ProgressView().controlSize(.mini).frame(width: 12.pt, height: 12.pt) }
+            if let p = model.problem {
+                Text(p.says).font(.system(size: 11.pt, weight: .medium)).foregroundStyle(.orange)
+                    .explain(p.raw).transition(.opacity)
+            }
             Spacer(minLength: 0)
-            if case .paused = model.status?.state {
+            if model.status?.state == .off {
+                TextAction("Start", "play.fill") { model.tell([["daemon", "start"]]) }.disabled(model.busy)
+            } else if case .paused = model.status?.state {
                 IconAction("play.fill", .green, "Start watching again") { model.tell([["resume"]]) }
             } else if model.status?.state == .watching {
                 ConfirmAction("pause.fill", .orange, "Stop watching for an hour", armed: "Press again to stop watching for an hour") {

@@ -18,8 +18,23 @@ enum Safeguard {
 
     struct Failed: Error, Equatable { let text: String }
 
+    /// Something asked of it that did not work: a state to show, and its own
+    /// words for whoever wants them.
+    struct Problem: Equatable, Sendable {
+        var says: String, raw: String
+        static let silent = "Not answering"
+
+        /// What did not happen, by what was asked.
+        static func refused(_ command: [String], _ e: Failed) -> Problem {
+            Problem(says: command.first != "daemon" ? "Not changed" : command.last == "start" ? "Not started" : "Not restarted", raw: e.text)
+        }
+    }
+
     /// Run one command and wait for it. Never called on the main thread.
-    static func run(_ args: [String], limit: TimeInterval = 6) -> Result<Data, Failed> {
+    /// Its daemon takes up to 45 seconds to start, because macOS waits between two
+    /// starts, and it says how that went only then.
+    static func run(_ args: [String]) -> Result<Data, Failed> {
+        let limit: TimeInterval = args.first == "daemon" ? 50 : 6
         guard let tool else { return .failure(Failed(text: "zrecover is not installed")) }
         guard let a = Command.run(tool, args, limit: limit) else { return .failure(Failed(text: "zrecover gave no answer")) }
         guard a.status == 0 else {
@@ -376,7 +391,7 @@ final class SafeguardModel: ObservableObject {
     @Published private(set) var slowed: [Safeguard.Event] = []
     @Published private(set) var busy = false
     /// What went wrong with the last thing asked of it.
-    @Published var problem: String?
+    @Published private(set) var problem: Safeguard.Problem?
 
     /// The panel and Settings read the same one, so a limit changed in either
     /// shows in both.
@@ -417,12 +432,16 @@ final class SafeguardModel: ObservableObject {
             let day = Safeguard.events(since: now.addingTimeInterval(-86_400))
             let policy = known ?? (try? Safeguard.run(["config", "show", "--json"]).get()).flatMap(Safeguard.policy)
             let namer = ProcessNamer()
-            let status = (try? Safeguard.run(["status", "--json"]).get()).flatMap { data in
+            let answer = Safeguard.run(["status", "--json"])
+            let status = (try? answer.get()).flatMap { data in
                 Safeguard.status(from: data, policy: policy) { pid, facts in
                     let live = namer.identity(pid: pid, name: ProcessIntrospection.name(for: pid) ?? facts.name)
                     return live.title.isEmpty ? ProcessNaming.identify(facts) : live
                 }
             }
+            var raw = "zrecover gave no answer"
+            if case .failure(let e) = answer { raw = e.text }
+            let said = raw
             let names = known == nil ? (try? Safeguard.run(["profile", "list"]).get()).map(Self.profileNames) : nil
             await MainActor.run {
                 self.asking = false
@@ -433,7 +452,8 @@ final class SafeguardModel: ObservableObject {
                 if let policy { self.policy = policy }
                 self.status = status
                 if let names { self.profiles = names }
-                if status == nil { self.problem = "zrecover gave no answer" } else if self.problem == "zrecover gave no answer" { self.problem = nil }
+                if status == nil { self.problem = .init(says: Safeguard.Problem.silent, raw: said) }
+                else if self.problem?.says == Safeguard.Problem.silent { self.problem = nil }
             }
         }
     }
@@ -451,12 +471,13 @@ final class SafeguardModel: ObservableObject {
         busy = true
         problem = nil
         Task.detached(priority: .userInitiated) {
-            var refused: String?
+            var refused: Safeguard.Problem?
             for c in commands {
-                if case .failure(let e) = Safeguard.run(c) { refused = e.text; break }
+                if case .failure(let e) = Safeguard.run(c) { refused = .refused(c, e); break }
             }
             // What was accepted is on disk, so it is put in force either way.
-            if restart, case .failure(let e) = Safeguard.run(["daemon", "restart"], limit: 20) { refused = refused ?? e.text }
+            let again = ["daemon", "restart"]
+            if restart, case .failure(let e) = Safeguard.run(again) { refused = refused ?? .refused(again, e) }
             let said = refused
             await MainActor.run {
                 self.busy = false

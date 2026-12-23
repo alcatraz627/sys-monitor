@@ -66,7 +66,7 @@ struct SafeguardPage: View {
         Section {
             LabeledContent {
                 HStack(spacing: 8.pt) {
-                    if model.busy || model.status == nil { ProgressView().controlSize(.small) }
+                    if model.busy || model.status == nil && model.problem == nil { ProgressView().controlSize(.small) }
                     if case .paused = model.status?.state { Button("Resume") { model.tell([["resume"]]) } }
                     else if model.status?.state == .watching { Button("Pause for an hour") { askingToPause = true } }
                     else if model.status?.state == .off { Button("Start") { model.tell([["daemon", "start"]]) } }
@@ -100,7 +100,7 @@ struct SafeguardPage: View {
                 }
                 .disabled(model.busy)
             }
-            if let p = model.problem { Label(p, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).font(.callout) }
+            if let p = model.problem { Label(p.says, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).font(.callout).help(p.raw) }
         }
         .animation(Motion.fast, value: changed)
     }

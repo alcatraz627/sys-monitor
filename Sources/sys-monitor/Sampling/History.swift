@@ -86,6 +86,25 @@ final class HistoryKeeper: @unchecked Sendable {
         }
     }
 
+    /// What each app has used since the last minute's reading, for a notice about
+    /// to be sent with the panel closed. One more look at the processes, which is
+    /// as rare as the notices are. Empty when no minutes are being read.
+    func whoNow(_ done: @escaping @Sendable ([AppUse]) -> Void) {
+        // The Mac is busy when this is asked, and in the background it would wait for that to pass.
+        queue.async(qos: .userInitiated, flags: .enforceQoS) { [self] in
+            guard let before else { return done([]) }
+            // Right after a reading there is nothing to tell yet.
+            guard monoSeconds() - before.at > 5 else {
+                queue.asyncAfter(deadline: .now() + 5) { [self] in whoNow(done) }
+                return
+            }
+            guard let now = read() else { return done([]) }
+            let span = now.reading.at - before.at
+            done(Self.totals(now.procs.map { (namer.identity(pid: $0.pid, name: $0.name).owner, Self.spent($0, since: before.used), $0.displayMemoryBytes) }, keep: .max)
+                .map { AppUse(name: $0.n, cores: $0.c / span, bytes: UInt64($0.m) << 20, processes: 1) })
+        }
+    }
+
     /// A widget asked for a fresh reading.
     func lookAgain() { queue.async { [self] in lookNow() } }
 
