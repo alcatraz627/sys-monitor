@@ -1790,6 +1790,7 @@ func runSelfTest() -> Int32 {
     do {
         let points = [0.0, 1, 2, 30].map { HistoryPoint(timestamp: 100 + $0, value: $0 / 100) }
         check("the nearest reading answers", GraphCursor.reading(in: points, ago: 28.2)?.value == 0.02)
+        check("a row that has only begun is read where it is pointed at", CoreHeatRow.ago(0.5, in: points) == 15 && CoreHeatRow.ago(1, in: points) == 0 && CoreHeatRow.ago(0.5, in: []) == 0)
         check("a gap says there was no reading", GraphCursor.reading(in: points, ago: 14) == nil)
         check("a height on the traffic graph turns back into its rate",
               abs(SamplingCoordinator.throughput(at: SamplingCoordinator.throughputFrac(1_500_000)) - 1_500_000) < 1)
@@ -1854,6 +1855,8 @@ func runSelfTest() -> Int32 {
         views.stepListView(1); for _ in 0..<5 { views.stepSize(1) }
         check("lists go round and sizes stop at the end", wrapped == ListView.shown.last && views.listView == .processes && views.uiSize == .largest)
         views.uiSize = .medium
+        check("a page this Mac no longer has gives way to the first", SettingsPage.known("safeguard", in: [.menubar, .speed]) == .menubar && SettingsPage.known("speed", in: [.menubar, .speed]) == .speed)
+        check("a limit changed while others were on their way still waits", SafeguardPage.unsent(["a": 1, "b": 3, "c": 4], after: ["a": 1, "b": 2]) == ["b": 3, "c": 4])
         let ids = SettingItem.all.map(\.id)
         check("every setting is findable once", Set(ids).count == ids.count)
         check("every limit of the safeguard is in the search", SafeguardPage.findable.count == 8 && SafeguardPage.findable.allSatisfy { ids.contains($0.id) })
@@ -1891,6 +1894,7 @@ func runSelfTest() -> Int32 {
         check("a one-point change waits", !Shown(state: "ok", percents: [0.51], rates: [1_050_000]).differs(from: a, age: 5))
         check("a real change is drawn", Shown(state: "ok", percents: [0.53], rates: [1_000_000]).differs(from: a, age: 5)
               && Shown(state: "ok", percents: [0.50], rates: [2_000_000]).differs(from: a, age: 5))
+        check("a reading switched off is off on a notched display too", StatusItemController.kept([.cpu, .mem], there: [.net, .mem]) == [.mem] && StatusItemController.kept([.net, .disk], there: [.cpu]) == [.net])
         check("a change of state never waits", Shown(state: "hot", percents: [0.50], rates: [1_000_000]).differs(from: a, age: 0))
         check("a small change is drawn in the end", Shown(state: "ok", percents: [0.51], rates: [1_000_000]).differs(from: a, age: 60))
         check("a VPN is not counted on top of the Wi-Fi that carries it",

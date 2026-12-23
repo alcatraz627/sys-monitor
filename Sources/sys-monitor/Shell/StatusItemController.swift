@@ -161,10 +161,15 @@ final class StatusItemController {
     /// roomier gets the user's chosen glyph unchanged, because the reason
     /// for this is the 664 pt strip, not a preference for smaller.
     private var activeProfile: (cells: [BarCell], density: GlyphDensity) {
-        if adaptToDisplay, room.isNarrow, !narrowCells.isEmpty {
-            return (narrowCells, .compact)
-        }
+        if adaptToDisplay, room.isNarrow { return (Self.kept(cells, there: narrowCells), .compact) }
         return (cells, compactGlyph ? .compact : .standard)
+    }
+
+    /// The readings for a notched display: those kept for it that are switched on
+    /// at all, or the first one when none is.
+    static func kept(_ cells: [BarCell], there: [BarCell]) -> [BarCell] {
+        let both = cells.filter(there.contains)
+        return both.isEmpty ? Array(cells.prefix(1)) : both
     }
 
     /// Rebuild the renderer from the active profile. Does not draw, so it is

@@ -240,7 +240,17 @@ struct SafeguardPage: View {
     private func apply() {
         var commands = numbers.sorted { $0.key < $1.key }.map { ["config", "set", $0.key, $0.value == $0.value.rounded() ? "\(Int($0.value))" : String(format: "%.1f", $0.value)] }
         if let profile { commands.insert(["profile", "use", profile], at: 0) }
-        model.tell(commands, restart: true) { ok in if ok { numbers = [:]; profile = nil } }
+        let sent = (numbers, profile)
+        model.tell(commands, restart: true) { ok in
+            guard ok else { return }
+            numbers = Self.unsent(numbers, after: sent.0)
+            if profile == sent.1 { profile = nil }
+        }
+    }
+
+    /// What was changed again while the last change was on its way.
+    static func unsent(_ now: [String: Double], after sent: [String: Double]) -> [String: Double] {
+        now.filter { sent[$0.key] != $0.value }
     }
 
     private func add() {

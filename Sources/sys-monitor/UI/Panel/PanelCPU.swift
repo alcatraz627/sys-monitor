@@ -268,7 +268,7 @@ struct CoreHeatRow: View {
                     .onContinuousHover { phase in
                         switch phase {
                         case .active(let p):
-                            let ago = (1 - min(max(p.x / max(geo.size.width, 1), 0), 1)) * history.windowSeconds
+                            let ago = Self.ago(p.x / max(geo.size.width, 1), in: history.points)
                             pointed = ago
                             cursor?.point(at: ago, from: id)
                         case .ended:
@@ -279,6 +279,13 @@ struct CoreHeatRow: View {
             }
         }
         .explain(says)
+    }
+
+    /// How long before the newest reading a place along the row is. The row is
+    /// as wide as what has been read, which at first is less than the window.
+    static func ago(_ share: Double, in points: [HistoryPoint]) -> Double {
+        guard let a = points.first, let b = points.last else { return 0 }
+        return (1 - min(max(share, 0), 1)) * (b.timestamp - a.timestamp)
     }
 
     private var says: String {
