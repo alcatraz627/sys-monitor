@@ -3,7 +3,8 @@
 #
 # SPM emits a bare executable under .build/<config>/. An icon, a bundle id and
 # open-at-login all need a real .app, so this script wraps the executable into
-# one, writes the version from VERSION into it, and signs it ad hoc.
+# one, writes the version from VERSION into it, and signs it
+# (Vendor/ClaudeMacWidget/sign.sh says how).
 #
 # Usage:
 #   ./build.sh                  release build, assembles ./sys-monitor.app
@@ -33,6 +34,7 @@ fi
 
 # The newest SDK cannot build SwiftUI with the command line tools alone.
 source tools/sdk.sh
+source Vendor/ClaudeMacWidget/sign.sh   # app_sign, so macOS keeps the permissions it was given
 
 APP_NAME="sys-monitor"
 VERSION="$(cat VERSION)"
@@ -128,8 +130,7 @@ cp -f CHANGELOG.md "${APP_DIR}/Contents/Resources/CHANGELOG.md"
 # Read by Settings > Docs: a file here is a tab there.
 rsync -a --delete docs/guide/ "${APP_DIR}/Contents/Resources/Guide/"
 
-# Ad-hoc sign so macOS does not refuse to launch unsigned + quarantined.
-codesign --force --sign - "${APP_DIR}" >/dev/null 2>&1 || true
+app_sign "${APP_DIR}"
 
 echo "[build] OK -> ${APP_DIR}"
 
@@ -163,7 +164,7 @@ if [[ "${INSTALL}" -eq 1 ]]; then
     # same widget would both register it, and macOS would pick one arbitrarily.
     # A widget that fails to build must not stop the app from installing.
     Widget/build-widget.sh "${INSTALL_DIR}" || echo "[build] WARN: widget not built; app installed without it"
-    codesign --force --sign - "${INSTALL_DIR}" >/dev/null 2>&1 || true
+    app_sign "${INSTALL_DIR}"
     echo "[build] installed; relaunch with: open ${INSTALL_DIR}"
 fi
 

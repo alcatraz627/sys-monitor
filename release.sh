@@ -1,15 +1,17 @@
 #!/bin/bash
 # Package sys-monitor.app into a versioned zip for a GitHub release.
 #
-# This script builds + ad-hoc-signs + zips. Developer ID signing and
+# This script builds, signs with our own certificate and zips. Developer ID signing and
 # notarization are a SEPARATE manual step (they need your Apple credentials)
-# and are printed at the end. Without them, the download is ad-hoc-signed and
+# and are printed at the end. Without them, macOS does not know the maker and
 # users must clear the quarantine flag once after downloading — see RELEASING.md.
 #
 # Usage:  ./release.sh
 
 set -euo pipefail
 cd "$(dirname "$0")"
+
+source Vendor/ClaudeMacWidget/sign.sh
 
 VER=$(cat VERSION)
 # Assembled apart from ./sys-monitor.app: two copies on disk that both carry the
@@ -24,7 +26,7 @@ rm -rf "${STAGE}"
 mkdir -p "${STAGE}"
 cp -R sys-monitor.app "${STAGE}/"
 Widget/build-widget.sh "${APP}"
-codesign --force --sign - "${APP}"
+app_sign "${APP}"
 
 # ditto is Apple's recommended archiver — preserves the bundle's symlinks and
 # signature (plain `zip` can corrupt a .app). --norsrc --noextattr keeps the
@@ -39,7 +41,7 @@ cat <<EOF
 ────────────────────────────────────────────────────────────────────
 Next steps
 ────────────────────────────────────────────────────────────────────
-The zip is AD-HOC signed (no Developer ID, not notarized). Two paths:
+The zip has no Developer ID and is not notarized. Two paths:
 
   A. Ship as-is (free). Add this to the release notes so users can launch it:
        xattr -dr com.apple.quarantine /Applications/sys-monitor.app

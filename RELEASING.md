@@ -8,7 +8,7 @@ Apple or the user manually clears the quarantine flag.
 There are two release paths. Pick based on whether you have an Apple Developer
 account.
 
-| | **Path A — ad-hoc** | **Path B — notarized** |
+| | **Path A — our own certificate** | **Path B — notarized** |
 |---|---|---|
 | Cost | Free | Apple Developer Program, $99/yr |
 | User experience | Clear quarantine once (`xattr` or right-click → Open) | Double-click, just works |
@@ -18,12 +18,14 @@ account.
 
 ---
 
-## Path A — free (ad-hoc signed, user clears quarantine once)
+## Path A — free (signed with our own certificate, user clears quarantine once)
 
-No Apple account, no cost. The trade is one extra step for each downloader.
+No Apple account, no cost. The certificate is self-made (the kit's
+`scripts/signing-cert.sh`): it keeps permissions across updates, and proves
+nothing to Gatekeeper. Without it the build is signed ad hoc. The trade is one extra step for each downloader.
 
 ```bash
-./release.sh          # build + ad-hoc sign + zip → sys-monitor-<ver>.zip
+./release.sh          # build + sign + zip → sys-monitor-<ver>.zip
 git tag vX.Y.Z && git push origin vX.Y.Z
 gh release create vX.Y.Z sys-monitor-X.Y.Z.zip --title "vX.Y.Z" --notes-file NOTES.md
 ```
@@ -65,7 +67,7 @@ you want to hand it to non-technical people.
 ./build.sh release
 
 # 1. Re-sign with Developer ID + hardened runtime (notarization REQUIRES the
-#    hardened runtime; the build.sh ad-hoc signature is replaced).
+#    hardened runtime; the signature from build.sh is replaced).
 codesign --force --options runtime --timestamp \
   --sign "Developer ID Application: Your Name (TEAMID)" sys-monitor.app
 
