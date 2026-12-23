@@ -2,11 +2,11 @@
 
 Newest first. The version is in `VERSION`. `RELEASING.md` has the release steps.
 
-## Unreleased
+## 1.8.0 (2026-12-23)
 
 ### Fixed
 - The panel's height can be dragged whatever it shows. With many rows or large text it was stuck
-  at the height of the whole list; now the list scrolls in the height you give it, up to the screen.
+  at the height of the whole list. Now the list scrolls in the height you give it, up to the screen.
 - A press on the very edge of the panel did nothing. It counts there now, a little below it and on
   the grip.
 
