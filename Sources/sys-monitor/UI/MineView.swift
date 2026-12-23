@@ -40,6 +40,10 @@ struct MineView: View {
 
     private func open(_ on: Bool) { choosing = on; show(model.until); if on { DispatchQueue.main.async { typing = true } } }
     private func show(_ t: Int?) { typed = t.map(Self.clock) ?? "" }
+    /// The next key typed replaces the time a button just put there.
+    private func selectTime() {
+        DispatchQueue.main.async { if typing { NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil) } }
+    }
     private static func clock(_ t: Int) -> String {
         let c = Calendar.current.dateComponents([.hour, .minute], from: Date(timeIntervalSince1970: TimeInterval(t)))
         return String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0)
@@ -77,7 +81,7 @@ struct MineView: View {
             ForEach(Self.steps, id: \.minutes) { s in
                 StepButton(title: s.name) {
                     let t = Mine.moved(model.until, by: sign * s.minutes, now: Int(Date().timeIntervalSince1970))
-                    model.end(at: t); show(t)
+                    model.end(at: t); show(t); selectTime()
                 }
                 // Sooner than now is no end at all.
                 .disabled(sign < 0 && (model.until ?? 0) - s.minutes * 60 < model.now + 60)

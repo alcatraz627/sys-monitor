@@ -195,7 +195,7 @@ MainActor.assumeIsolated {
     // this process's CPU over a window after a warm-up. `sample <pid>` can be
     // pointed at the printed pid meanwhile. Sitting still only: there is no
     // pointer, so hover cost is not in this number.
-    //   --probe-cpu [seconds]
+    //   --probe-cpu [seconds] [--list mine]
     if let i = CommandLine.arguments.firstIndex(of: "--probe-cpu") {
         let seconds = (i + 1 < CommandLine.arguments.count ? Double(CommandLine.arguments[i + 1]) : nil) ?? 20
         let app = NSApplication.shared
@@ -210,6 +210,10 @@ MainActor.assumeIsolated {
             settings.barLook = names.dropFirst().first.flatMap(BarLook.init) ?? .solid
             settings.coreLook = names.dropFirst(2).first.flatMap(CoreLook.init) ?? .bars
             settings.verdictGlow = true
+        }
+        // --list sensors measures the panel with that tab showing.
+        if let l = CommandLine.arguments.firstIndex(of: "--list"), l + 1 < CommandLine.arguments.count {
+            settings.listView = ListView(rawValue: CommandLine.arguments[l + 1]) ?? .processes
         }
         let store = MetricsStore()
         let coordinator = SamplingCoordinator(store: store)
