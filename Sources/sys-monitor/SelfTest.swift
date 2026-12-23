@@ -676,6 +676,14 @@ func runSelfTest() -> Int32 {
         check("Mine says nothing of agents' jobs until it has read them", MainActor.assumeIsolated { MineModel().jobs(from: .measuring, generation: 0) == nil })
     }
 
+    MainActor.assumeIsolated {
+        let store = MetricsStore(), sampler = SamplingCoordinator(store: store, idleCadenceSeconds: 1), end = Date().addingTimeInterval(5)
+        sampler.startIdleTier()
+        while Date() < end, store.snapshot.diskSpace == nil || store.snapshot.perInterfaceNet.isEmpty { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        check("a closed panel already has its storage and its networks", store.snapshot.diskSpace != nil && !store.snapshot.perInterfaceNet.isEmpty)
+        sampler.suspendForDisplaySleep()
+    }
+
     print("FrequencyMonitor — DVFS tables validated vs powermetrics (10.1)")
     // Pure helpers first (deterministic).
     let ambiguous = FrequencyMonitor.uniqueByCount([[1000, 2000, 3000, 4000],

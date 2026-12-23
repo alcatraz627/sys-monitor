@@ -45,6 +45,10 @@ public final class SamplingCoordinator: @unchecked Sendable {
     /// Per-interface NET rates from the last successful net read — additive
     /// to the aggregate (which keeps its own field-bug-fixed rate path).
     private var lastPerInterfaceNet: [InterfaceThroughput] = []
+    /// The networks and the storage as last seen. The closed panel is handed these, never
+    /// a fresh reading, so its rows are in place on the first frame when it opens.
+    private var restingNets: [InterfaceThroughput] = []
+    private var restingSpace: DiskSpaceSample?
 
     // MARK: - Serial-queue-isolated state
 
@@ -530,6 +534,10 @@ public final class SamplingCoordinator: @unchecked Sendable {
             ? readDisk(now: now, cadence: idleCadenceSeconds)
             : .measuring
 
+        // Once after a start, when nothing has been seen yet.
+        if restingSpace == nil { restingSpace = diskSpaceSampler.read(waiting: false) }
+        if restingNets.isEmpty, let c = try? netSampler.read() { restingNets = Self.perInterfaceRates(prev: c, now: c, elapsed: 1) }
+
         prevTickTime = now
         prevTickCadence = idleCadenceSeconds
         publishSnapshot(
@@ -540,12 +548,14 @@ public final class SamplingCoordinator: @unchecked Sendable {
             disk: diskMetric,
             power: .measuring,
             battery: batterySampler.read(),
+            diskSpace: restingSpace,
             // Read in the idle tier too, not because the footer needs it (the
             // panel is shut) but because the glyph's CPU colour now keys on it.
             // Leaving it panel-only would make the menu bar and the panel
             // disagree about the same metric, which is the defect the memory
             // colour hit an hour earlier. Two cheap syscalls per tick.
-            loadAverage: loadSampler.read()
+            loadAverage: loadSampler.read(),
+            perInterfaceNet: restingNets
         )
     }
 
@@ -584,6 +594,9 @@ public final class SamplingCoordinator: @unchecked Sendable {
             powerMetric = .ok(p)
         }
 
+        if let d = diskSpaceSampler.read(waiting: false) { restingSpace = d }
+        if !lastPerInterfaceNet.isEmpty { restingNets = lastPerInterfaceNet.map { InterfaceThroughput(name: $0.name, inPerSec: 0, outPerSec: 0) } }
+
         prevTickTime = now
         prevTickCadence = openCadenceSeconds
         publishSnapshot(
@@ -594,10 +607,10 @@ public final class SamplingCoordinator: @unchecked Sendable {
             disk: diskMetric,
             power: powerMetric,
             battery: batterySampler.read(),
-            // Storage is panel-tier: nothing renders it while the panel is
+            // Storage is read for the panel alone: nothing renders it while that is
             // shut. Load average is not, because the glyph's CPU colour keys
             // on it, so `idleTick` reads it too.
-            diskSpace: diskSpaceSampler.read(waiting: false),
+            diskSpace: restingSpace,
             loadAverage: loadSampler.read(),
             perInterfaceNet: lastPerInterfaceNet
         )

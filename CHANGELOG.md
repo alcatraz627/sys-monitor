@@ -2,6 +2,11 @@
 
 Newest first. The version is in `VERSION`. `RELEASING.md` has the release steps.
 
+## 1.10.2 (2026-12-24)
+
+### Fixed
+- The tabs stay still every time the panel opens. In 1.10.1 Storage still came in late on a second opening.
+
 ## 1.10.1 (2026-12-24)
 
 ### Fixed
