@@ -20,7 +20,7 @@ extension PanelRootView {
             ZStack(alignment: .top) {
                 switch view {
                 case .safeguard: SafeguardView(model: safeguard) { (onShowSafeguard ?? onShowSettings)() }.transition(Motion.swap)
-                case .mine:      MineView(model: mine).transition(Motion.swap)
+                case .mine:      MineView(model: mine, jobs: mine.jobs(from: store.snapshot.processes, generation: store.snapshot.processGeneration)).transition(Motion.swap)
                 case .sensors:   SensorsView(model: sensors, levels: sensorLevels, isSeen: panelState.seen, scrolls: sensorsScroll).transition(Motion.swap)
                 default:         rowsBelow(list).transition(Motion.swap)
                 }

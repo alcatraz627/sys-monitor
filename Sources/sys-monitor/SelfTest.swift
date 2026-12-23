@@ -2142,6 +2142,14 @@ func runSelfTest() -> Int32 {
         let turns = AgentTurn.read(Data(desk.utf8), now: 1_000)
         check("agents' turns are read, and one with no time only counts", turns.turns == [.init(who: "sb", from: 900, until: 1_500, held: true), .init(who: "vb", from: 4_000, until: 4_600, held: false)] && turns.waiting == 1)
         check("and nothing is said once s4s has stopped", AgentTurn.read(Data(desk.utf8), now: 1_300).turns.isEmpty && AgentTurn.read(nil, now: 1).waiting == 0)
+        func proc(_ pid: Int32, _ up: Int32, _ name: String, _ cpu: Double, _ owner: String) -> ProcSample {
+            var p = ProcSample(pid: pid, ppid: up, name: name, cpu: cpu, memBytes: 0, diskBps: 0, netBps: 0, watts: 0)
+            p.identity = ProcessIdentity(name, owner: owner, symbol: "terminal")
+            return p
+        }
+        let jobs = AgentJob.list([proc(1, 0, "claude", 0.9, "Claude Code"), proc(2, 1, "zsh", 0, "Shells"), proc(3, 2, "swift", 1.5, "Swift"), proc(4, 1, "claude", 0.9, "Claude Code"),
+                                  proc(5, 4, "ls", 0.01, "ls"), proc(6, 0, "Xcode", 3, "Xcode"), proc(7, 0, "qemu-system-aarch64", 2, "Android emulator")]) { $0 == 3 }
+        check("agents' jobs are named for what does the work, without the agents or your own apps", jobs.map(\.title) == ["qemu-system-aarch64", "swift"] && jobs.map(\.isSlow) == [false, true], "\(jobs)")
         check("the strip shows six hours, or as far as it needs", HoursAhead.span(until: nil, turns: [], now: 0) == 21_600 && HoursAhead.span(until: 28_800, turns: [], now: 0) == 32_400
               && HoursAhead.span(until: 86_400, turns: [], now: 0) == 90_000)
     }

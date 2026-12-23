@@ -44,6 +44,12 @@ enum PanelFixture {
                      policy: policy, events: [slowed, stopped, warned], pending: soon ? [next] : [], slowed: [slowed])
     }
 
+    static func agentJobs(slow: Bool) -> [AgentJob] {
+        [("Android emulator", "pixel", "candybarphone", 2.3, true), ("Swift compiler", "sys-monitor", "hammer", 1.8, true), ("server.js", "node in web-shop", "curlybraces", 0.9, true),
+         ("Test browser", "web-shop", "globe", 0.4, false), ("search", "claude-mac-kit", "magnifyingglass", 0.2, false)]
+            .enumerated().map { .init(id: Int32($0.offset), title: $0.element.0, detail: $0.element.1, symbol: $0.element.2, cores: $0.element.3, isSlow: slow && $0.element.4) }
+    }
+
     /// A laptop at work, or at rest, with as many sensors as the real one has.
     static func sensors(hot: Bool) -> SensorReading {
         func h(_ calm: Double, _ busy: Double, _ spread: Double, _ n: Int) -> SensorReading.Heat {

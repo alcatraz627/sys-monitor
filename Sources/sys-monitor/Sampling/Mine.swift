@@ -87,6 +87,44 @@ struct AgentTurn: Equatable, Identifiable, Sendable {
     }
 }
 
+/// Something an agent started and is still at work, with all it started in turn.
+/// Mine runs the heavy ones slower. zrecover decides which; this is only the view of them.
+struct AgentJob: Equatable, Identifiable, Sendable {
+    var id: Int32
+    var title: String, detail: String?, symbol: String
+    var cores: Double
+    /// It runs at the lowest priority now.
+    var isSlow = false
+
+    /// The busiest first, from the share of a core that shows. `isSlow` is asked for those alone.
+    static func list(_ all: [ProcSample], atLeast: Double = 0.1, isSlow: (Int32) -> Bool = AgentJob.isLow) -> [AgentJob] {
+        let sessions = Set(all.filter { ["Claude Code", "Codex"].contains($0.owner) }.map(\.pid))
+        // Slowed whoever started them, as zrecover has it.
+        let always = Set(all.filter { p in ["qemu-system", "ollama", "llama-server"].contains { p.name.hasPrefix($0) } }.map(\.pid))
+        var kids: [Int32: [ProcSample]] = [:]
+        for p in all { kids[p.ppid, default: []].append(p) }
+        return all.compactMap { top in
+            guard !sessions.contains(top.pid), sessions.contains(top.ppid) || always.contains(top.pid) else { return nil }
+            var tree = [top], i = 0
+            while i < tree.count, tree.count < 800 {
+                tree += (kids[tree[i].pid] ?? []).filter { !sessions.contains($0.pid) && !always.contains($0.pid) }
+                i += 1
+            }
+            let cores = tree.reduce(0) { $0 + $1.cpu }
+            guard cores >= atLeast else { return nil }
+            // Named for what does the work: the first of them is mostly a shell.
+            let working = tree.filter { $0.owner != "Shells" }, who = (working.isEmpty ? tree : working).max { $0.cpu < $1.cpu } ?? top
+            return AgentJob(id: top.pid, title: who.title, detail: who.identity?.detail, symbol: who.identity?.symbol ?? "terminal", cores: cores, isSlow: isSlow(who.pid))
+        }.sorted { ($0.cores, $1.id) > ($1.cores, $0.id) }
+    }
+
+    static func isLow(_ pid: Int32) -> Bool {
+        var t = proc_taskinfo()
+        let size = Int32(MemoryLayout<proc_taskinfo>.size)
+        return proc_pidinfo(pid, PROC_PIDTASKINFO, 0, &t, size) == size && t.pti_priority <= 4
+    }
+}
+
 /// Asking costs zrecover a start of its own, so it is asked when the panel
 /// opens, after a choice, and twice a minute while the panel stays open.
 @MainActor
@@ -103,6 +141,18 @@ final class MineModel: ObservableObject {
     @Published private(set) var now = Int(Date().timeIntervalSince1970)
     /// Set by a render, which must not ask the real one.
     static var fixture: (mine: Mine, turns: [AgentTurn], waiting: Int)?
+
+    /// What agents run now, worked out once a reading.
+    func jobs(from processes: Metric<[ProcSample]>, generation: UInt64) -> [AgentJob] {
+        if let f = Self.fixtureJobs { return f }
+        guard case .ok(let all) = processes else { return [] }
+        if let j = jobsNow, j.generation == generation { return j.list }
+        let list = AgentJob.list(all)
+        jobsNow = (generation, list)
+        return list
+    }
+    private var jobsNow: (generation: UInt64, list: [AgentJob])?
+    static var fixtureJobs: [AgentJob]?
 
     private var last = Date.distantPast
     private var asking = false

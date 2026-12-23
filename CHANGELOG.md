@@ -4,6 +4,9 @@ Newest first. The version is in `VERSION`. `RELEASING.md` has the release steps.
 
 ## Unreleased
 
+### Changed
+- Mine lists what agents run now and how many cores each takes, with a tortoise on the ones slowed.
+
 ### Fixed
 - What your apps cost counts only the installed copy. Builds being tried carried the same name, and their
   memory and CPU were added to the app.

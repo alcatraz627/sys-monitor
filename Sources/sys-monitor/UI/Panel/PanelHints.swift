@@ -62,6 +62,8 @@ enum PanelHints {
     static let mineTyped = "Type a time, such as 23:30 or 9 pm"
     static let mineNoEnd = "On for as long as you leave it on"
     static let mineStrip = "Drag to set the end, orange is agents with a turn"
+    static let mineJobs = "What agents run now; Mine makes the heavy ones wait"
+    static let mineSlow = "Runs only when nothing else needs the Mac"
     static let sensors = "Heat, fans and power, part by part"
     static let sensorBoard = "Blue is cool and red is hot for each part; press it"
     static let sensorSquare = "Press a square to follow that sensor, Esc to go back"
@@ -147,7 +149,7 @@ enum PanelHints {
 
     /// Every fixed phrase, for the self-test that holds them to the shape.
     static func all() -> [String] {
-        [dayHeader(open: true), dayHeader(open: false), groupByApp, listProcesses, groupByProject, safeguard, mine, mineOff, mineOn, mineUntil, mineTyped, mineNoEnd, mineStrip, sensors, sensorBoard, sensorSquare, sensorWhole, sensorMoment, sensorAll, sensorClose, sensorBack, sensorWatts,
+        [dayHeader(open: true), dayHeader(open: false), groupByApp, listProcesses, groupByProject, safeguard, mine, mineOff, mineOn, mineUntil, mineTyped, mineNoEnd, mineStrip, mineJobs, mineSlow, sensors, sensorBoard, sensorSquare, sensorWhole, sensorMoment, sensorAll, sensorClose, sensorBack, sensorWatts,
          pause, pauseArmed, resume, resumeAll, tellMe, tellMeOff, portColumn,
          cpuHeader(open: true), cpuHeader(open: false), cpuValue, cpuQueueing,
          cpuGraph(window: 300), coreStrip, heatmap, pin, unpin,

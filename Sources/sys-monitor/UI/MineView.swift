@@ -4,6 +4,8 @@ import SwiftUI
 /// around it. Two buttons and a stretch of the next hours to drag the end along.
 struct MineView: View {
     @ObservedObject var model: MineModel
+    /// What agents run now, which is what the switch is about.
+    var jobs: [AgentJob] = []
     @State private var choosing = false
     @State private var typed = ""
     @FocusState private var typing: Bool
@@ -26,8 +28,8 @@ struct MineView: View {
             }
             if choosing { chooser.transition(Motion.arrive) }
             HoursAhead(model: model, on: m.on)
-            facts(m)
-            Spacer(minLength: 0)
+            // The chooser takes room, and a short screen has little, so what is under the strip scrolls.
+            ScrollView { VStack(alignment: .leading, spacing: 8.pt) { facts(m); work(m) }.frame(maxWidth: .infinity, alignment: .leading) }
         }
         .frame(minHeight: 188.pt, maxHeight: .infinity, alignment: .top)
         .animation(Motion.slow, value: choosing)
@@ -95,7 +97,6 @@ struct MineView: View {
     private func facts(_ m: Mine) -> some View {
         VStack(alignment: .leading, spacing: 3.pt) {
             if let p = model.problem { fact("exclamationmark.triangle", p, .orange) }
-            if m.on { fact("tortoise.fill", m.slowed == 1 ? "1 agent job slowed" : "\(m.slowed) agent jobs slowed", m.slowed > 0 ? Self.tint : .secondary) }
             if let g = m.startedBy { fact("gamecontroller.fill", "On for \(g)", .secondary) }
             if let b = m.booked { fact("calendar", "Booked from \(DayDetail.clock(b.from, days: false))" + (b.until.map { " to \(DayDetail.clock($0, days: false))" } ?? ""), .secondary) }
             ForEach(model.turns.prefix(4)) { t in
@@ -104,6 +105,37 @@ struct MineView: View {
             if model.waiting > 0 { fact("hourglass", "\(model.waiting) waiting for the screen", .secondary) }
         }
     }
+
+    private static let rows = 7
+    private func work(_ m: Mine) -> some View {
+        let most = max(jobs.first?.cores ?? 0, 0.5), sum = jobs.reduce(0) { $0 + $1.cores }
+        return VStack(alignment: .leading, spacing: 2.pt) {
+            HStack(spacing: 6.pt) {
+                Text("Agents' jobs").font(.system(size: 11.pt, weight: .semibold))
+                if m.on { Label("\(m.slowed) slowed", systemImage: "tortoise.fill").font(.system(size: 10.pt, weight: .medium)).foregroundStyle(m.slowed > 0 ? Self.tint : .secondary) }
+                Spacer(minLength: 0)
+                Text(jobs.isEmpty ? "None" : Self.cores(sum)).font(DesignTokens.numericFont(size: 11, weight: .semibold)).foregroundStyle(jobs.isEmpty ? .secondary : .primary)
+            }
+            .padding(.top, 4.pt).padding(.bottom, 2.pt)
+            .explain(PanelHints.mineJobs)
+            ForEach(jobs.prefix(Self.rows)) { j in
+                HStack(spacing: 6.pt) {
+                    Image(systemName: j.isSlow ? "tortoise.fill" : j.symbol).font(.system(size: 10.pt, weight: .medium)).foregroundStyle(j.isSlow ? Self.tint : .secondary).frame(width: 16.pt)
+                    Text(j.title).font(DesignTokens.numericFont(size: 12, weight: .medium)).lineLimit(1).layoutPriority(1)
+                    if let d = j.detail { Text(d).font(DesignTokens.numericFont(size: 10)).foregroundStyle(.secondary).lineLimit(1) }
+                    Spacer(minLength: 4.pt)
+                    Text(Self.cores(j.cores)).font(DesignTokens.numericFont(size: 11)).foregroundStyle(.secondary).fixedSize()
+                }
+                .padding(.horizontal, 4.pt).frame(height: 21.pt)
+                .background(alignment: .leading) {
+                    GeometryReader { g in RoundedRectangle(cornerRadius: 4.pt).fill(Self.tint.opacity(j.isSlow ? 0.10 : 0.20)).frame(width: max(g.size.width * min(j.cores / most, 1), 3.pt)) }
+                }
+                .explain(j.isSlow ? PanelHints.mineSlow : PanelHints.mineJobs)
+            }
+            if jobs.count > Self.rows { Text("\(jobs.count - Self.rows) more").font(.system(size: 10.pt)).foregroundStyle(.secondary).padding(.leading, 26.pt) }
+        }
+    }
+    private static func cores(_ c: Double) -> String { String(format: c < 10 ? "%.1f" : "%.0f", c) + (c < 0.95 || c >= 1.05 ? " cores" : " core") }
 
     private func fact(_ symbol: String, _ text: String, _ tint: Color) -> some View {
         HStack(spacing: 6.pt) {

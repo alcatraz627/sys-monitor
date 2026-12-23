@@ -609,12 +609,12 @@ MainActor.assumeIsolated {
             cases.append(PanelCase(name: "mine-" + name, snap: plain, expanded: [], sort: .cpu, size: size, view: view, guarding: true, mine: (m, turns, waiting), choosing: choosing))
         }
         mine("off", Mine())
-        mine("on", Mine(on: true, from: t0 - 1_000, until: t0 + 8_130, slowed: 6), turns, waiting: 2)
-        mine("choosing", Mine(on: true, from: t0 - 1_000, until: t0 + 8_130, slowed: 6), turns, choosing: true)
-        mine("game", Mine(on: true, startedBy: "Kerbal Space Program", from: t0 - 900, slowed: 12))
+        mine("on", Mine(on: true, from: t0 - 1_000, until: t0 + 8_130, slowed: 3), turns, waiting: 2)
+        mine("choosing", Mine(on: true, from: t0 - 1_000, until: t0 + 8_130, slowed: 3), turns, choosing: true)
+        mine("game", Mine(on: true, startedBy: "Kerbal Space Program", from: t0 - 900, slowed: 3))
         mine("booked", Mine(booked: .init(from: t0 + 7_200, until: t0 + 10_800)))
         mine("elsewhere", Mine(on: true, from: t0 - 3_000, until: t0 + 4_000, slowed: 3), view: .processes)
-        mine("largest", Mine(on: true, from: t0 - 1_000, until: t0 + 8_130, slowed: 6), turns, choosing: true, size: .largest)
+        mine("largest", Mine(on: true, from: t0 - 1_000, until: t0 + 8_130, slowed: 3), turns, choosing: true, size: .largest)
         var laptop = plain
         laptop.battery = BatterySample(percent: 68, charging: true, charged: false, onAC: true, minutesRemaining: 50)
         cases.append(PanelCase(name: "sensors-hot", snap: laptop, expanded: [], sort: .cpu, view: .sensors, guarding: true, mine: (Mine(), [], 0), sensors: PanelFixture.sensors(hot: true)))
@@ -664,6 +664,7 @@ MainActor.assumeIsolated {
             SafeguardModel.fixture = PanelFixture.safeguard(soon: c.soon)
             MineModel.fixture = c.mine
             MineView.previewChoosing = c.choosing
+            MineModel.fixtureJobs = c.mine.map { PanelFixture.agentJobs(slow: $0.0.on) }
             SensorModel.shared.stop()
             SensorModel.fixture = c.sensors ?? PanelFixture.sensors(hot: false)
             (SensorsView.previewSpot, SensorsView.previewTile, SensorsView.previewClose, SensorsView.previewAgo) = (c.spot ?? .part(.cpu), c.tile, c.close, c.ago)
