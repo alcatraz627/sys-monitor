@@ -13,7 +13,7 @@ import Combine
 /// What the panel's list shows: each process, what they add up to by app or by
 /// project, or what the safeguard is watching.
 public enum ListView: String, CaseIterable, Sendable {
-    case processes, apps, projects, safeguard
+    case processes, apps, projects, safeguard, mine, sensors
     /// All that is said about a list, one row each.
     private var spec: (name: String, symbol: String, hint: String, hasRows: Bool) {
         switch self {
@@ -21,6 +21,8 @@ public enum ListView: String, CaseIterable, Sendable {
         case .apps:      return ("Apps", "square.grid.2x2", PanelHints.groupByApp, true)
         case .projects:  return ("Projects", "folder", PanelHints.groupByProject, true)
         case .safeguard: return ("Safeguard", "shield.lefthalf.filled", PanelHints.safeguard, false)
+        case .mine:      return ("Mine", "person.fill", PanelHints.mine, false)
+        case .sensors:   return ("Sensors", "thermometer.medium", PanelHints.sensors, false)
         }
     }
     public var displayName: String { spec.name }
@@ -28,8 +30,18 @@ public enum ListView: String, CaseIterable, Sendable {
     var hint: String { spec.hint }
     /// It lists processes, so it can be sorted, searched and stepped through.
     var hasRows: Bool { spec.hasRows }
-    /// The ones on this Mac: the safeguard has a list only where one runs.
-    static var shown: [ListView] { allCases.filter { $0 != .safeguard || Safeguard.exists } }
+    /// The ones on this Mac: the safeguard and its switch only where zrecover has them,
+    /// and the sensors until the Mac says it has none.
+    @MainActor static var shown: [ListView] {
+        allCases.filter {
+            switch $0 {
+            case .safeguard: return Safeguard.exists
+            case .mine:      return MineModel.shared.state != nil
+            case .sensors:   return !SensorModel.shared.isAbsent
+            default:         return true
+            }
+        }
+    }
 }
 
 @MainActor

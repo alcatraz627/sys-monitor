@@ -50,8 +50,9 @@ struct PanelRootView: View {
     @StateObject var ports = PortModel()
     @ObservedObject var safeguard = SafeguardModel.shared
     @ObservedObject var paused = PauseModel.shared
-    /// Held, not observed: only its own row redraws.
-    let mine = MineModel.shared
+    @ObservedObject var mine = MineModel.shared
+    /// Held, not observed: only its own tab redraws.
+    let sensors = SensorModel.shared
     @State var diagnosis = DiagnosisState.idle
     var onShowSafeguard: (() -> Void)? = nil
 
@@ -178,9 +179,9 @@ struct PanelRootView: View {
         if view == .safeguard { safeguard.ask() }
     }
 
-    /// What the list shows. A Mac without the safeguard has no list for it.
+    /// The tab shown. One this Mac does not have gives way to the processes.
     var view: ListView {
-        settings.listView == .safeguard && !Safeguard.exists ? .processes : settings.listView
+        ListView.shown.contains(settings.listView) ? settings.listView : .processes
     }
 
     /// Names who is behind a metric, directly under its header, so a high

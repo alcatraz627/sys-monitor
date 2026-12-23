@@ -44,6 +44,19 @@ enum PanelFixture {
                      policy: policy, events: [slowed, stopped, warned], pending: soon ? [next] : [], slowed: [slowed])
     }
 
+    /// A laptop at work, or at rest.
+    static func sensors(hot: Bool) -> SensorReading {
+        let k = hot ? 1.0 : 0.0
+        func h(_ calm: Double, _ busy: Double, _ over: Double, _ n: Int) -> SensorReading.Heat { .init(average: calm + (busy - calm) * k, hottest: calm + (busy - calm) * k + over, count: n) }
+        return SensorReading(heat: [.cpu: h(46, 88, hot ? 13 : 4, 61), .gpu: h(43, 78, 2, 45), .ssd: h(36, 47, 0, 3), .wifi: h(41, 66, 0, 1), .battery: h(30, 34, 0.6, 3),
+                                    .airLeft: h(38, 61, 0, 1), .airRight: h(37, 58, 0, 1), .shell: h(26, 32, 3, 2)],
+                             fans: hot ? [.init(rpm: 6_340, least: 2_317, most: 7_826), .init(rpm: 6_890, least: 2_317, most: 7_826)] : [.init(rpm: 0, least: 2_317, most: 7_826), .init(rpm: 0, least: 2_317, most: 7_826)],
+                             draw: hot ? 64.5 : 7.4, input: hot ? 71 : nil)
+    }
+    /// One fan and no battery.
+    static let desktopSensors = SensorReading(heat: [.cpu: .init(average: 58, hottest: 66, count: 20), .gpu: .init(average: 49, hottest: 50, count: 12), .ssd: .init(average: 41, hottest: 41, count: 2)],
+                                              fans: [.init(rpm: 1_700, least: 1_000, most: 4_900)], draw: 31)
+
     static func leftovers(now: Date = Date()) -> [Leftover] {
         [("Gradle", "Android build", "hammer", 1_442, 3.0, 1), ("server.js", "node in web-shop", "curlybraces", 763, 52, 4),
          ("a-very-long-script-name-that-has-to-truncate.py", "python in web-shop", "curlybraces", 96, 0.7, 2)]

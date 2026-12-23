@@ -1974,13 +1974,49 @@ func runSelfTest() -> Int32 {
     do {
         func read(_ s: String) -> Mine? { Mine.read(Data(s.utf8)) }
         let hour = read(#"{"on": true, "why": "owner", "from": 1000, "until": 4600, "booked": null, "slowed": 3}"#)
-        check("an hour says what is left and what is slowed", hour?.choice == .hour && hour?.says(now: 2_100) == "41m left" && hour?.slowed == 3, hour?.says(now: 2_100) ?? "nil")
-        check("the last minute is not 0 left", hour?.says(now: 4_590) == "Ending")
+        check("an hour says what is left", hour?.says(until: hour?.until, now: 2_100) == "41m left" && hour?.slowed == 3 && hour?.startedBy == nil, "\(String(describing: hour))")
+        check("the last minute is not 0 left", hour?.says(until: 4_600, now: 4_590) == "Ending")
         let game = read(#"{"on": true, "why": "Frostpunk", "from": 1000, "until": null, "booked": null, "slowed": 0}"#)
-        check("a round a game began names the game", game?.choice == .on && game?.says(now: 2_000) == "Frostpunk")
+        check("a round a game began names the game", game?.startedBy == "Frostpunk" && game?.until == nil)
         let off = read(#"{"on": false, "why": null, "from": null, "until": null, "booked": {"from": 9000, "until": 12600}, "slowed": 0}"#)
-        check("off with a round booked says from when", off?.choice == .off && off?.says(now: 2_000).hasPrefix("From ") == true)
-        check("an older zrecover shows no switch", read(#"{"ok": false, "error": "unknown command 'mine'"}"#) == nil && read("") == nil)
+        check("off with a round booked keeps the booking", off?.on == false && off?.booked == .init(from: 9_000, until: 12_600))
+        check("an older zrecover shows no tab", read(#"{"ok": false, "error": "unknown command 'mine'"}"#) == nil && read("") == nil)
+        check("the end is passed on to the second", Mine.command(on: true, until: 4_600, now: 1_000) == ["mine", "3600s"] && Mine.command(on: true, until: nil, now: 1) == ["mine"]
+              && Mine.command(on: true, until: 5, now: 9) == ["mine", "1s"] && Mine.command(on: false, until: 9, now: 1) == ["mine", "off"])
+
+        var utc = Calendar(identifier: .gregorian); utc.timeZone = TimeZone(identifier: "UTC")!
+        let ten = Date(timeIntervalSince1970: 1_798_063_200)     // 22:00
+        func typed(_ s: String) -> Int? { Mine.time(typed: s, now: ten, calendar: utc).map { ($0 - 1_798_063_200) / 60 } }
+        check("a time is read the ways people type it", ["23:30", "2330", "11:30 pm", "1130PM", "23.30"].map(typed) == [90, 90, 90, 90, 90] && typed("9") == 660 && typed("12 am") == 120, "\(["23:30", "2330", "11:30 pm", "1130PM", "23.30", "9", "12 am"].map(typed))")
+        check("a time gone by is tomorrow's", typed("21:59") == 1_439)
+        check("anything else is not a time", ["", ":", "25:00", "12:60", "13 pm", "0 am", "abc", "-1", "12:3:4", "\u{0664}"].allSatisfy { typed($0) == nil })
+        check("steps go from the end there is, or from a round time", Mine.moved(10_000, by: -15, now: 5_000) == 9_100 && Mine.moved(nil, by: 60, now: 1_001) == 4_800)
+        check("and never into the past or past a day", Mine.moved(5_200, by: -60, now: 5_000) == 5_060 && Mine.moved(nil, by: 6_000, now: 0) == 86_400)
+
+        let desk = #"{"watch": {"beat": 995}, "slots": [{"who": "sb", "start": 900, "end": 1500}, {"who": "old", "start": 1, "end": 900}], "queue": [{"who": "vb", "from": 4000, "secs": 600}, {"who": "lm", "secs": 60}]}"#
+        let turns = AgentTurn.read(Data(desk.utf8), now: 1_000)
+        check("agents' turns are read, and one with no time only counts", turns.turns == [.init(who: "sb", from: 900, until: 1_500, held: true), .init(who: "vb", from: 4_000, until: 4_600, held: false)] && turns.waiting == 1)
+        check("and nothing is said once s4s has stopped", AgentTurn.read(Data(desk.utf8), now: 1_300).turns.isEmpty && AgentTurn.read(nil, now: 1).waiting == 0)
+        check("the strip shows six hours, or as far as it needs", HoursAhead.span(until: nil, turns: [], now: 0) == 21_600 && HoursAhead.span(until: 28_800, turns: [], now: 0) == 32_400
+              && HoursAhead.span(until: 86_400, turns: [], now: 0) == 90_000)
+    }
+
+    print("Sensors")
+    do {
+        typealias R = SensorReading
+        check("a sensor is named for the part it sits on, or left out", ["Tp0G", "Tg1c", "TH0x", "TB1T", "TaLP", "Ts0P", "Ts0K", "TVD0", "TB0X"].map(R.part)
+              == [.cpu, .gpu, .ssd, .battery, .airLeft, .shell, nil, nil, nil])
+        check("sensors that are asleep do not count", R.heat([0, 80, 90, -9_201, 200]) == .init(average: 85, hottest: 90, count: 2) && R.heat([0, .nan]) == nil)
+        check("a fan at its slowest reads 0 and at its fastest 1", R.Fan(rpm: 2_000, least: 2_000, most: 8_000).share == 0 && R.Fan(rpm: 9_000, least: 2_000, most: 8_000).share == 1 && R.Fan(rpm: 0, least: 0, most: 0).share == 0)
+        check("degrees follow the Mac's own region", SensorsView.degrees(100, fahrenheit: true) == "212\u{00B0}" && SensorsView.degrees(33.6, fahrenheit: false) == "34\u{00B0}")
+        check("a warm battery is as warm as a hot chip", SensorsView.warmth(.battery, 46) == 1 && SensorsView.warmth(.cpu, 46) < 0.2)
+        if let live = SensorReader() {
+            let a = live.read(), began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+            _ = live.read()
+            let ms = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e6
+            check("this Mac's sensors answer with what a Mac can be", !a.heat.isEmpty && a.heat.values.allSatisfy { $0.average > 5 && $0.hottest < 130 } && a.fans.allSatisfy { $0.rpm >= 0 && $0.rpm < 12_000 }, "\(a)")
+            check("one reading costs under 15 ms", ms < 15, String(format: "%.1f ms", ms))
+        }
     }
 
     print("zrecover")

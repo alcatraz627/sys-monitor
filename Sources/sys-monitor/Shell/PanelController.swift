@@ -101,6 +101,8 @@ final class PanelController {
     /// flow so the dropdown gets out of the way before the settings window
     /// opens.
     func close() {
+        MineModel.shared.panelClosed()
+        SensorModel.shared.stop()
         // The pin deliberately SURVIVES close: it's the user's standing
         // preference for how the panel behaves, and resetting it here
         // would force re-pinning on every open.
@@ -419,8 +421,8 @@ final class PanelController {
     /// Letters came before the find box had the keyboard, and are already in it.
     private var typedAhead = false
 
-    /// The safeguard's list has no rows to find, sort or step through.
-    private var listHasRows: Bool { settings.listView.hasRows || !Safeguard.exists }
+    /// Some tabs have no rows to find, sort or step through.
+    private var listHasRows: Bool { settings.listView.hasRows || !ListView.shown.contains(settings.listView) }
 
     /// True when the panel used the key.
     func handle(_ e: NSEvent) -> Bool {

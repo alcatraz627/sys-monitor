@@ -122,7 +122,9 @@ struct GraphView: View {
             let center = (lo + hi) / 2
             let pad = span * 0.1
             let low  = max(0, center - span / 2 - pad)
-            let high = min(1, center + span / 2 + pad)
+            let top = center + span / 2 + pad
+            // A share stops at the whole. Degrees and watts do not.
+            let high = hi <= 1 ? min(1, top) : top
             return low...high
         }
     }

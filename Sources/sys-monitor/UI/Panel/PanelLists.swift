@@ -5,30 +5,24 @@ extension PanelRootView {
     var processSection: some View {
         let list = rowMaker.answer(rowRequest, from: store.snapshot.processes)
         return VStack(alignment: .leading, spacing: DesignTokens.Space.xs) {
-            MineRow(model: mine)
-            HStack(spacing: DesignTokens.Space.xs) {
-                TintTabs(tabs: viewTabs, selection: Binding(get: { view }, set: { settings.listView = $0 }), fills: true)
-                IconAction("magnifyingglass", findShown ? .accentColor : .secondary, findShown ? PanelHints.closeFind : PanelHints.openFind) {
-                    if findShown { panelState.endFind() } else { openFind() }
-                }
-            }
+            TintTabs(tabs: viewTabs, selection: Binding(get: { view }, set: { settings.listView = $0 }), fills: true, stacked: true)
             // One gives way to the other in the same place.
             ZStack(alignment: .top) {
-                if view == .safeguard {
-                    SafeguardView(model: safeguard) { (onShowSafeguard ?? onShowSettings)() }
-                        .transition(Motion.swap)
-                } else {
-                    rowsBelow(list).transition(Motion.swap)
+                switch view {
+                case .safeguard: SafeguardView(model: safeguard) { (onShowSafeguard ?? onShowSettings)() }.transition(Motion.swap)
+                case .mine:      MineView(model: mine).transition(Motion.swap)
+                case .sensors:   SensorsView(model: sensors).transition(Motion.swap)
+                default:         rowsBelow(list).transition(Motion.swap)
                 }
             }
-            .animation(Motion.slow, value: view == .safeguard)
+            .animation(Motion.slow, value: view)
             .animation(Motion.slow, value: findShown)
         }
         // The marker sits at the foot of the section, over the empty end of the
         // coverage line, so it never covers a row and the filter box in the
         // header keeps its width.
         .overlay(alignment: .bottomTrailing) {
-            if slowRefresh, view != .safeguard {
+            if slowRefresh, view.hasRows {
                 HStack(spacing: 4.pt) {
                     ProgressView().controlSize(.mini).frame(width: 12.pt, height: 12.pt)
                     Text("Reading")
@@ -95,10 +89,15 @@ extension PanelRootView {
             if findShown { searchField.transition(Motion.arrive) }
             // Each tab carries its own metric's level, so the row is a small
             // reading of the Mac as well as a way to sort.
+            HStack(spacing: DesignTokens.Space.xs) {
             TintTabs(tabs: availableSorts.map { s in
                 .init(id: s, label: s.segmentLabel, symbol: s.symbol, tint: ProcessList.tint(s),
                       level: level(of: s), hint: sortHint(s))
             }, selection: Binding(get: { sortBy }, set: { setSortBy($0) }), fills: true)
+                IconAction("magnifyingglass", findShown ? .accentColor : .secondary, findShown ? PanelHints.closeFind : PanelHints.openFind) {
+                    if findShown { panelState.endFind() } else { openFind() }
+                }
+            }
             ProcessList(metric: store.snapshot.processes, list: list, sortBy: sortBy,
                         expandedPids: $expandedPids, triedLookup: $triedLookup,
                         pidPath: $pidPath, pidIcon: $pidIcon, ports: ports)
@@ -117,7 +116,7 @@ extension PanelRootView {
 
     /// Shows the find box and puts the keyboard in it, from any list.
     func openFind() {
-        if view == .safeguard { settings.listView = .processes }
+        if !view.hasRows { settings.listView = .processes }
         panelState.finding = true
         // It has to be there before it can take the keyboard.
         DispatchQueue.main.async { searching = true }
@@ -134,6 +133,15 @@ extension PanelRootView {
             tabs.append(.init(id: .safeguard, label: "Safeguard", symbol: soon == nil ? ListView.safeguard.symbol : "exclamationmark.shield.fill",
                               tint: soon == nil ? .green : .red, alarm: soon != nil,
                               hint: soon.map { "\($0.event.name) is about to be stopped" } ?? PanelHints.safeguard))
+        }
+        if let m = mine.state {
+            // Its colour stays while it is on, and its foot runs down with the time left.
+            let left = m.until.map { end in Double(max(end - mine.now, 0)) / Double(max(end - (m.from ?? mine.now), 1)) }
+            tabs.append(.init(id: .mine, label: "Mine", symbol: m.on ? "person.fill.checkmark" : ListView.mine.symbol, tint: MineView.tint,
+                              level: m.on ? left ?? 1 : nil, alarm: m.on, hint: PanelHints.mine))
+        }
+        if ListView.shown.contains(.sensors) {
+            tabs.append(.init(id: .sensors, label: "Sensors", symbol: ListView.sensors.symbol, tint: .orange, hint: PanelHints.sensors))
         }
         return tabs
     }

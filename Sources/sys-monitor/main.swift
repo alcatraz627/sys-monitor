@@ -439,7 +439,10 @@ MainActor.assumeIsolated {
             var cursor: Double? = nil
             var leftovers: [Leftover] = []
             var guarding = false
-            var mine: Mine? = nil
+            var mine: (mine: Mine, turns: [AgentTurn], waiting: Int)? = nil
+            var choosing = false
+            var sensors: SensorReading? = nil
+            var spot: SensorsView.Spot? = nil
             var soon = false
             var paused = false
             var open: Int32? = nil
@@ -593,12 +596,22 @@ MainActor.assumeIsolated {
         cases.append(PanelCase(name: "safeguard", snap: plain, expanded: [], sort: .cpu, view: .safeguard, guarding: true))
         cases.append(PanelCase(name: "safeguard-soon", snap: plain, expanded: [], sort: .cpu, view: .safeguard, guarding: true, soon: true))
         cases.append(PanelCase(name: "safeguard-alarm", snap: plain, expanded: [], sort: .cpu, guarding: true, soon: true))
-        let hourOn = Int(Date().timeIntervalSince1970)
-        cases.append(PanelCase(name: "mine-off", snap: plain, expanded: [], sort: .cpu, guarding: true, mine: Mine()))
-        cases.append(PanelCase(name: "mine-hour", snap: plain, expanded: [], sort: .cpu, guarding: true, mine: Mine(on: true, until: hourOn + 2_530, slowed: 6)))
-        cases.append(PanelCase(name: "mine-game", snap: plain, expanded: [], sort: .cpu, guarding: true, mine: Mine(on: true, startedBy: "Kerbal Space Program", slowed: 12)))
-        cases.append(PanelCase(name: "mine-booked", snap: plain, expanded: [], sort: .cpu, guarding: true, mine: Mine(booked: .init(from: hourOn + 7_200, until: hourOn + 10_800))))
-        cases.append(PanelCase(name: "mine-large", snap: plain, expanded: [], sort: .cpu, size: .large, guarding: true, mine: Mine(on: true, until: hourOn + 5_400, slowed: 14)))
+        let t0 = Int(Date().timeIntervalSince1970)
+        let turns = [AgentTurn(who: "sb", from: t0 - 200, until: t0 + 900, held: true), AgentTurn(who: "idream-audit-monthly", from: t0 + 7_200, until: t0 + 9_000, held: false)]
+        func mine(_ name: String, _ m: Mine, _ turns: [AgentTurn] = [], waiting: Int = 0, choosing: Bool = false, view: ListView = .mine, size: UISize = .medium) {
+            cases.append(PanelCase(name: "mine-" + name, snap: plain, expanded: [], sort: .cpu, size: size, view: view, guarding: true, mine: (m, turns, waiting), choosing: choosing))
+        }
+        mine("off", Mine())
+        mine("on", Mine(on: true, from: t0 - 1_000, until: t0 + 8_130, slowed: 6), turns, waiting: 2)
+        mine("choosing", Mine(on: true, from: t0 - 1_000, until: t0 + 8_130, slowed: 6), turns, choosing: true)
+        mine("game", Mine(on: true, startedBy: "Kerbal Space Program", from: t0 - 900, slowed: 12))
+        mine("booked", Mine(booked: .init(from: t0 + 7_200, until: t0 + 10_800)))
+        mine("elsewhere", Mine(on: true, from: t0 - 3_000, until: t0 + 4_000, slowed: 3), view: .processes)
+        mine("largest", Mine(on: true, from: t0 - 1_000, until: t0 + 8_130, slowed: 6), turns, choosing: true, size: .largest)
+        cases.append(PanelCase(name: "sensors-hot", snap: plain, expanded: [], sort: .cpu, view: .sensors, guarding: true, mine: (Mine(), [], 0), sensors: PanelFixture.sensors(hot: true)))
+        cases.append(PanelCase(name: "sensors-calm", snap: plain, expanded: [], sort: .cpu, view: .sensors, guarding: true, mine: (Mine(), [], 0), sensors: PanelFixture.sensors(hot: false), spot: .part(.battery)))
+        cases.append(PanelCase(name: "sensors-desktop", snap: plain, expanded: [], sort: .cpu, view: .sensors, sensors: PanelFixture.desktopSensors, spot: .power))
+        cases.append(PanelCase(name: "sensors-largest", snap: plain, expanded: [], sort: .cpu, size: .largest, view: .sensors, guarding: true, mine: (Mine(), [], 0), sensors: PanelFixture.sensors(hot: true), spot: .fans))
         cases.append(PanelCase(name: "paused", snap: plain, expanded: [], sort: .cpu, paused: true))
         for (name, looks) in [("look-studio", Looks(graph: .columns, bar: .peaks, cores: .columns)), ("look-board", Looks(graph: .dots, bar: .segments, cores: .bars)),
                               ("look-map", Looks(graph: .contour, bar: .solid, cores: .tiles)), ("look-night", Looks(graph: .neon, bar: .glow, cores: .columns))] {
@@ -632,6 +645,10 @@ MainActor.assumeIsolated {
             Safeguard.pretend = c.guarding
             SafeguardModel.fixture = PanelFixture.safeguard(soon: c.soon)
             MineModel.fixture = c.mine
+            MineView.previewChoosing = c.choosing
+            SensorModel.shared.stop()
+            SensorModel.fixture = c.sensors ?? PanelFixture.sensors(hot: false)
+            SensorsView.previewSpot = c.spot
             if c.mine != nil { MineModel.shared.look() } else { MineModel.shared.forget() }
             SafeguardView.previewOpen = c.soon ? nil : SafeguardModel.fixture?.events[1].id
             ProcessList.previewOpen = c.open

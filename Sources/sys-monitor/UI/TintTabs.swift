@@ -66,7 +66,7 @@ struct TintTabs<ID: Hashable>: View {
             .lineLimit(1)
             // A name is never cut: what room is over is shared, not the whole.
             .fixedSize(horizontal: true, vertical: false)
-            .padding(.horizontal, stacked ? 2.pt : 7.pt)
+            .padding(.horizontal, stacked ? 1.pt : 7.pt)
             .frame(maxWidth: fills ? .infinity : nil)
             .frame(height: height)
             .background {
