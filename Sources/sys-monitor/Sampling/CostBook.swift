@@ -27,12 +27,14 @@ struct CostBook {
     }
 
     /// The outermost app bundle a program belongs to, when it may be one of the
-    /// owner's own: under their home folder, and not a build.
+    /// owner's own: in their Applications folder, or kept out of sight by a tool.
+    /// A copy in a project folder is a build being tried. It has the same id, and
+    /// its use would be added to the app's own.
     static func bundle(of path: String, home: String = NSHomeDirectory()) -> String? {
         guard path.hasPrefix(home + "/"), let end = path.range(of: ".app/") else { return nil }
         let app = String(path[..<end.lowerBound]) + ".app"
         let inside = app.dropFirst(home.count + 1).split(separator: "/")
-        guard inside.first != "Library", !inside.contains(where: { elsewhere.contains(String($0)) }) else { return nil }
+        guard let first = inside.first, first == "Applications" || first.hasPrefix("."), !inside.contains(where: { elsewhere.contains(String($0)) }) else { return nil }
         return app
     }
 

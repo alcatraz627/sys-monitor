@@ -187,9 +187,13 @@ final class PanelController {
         // already up to date.
         feed(panel)
         panelState.tight = false
-        panel.onTooTall = { [weak panelState] in
+        panel.onTooTall = { [weak panelState, weak panel] in
             // Not during the layout pass that found it out.
-            DispatchQueue.main.async { if panelState?.tight == false { panelState?.tight = true } }
+            DispatchQueue.main.async {
+                guard panelState?.tight == false else { return }
+                panelState?.tight = true
+                panel?.contentMayHaveChanged(settling: true)
+            }
         }
         sectionFeed = settings.$expandedSections.dropFirst().sink { [weak self, weak panel] _ in
             // Published before the change lands, so wait for it.

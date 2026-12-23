@@ -1548,9 +1548,9 @@ func runSelfTest() -> Int32 {
         let home = "/Users/x", at = Date(timeIntervalSince1970: 1_800_000_000)
         check("only the owner's own apps count, by their outermost bundle",
               CostBook.bundle(of: "/Users/x/Applications/A.app/Contents/PlugIns/W.appex/Contents/MacOS/W", home: home) == "/Users/x/Applications/A.app"
-              && CostBook.bundle(of: "/Users/x/Code/a/A.app/Contents/Frameworks/B.app/Contents/MacOS/B", home: home) == "/Users/x/Code/a/A.app"
+              && CostBook.bundle(of: "/Users/x/Applications/A.app/Contents/Frameworks/B.app/Contents/MacOS/B", home: home) == "/Users/x/Applications/A.app"
               && CostBook.bundle(of: "/Users/x/.config/lm/D.app/Contents/MacOS/D", home: home) == "/Users/x/.config/lm/D.app"
-              && ["/Applications/C.app/Contents/MacOS/C", "/Users/x/Library/D.app/Contents/MacOS/D", "/Users/x/r/.build/E.app/Contents/MacOS/E",
+              && ["/Applications/C.app/Contents/MacOS/C", "/Users/x/Code/a/A.app/Contents/MacOS/A", "/Users/x/Library/D.app/Contents/MacOS/D", "/Users/x/r/.build/E.app/Contents/MacOS/E",
                   "/Users/x/r/node_modules/F.app/Contents/MacOS/F", "/Users/x/bin/tool"].allSatisfy { CostBook.bundle(of: $0, home: home) == nil })
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("costs-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }

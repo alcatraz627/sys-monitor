@@ -113,7 +113,7 @@ final class DropPanel: NSPanel {
     /// That is what shipped, and `--probe-resize` could not see it: its content
     /// check asserts content >= window, which an oversized content satisfies.
     ///
-    /// Growing only. A section that closes leaves the room behind rather than
+    /// Growing only, up to the screen. A section that closes leaves the room behind rather than
     /// snapping the window shut under the pointer.
     var fitsContentHeight = false
 
@@ -152,12 +152,14 @@ final class DropPanel: NSPanel {
         let natural = needed
         if natural > ceiling + 0.5 { onTooTall?() }
         let need = min(natural, ceiling)
-        guard need > frame.height + 0.5 else { return }
+        // Before its sections scroll, the content itself can hold the window taller than the screen.
+        guard need > frame.height + 0.5 || frame.height > ceiling + 0.5 else { return }
         isFittingContent = true
         defer { isFittingContent = false }
         var r = frame
-        r.origin.y = r.maxY - need
-        r.size.height = need
+        let height = max(need, min(frame.height, ceiling))
+        r.origin.y = r.maxY - height
+        r.size.height = height
         setFrame(r, display: true)
     }
 

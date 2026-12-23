@@ -2,6 +2,13 @@
 
 Newest first. The version is in `VERSION`. `RELEASING.md` has the release steps.
 
+## Unreleased
+
+### Fixed
+- What your apps cost counts only the installed copy. Builds being tried carried the same name, and their
+  memory and CPU were added to the app.
+- On a short screen the panel never outgrows it, whatever the text size.
+
 ## 1.9.0 (2026-12-23)
 
 ### Added
