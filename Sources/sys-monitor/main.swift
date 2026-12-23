@@ -1209,6 +1209,21 @@ MainActor.assumeIsolated {
         exit(0)
     }
 
+    // What was asked for is none of the above, and starting the app is no answer to it.
+    if let what = CommandLine.arguments.dropFirst().first(where: { $0 == "-h" || ($0.hasPrefix("--") && $0 != "--dev-autoquit") }) {
+        if what != "-h", what != "--help" { FileHandle.standardError.write(Data("sys-monitor: no such command as \(what)\n\n".utf8)) }
+        print("""
+        sys-monitor                       start the app, or show the one that runs
+        sys-monitor --diagnose            what is wrong and what is behind it; --json for data
+        sys-monitor --why <pid, name, :port>   what happened to a process in the past 7 days
+        sys-monitor --who <pid, :port>    what a process is, in plain words
+        sys-monitor --json [--hours 24]   every reading, with history
+        sys-monitor --left-behind         what closed sessions left running
+        sys-monitor --self-test           run every check
+        """)
+        exit(what == "-h" || what == "--help" ? 0 : 2)
+    }
+
     if SingleInstance.handOver() { exit(0) }
 
     let app = NSApplication.shared

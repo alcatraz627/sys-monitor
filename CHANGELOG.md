@@ -13,6 +13,7 @@ Newest first. The version is in `VERSION`. `RELEASING.md` has the release steps.
 - Mine lists what agents run now and how many cores each takes, with a tortoise on the ones slowed.
 
 ### Fixed
+- `--help` lists the commands, and an unknown one says so. Both used to start the app.
 - What your apps cost counts only the installed copy. Builds being tried carried the same name, and their
   memory and CPU were added to the app.
 - On a short screen the panel never outgrows it, whatever the text size.
