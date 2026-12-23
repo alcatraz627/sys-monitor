@@ -246,6 +246,7 @@ struct SensorsView: View {
         case .part:  return Self.degrees(v) + (Self.isFahrenheit ? "F" : "C")
         case .fan:   return v < 1 ? "Off" : "\(Int((v / 10).rounded()) * 10) rpm"
         case .power: return Self.watts(v)
+        default:     return "\(Int((v * 100).rounded()))%"
         }
     }
 
@@ -272,6 +273,7 @@ struct SensorsView: View {
             parts.append(r.fans[i].isTurning ? "\(Int((r.fans[i].share * 100).rounded()))% of its full \(Int(r.fans[i].most)) rpm" : "Full speed is \(Int(r.fans[i].most)) rpm")
             if !r.fans[i].isTurning, let t = lastTurned(i) { parts.append(t) }
         case .power: parts.append(source(r))
+        default: break
         }
         return parts.isEmpty ? " " : parts.joined(separator: "  \u{00B7}  ")
     }
@@ -300,6 +302,7 @@ struct SensorsView: View {
             case .part:  return (6, .orange, { Self.degrees($0) })
             case .fan:   return (600, .secondary, { "\(Int(($0 / 10).rounded()) * 10)" })
             case .power: return (8, DesignTokens.powerTint, Self.watts)
+            default:     return (0.1, .secondary, { "\(Int(($0 * 100).rounded()))%" })
             }
         }()
         // A fan that has not turned is flat on the floor of its own full range, not of a made-up one.

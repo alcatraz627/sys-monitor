@@ -1159,6 +1159,9 @@ MainActor.assumeIsolated {
     // `statusItem.button?.window?.screen`, and no unit test can exercise it:
     // the window is created by AppKit when the item is added to the menu bar.
     // Creates a transient item, reads the accessor, and exits.
+    if let i = CommandLine.arguments.firstIndex(of: "--probe-mac"), i + 1 < CommandLine.arguments.count {
+        exit(MacProbe.run(into: CommandLine.arguments[i + 1]))
+    }
     if CommandLine.arguments.contains("--probe-room") {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.button?.title = "?"

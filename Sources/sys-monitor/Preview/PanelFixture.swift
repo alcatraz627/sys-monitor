@@ -60,7 +60,28 @@ enum PanelFixture {
                                     .charger: h(33, 57, 0, 1), .ssd: h(36, 47, 2, 2), .wifi: h(41, 66, 0, 1), .battery: h(30, 34, 1.2, 3), .display: .init(spots: screen),
                                     .airLeft: h(38, 61, 0, 1), .airRight: h(37, 58, 0, 1), .shell: h(26, 31, 2, 2)],
                              fans: hot ? [.init(rpm: 6_340, most: 7_826), .init(rpm: 6_890, most: 7_826)] : [.init(rpm: 0, most: 7_826), .init(rpm: 0, most: 7_826)],
-                             draw: hot ? 64.5 : 7.4, input: hot ? 71 : nil, pack: .init(volts: hot ? 12.9 : 11.8, cycles: 31, health: 89))
+                             draw: hot ? 64.5 : 7.4, input: hot ? 71 : nil, pack: .init(volts: hot ? 12.9 : 11.8, cycles: 31, health: 89), levels: levels(hot: hot))
+    }
+    /// What the rest of the Mac was doing then: a dock, a display and a mouse on the busy one, nothing plugged into the other.
+    static func levels(hot: Bool) -> SensorReading.Levels {
+        var l = SensorReading.Levels(charge: hot ? 83 : 46, isPluggedIn: hot, memory: hot ? 0.81 : 0.42, storage: 0.62, free: "1.5 TB", read: hot ? "212 MB/s" : "0 KB/s", written: hot ? "48 MB/s" : "12 KB/s")
+        l.cores = (0..<18).map { i in hot ? [0.95, 0.7, 0.32, 0.88, 0.5, 0.12][i % 6] * (i > 11 ? 1 : 0.8) : [0.08, 0.02, 0.15][i % 3] }
+        l.graphics = .init(whole: hot ? 0.64 : 0.05, drawing: hot ? 0.6 : 0.05, tiling: hot ? 0.31 : 0.02)
+        l.pools = .init(app: hot ? 31e9 : 18e9, wired: hot ? 9e9 : 6e9, squeezed: hot ? 15e9 : 3e9, all: 68.7e9)
+        (l.diskIn, l.diskOut, l.netIn, l.netOut, l.neural) = hot ? (212e6, 48e6, 3.1e6, 220e3, 1.2) : (0, 12e3, 2e3, 1e3, 0)
+        l.links.ports = Dictionary(uniqueKeysWithValues: MacLinks.Socket.allCases.map { ($0, .init(isConnected: false)) })
+        if hot {
+            l.links.ports[.magsafe] = .init(isConnected: true)
+            l.links.ports[.usbLeftBack] = .init(isConnected: true, carries: ["Thunderbolt", "USB 3", "USB 2"])
+            l.links.ports[.usbRight] = .init(isConnected: true, carries: ["USB 2"])
+            l.links.ports[.hdmi] = .init(isConnected: true, carries: ["DisplayPort"])
+            l.links.devices = [.init(name: "Desk Hub", speed: "10 Gb/s"), .init(name: "Studio Webcam", speed: "480 Mb/s"), .init(name: "A mouse with a very long name", speed: "12 Mb/s")]
+            (l.links.charger, l.links.volts, l.links.amps) = (.init(watts: 94, volts: 20, amps: 4.7), 19.9, 3.6)
+        }
+        l.links.wifi = .init(isOn: true, signal: hot ? -52 : -74, noise: -96, rate: hot ? 1_200 : 144, channel: 149, width: 80, power: 16, band: "5 GHz")
+        l.links.inputs = hot ? ["Travel Keyboard"] : []
+        l.links.batteryAmps = hot ? 0.9 : -0.6
+        return l
     }
     /// A laptop with other counts than the drawing has places for, and a charge nobody knows.
     static let oddSensors: SensorReading = {
@@ -76,6 +97,7 @@ enum PanelFixture {
         r.heat[.gpu] = .init(spots: r.heat[.gpu]!.spots.enumerated().map { $0.offset % 11 == 4 ? 0 : $0.element })   // some asleep
         for p in [SensorReading.Part.battery, .display, .shell, .charger, .wifi, .airLeft, .airRight] { r.heat[p] = nil }
         r.pack = nil
+        (r.levels.charge, r.levels.links) = (nil, .init())
         (r.fans, r.draw) = ([.init(rpm: 1_700, most: 4_900)], 31)
         return r
     }()

@@ -1,0 +1,386 @@
+import AppKit
+import Combine
+import simd
+import SwiftUI
+
+/// Where the 3D Mac is seen from, and what the hand on it is doing.
+///
+/// The drawing itself follows every step of the pointer. What SwiftUI lays over
+/// it, the names and the card, reads only `settled`, which changes when a
+/// movement ends, so that turning the Mac never lays the panel out again.
+@MainActor
+final class MacStage: ObservableObject {
+    /// Where the eye came to rest. The names and the card are placed by it.
+    @Published private(set) var settled = MacCamera.rest
+    /// The Mac is being turned, or is on its way somewhere.
+    @Published private(set) var isMoving = false
+    /// Graphics are there. False until they are, and for good on a Mac without them.
+    @Published var isReady = false
+    @Published var hasFailed = false
+    /// The eye as it is now, and where it is on its way to.
+    private(set) var pose = MacCamera.rest
+    private var road: (from: MacCamera, to: MacCamera, start: TimeInterval)?
+    private(set) var isHeld = false
+    private var size = CGSize(width: 344, height: 286)
+    private var isLaptop = true
+    private var home = MacCamera.rest
+    static let lid: Float = 1.80
+    /// Asks the view for a picture.
+    var wake: () -> Void = {}
+
+    /// 1 for the whole Mac, and more the closer the eye is.
+    var zoom: Float { home.distance / settled.distance }
+    var isHome: Bool { abs(settled.distance / home.distance - 1) < 0.01 && settled == home }
+
+    func fit(_ size: CGSize, isLaptop: Bool) {
+        guard size.width > 1, size.height > 1, size != self.size || isLaptop != self.isLaptop || home == .rest else { return }
+        let wasHome = pose == home || home == .rest
+        (self.size, self.isLaptop) = (size, isLaptop)
+        home = MacCamera.rest.fitted(MacModel.corners(isLaptop: isLaptop, lid: Self.lid), aspect: Float(size.width / size.height))
+        if wasHome { (pose, settled, road) = (home, home, nil) }
+        wake()
+    }
+
+    // MARK: Moving
+
+    /// The hand took hold, and whatever was on its way stops where it is.
+    func hold() { road = nil; isHeld = true; if !isMoving { isMoving = true } }
+    func letGo() { isHeld = false; settle() }
+    private func settle() {
+        guard road == nil, !isHeld else { return }
+        if settled != pose { settled = pose }
+        if isMoving { isMoving = false }
+    }
+    private func put(_ c: MacCamera) {
+        var c = c.held()
+        c.distance = min(max(c.distance, home.distance / 7), home.distance * 1.15)
+        pose = c
+        wake()
+    }
+
+    func turn(_ dx: CGFloat, _ dy: CGFloat) {
+        var c = pose
+        c.yaw -= Float(dx) * 0.0078
+        c.pitch += Float(dy) * 0.0056
+        put(c)
+    }
+    func slide(_ dx: CGFloat, _ dy: CGFloat) { put(pose.slid(dx, dy, in: size)) }
+    /// Nearer or farther, with what is under the pointer staying under it.
+    func zoom(by k: CGFloat, at p: CGPoint) {
+        var c = pose
+        let before = c.floor(p, in: size)
+        c.distance = min(max(c.distance / Float(k), home.distance / 7), home.distance * 1.15)
+        if let a = before, let b = c.floor(p, in: size), k > 1 || c.distance < home.distance { c.target += a - b }
+        // Going back out it comes home by itself, so that the Mac is never left in a corner.
+        let far = min(max((c.distance / home.distance - 0.55) / 0.45, 0), 1)
+        if k < 1 { c.target += (home.target - c.target) * far * 0.35 }
+        put(c)
+    }
+    func travel(to c: MacCamera) {
+        let c = c.held()
+        isHeld = false
+        guard !Motion.still else { pose = c; road = nil; settle(); return wake() }
+        road = (pose, c, monoSeconds())
+        if !isMoving { isMoving = true }
+        wake()
+    }
+    func goHome() { travel(to: home) }
+    /// Brings a place to the middle, no nearer and no farther.
+    func look(at p: SIMD3<Float>) { var c = pose; c.target = p; travel(to: c) }
+    /// A step nearer or farther, from a button or a key, about what is picked.
+    func step(_ k: Float, about p: SIMD3<Float>?) {
+        var c = road?.to ?? pose
+        c.distance = min(max(c.distance / k, home.distance / 7), home.distance * 1.15)
+        if k > 1, let p { c.target += (p - c.target) * 0.5 } else if k < 1 { c.target += (home.target - c.target) * 0.4 }
+        travel(to: c)
+    }
+    func turn(by yaw: Float, _ pitch: Float) { var c = road?.to ?? pose; c.yaw += yaw; c.pitch += pitch; travel(to: c) }
+
+    /// Moves along the road. True while there is more of it.
+    func advance(_ now: TimeInterval) -> Bool {
+        guard let r = road else { return isHeld }
+        let t = Float(min(max((now - r.start) / (Motion.slowTime * 1.6), 0), 1)), eased = 1 - pow(1 - t, 3)
+        pose = r.from.towards(r.to, eased)
+        if t >= 1 { (pose, road) = (r.to, nil); settle(); return false }
+        return true
+    }
+    /// How much of the case and keyboard shows from here. They give way as the eye comes close.
+    var shell: Float { min(max((pose.distance / home.distance - 0.34) / 0.4, 0.06), 1) }
+
+    // MARK: Finding
+
+    /// What is under a point of the picture. A thing too small to hit gives way to the part it belongs to.
+    func find(_ p: CGPoint, in things: [MacModel.Thing]) -> (spot: SensorSpot, place: Int?)? {
+        let from = pose.eye, way = pose.ray(p, in: size), back = MacRenderer.lid(Self.lid).inverse
+        let lidFrom = (back * SIMD4(from, 1)).xyz, lidWay = (back * SIMD4(way, 0)).xyz
+        var best: (t: Float, thing: MacModel.Thing)?
+        for s in things {
+            // A little is added round small things, so that a near miss counts.
+            let slack = Float(3 / max(pose.scale(at: s.middle, in: size), 0.01)), extra = SIMD3<Float>(repeating: min(slack, 2))
+            guard let t = MacCamera.hit(s.isOnLid ? lidFrom : from, s.isOnLid ? lidWay : way, middle: s.middle, size: s.size + extra), t < best?.t ?? .infinity else { continue }
+            best = (t, s)
+        }
+        guard let hit = best?.thing else { return nil }
+        let wide = CGFloat(min(hit.size.x, hit.size.z)) * pose.scale(at: hit.middle, in: size)
+        if case .core = hit.spot, wide < 9 { return (.part(.cpu), nil) }
+        if hit.spot == .part(.display) { return (hit.spot, cell(lidFrom, lidWay, hit)) }
+        // A place among many is picked only once it is large enough to aim at.
+        return (hit.spot, wide >= 6 ? hit.place : nil)
+    }
+    private func cell(_ from: SIMD3<Float>, _ way: SIMD3<Float>, _ screen: MacModel.Thing) -> Int? {
+        guard let t = MacCamera.hit(from, way, middle: screen.middle, size: screen.size) else { return nil }
+        let q = (from + way * t - screen.middle) / screen.size + 0.5
+        return min(max(Int(q.z * 3), 0), 2) * 5 + min(max(Int(q.x * 5), 0), 4)
+    }
+}
+
+extension SIMD4 where Scalar == Float { var xyz: SIMD3<Float> { SIMD3(x, y, z) } }
+
+extension MacCamera {
+    /// Where the eye looks at the level of the board, through a point of the picture.
+    func floor(_ p: CGPoint, in size: CGSize) -> SIMD3<Float>? {
+        let from = eye, way = ray(p, in: size)
+        guard way.y < -0.05 else { return nil }
+        let q = from + way * ((6 - from.y) / way.y)
+        return abs(q.x) < 260 && abs(q.z) < 200 ? q : nil
+    }
+    func slid(_ dx: CGFloat, _ dy: CGFloat, in size: CGSize) -> MacCamera {
+        var c = self
+        let k = Float(1 / max(scale(at: target, in: size), 0.01)), side = SIMD3(cos(yaw), 0, -sin(yaw)), away = SIMD3(sin(yaw), 0, cos(yaw))
+        c.target -= side * Float(dx) * k + away * Float(dy) * k / max(sin(pitch), 0.35)
+        return c
+    }
+}
+
+/// The Mac on screen: draws it, and takes the drag, the scroll, the pinch and the click.
+struct MacSceneView: NSViewRepresentable {
+    let model: MacModel
+    let stage: MacStage
+    var isDark: Bool
+    /// The panel can be seen. Out of sight nothing is drawn.
+    var isSeen: Bool
+    var lit: (part: Float, place: Float), isFocused: Bool
+    /// The turning of the fans and the beats on the wires. Off for a moment gone by.
+    var isLive: Bool
+    var fans: [Double]
+    /// Scrolling zooms. Off where the page itself has to scroll, and then only with ⌥ held.
+    var scrollZooms: Bool
+    var onHover: ((spot: SensorSpot, place: Int?)?, CGPoint?) -> Void
+    var onPick: ((spot: SensorSpot, place: Int?)?, Int) -> Void
+
+    func makeNSView(context: Context) -> MacSceneNSView { MacSceneNSView(stage) }
+    func updateNSView(_ v: MacSceneNSView, context: Context) {
+        (v.onHover, v.onPick, v.scrollZooms, v.isLive, v.isSeen) = (onHover, onPick, scrollZooms, isLive, isSeen)
+        v.show(model, isDark: isDark, lit: lit, isFocused: isFocused, fans: fans)
+    }
+    static func dismantleNSView(_ v: MacSceneNSView, coordinator: ()) { v.close() }
+}
+
+final class MacSceneNSView: NSView {
+    private let stage: MacStage
+    private var renderer: MacRenderer?
+    private var shapes = MacShapes(), things: [MacModel.Thing] = [], moment = MacMoment()
+    private var link: AnyObject?, clock: Timer?
+    private var last: TimeInterval = 0
+    private var needsPicture = true
+    private var isClosed = false
+    private var spin = [Double](repeating: 0, count: 2)
+    var onHover: ((spot: SensorSpot, place: Int?)?, CGPoint?) -> Void = { _, _ in }
+    var onPick: ((spot: SensorSpot, place: Int?)?, Int) -> Void = { _, _ in }
+    var scrollZooms = true
+    var isLive = true
+    var isSeen = true
+    /// Pictures a second while nobody touches it. The fans and the wires need no more.
+    static let idleRate = 20.0, handRate = 60.0
+    /// How many pictures were drawn, for the tests.
+    private(set) static var drawn = 0
+    /// One for every view that is up, and gone with the last of them.
+    private static weak var shared: MacRenderer?
+
+    init(_ stage: MacStage) {
+        self.stage = stage
+        super.init(frame: .zero)
+        wantsLayer = true
+        stage.wake = { [weak self] in self?.touch() }
+        if let r = Self.shared { attach(r) } else {
+            // Making it ready takes a tenth of a second or more, so not here.
+            Task.detached(priority: .userInitiated) { [weak self] in
+                let r = MacRenderer()
+                await MainActor.run { [weak self] in
+                    guard let self, !self.isClosed else { return }
+                    guard let r else { stage.hasFailed = true; return }
+                    Self.shared = r
+                    self.attach(r)
+                }
+            }
+        }
+    }
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+    override func makeBackingLayer() -> CALayer {
+        let l = CAMetalLayer()
+        (l.pixelFormat, l.isOpaque, l.framebufferOnly, l.maximumDrawableCount) = (MacRenderer.format, false, true, 2)
+        l.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
+        l.allowsNextDrawableTimeout = true
+        return l
+    }
+    private var metal: CAMetalLayer? { layer as? CAMetalLayer }
+    override var isFlipped: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
+
+    private func attach(_ r: MacRenderer) {
+        (renderer, metal?.device) = (r, r.device)
+        resize()
+        touch()
+        if !stage.isReady { stage.isReady = true }
+    }
+    func close() {
+        isClosed = true
+        rest()
+        (renderer, metal?.device) = (nil, nil)
+    }
+
+    func show(_ m: MacModel, isDark: Bool, lit: (part: Float, place: Float), isFocused: Bool, fans: [Double]) {
+        (shapes, things) = (m.shapes, m.things)
+        (moment.isDark, moment.part, moment.place, moment.dim) = (isDark, lit.part, lit.place, isFocused ? 0.55 : 0)
+        spin = (0..<2).map { fans.indices.contains($0) ? fans[$0] : 0 }
+        stage.fit(bounds.size, isLaptop: m.isLaptop)
+        touch()
+    }
+
+    override func setFrameSize(_ s: NSSize) { super.setFrameSize(s); resize() }
+    override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); resize() }
+    private func resize() {
+        guard let metal, bounds.width > 1 else { return }
+        let scale = window?.backingScaleFactor ?? 2
+        (metal.contentsScale, metal.drawableSize) = (scale, CGSize(width: (bounds.width * scale).rounded(), height: (bounds.height * scale).rounded()))
+        stage.fit(bounds.size, isLaptop: true)
+        touch()
+    }
+
+    // MARK: Drawing
+
+    private var isOut: Bool { isClosed || !isSeen || window == nil }
+    private var isAlive: Bool { isLive && !Motion.still && renderer != nil }
+    /// Something changed: one picture is owed.
+    func touch() { needsPicture = true; run() }
+
+    private func run() {
+        guard !isOut, renderer != nil else { return rest() }
+        if link == nil, clock == nil {
+            last = monoSeconds()
+            if #available(macOS 14, *) {
+                let l = displayLink(target: self, selector: #selector(step))
+                l.add(to: .main, forMode: .common)
+                link = l
+            } else {
+                let t = Timer(timeInterval: 1 / Self.handRate, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.step() } }
+                t.tolerance = 0.002
+                RunLoop.main.add(t, forMode: .common)
+                clock = t
+            }
+        }
+        pace()
+    }
+    private func pace() {
+        guard #available(macOS 14, *), let l = link as? CADisplayLink else { return }
+        let hz = Float(stage.isMoving || needsPicture ? Self.handRate : Self.idleRate)
+        if l.preferredFrameRateRange.preferred != hz { l.preferredFrameRateRange = .init(minimum: hz * 0.6, maximum: hz, preferred: hz) }
+    }
+    private func rest() {
+        if #available(macOS 14, *) { (link as? CADisplayLink)?.invalidate() }
+        clock?.invalidate()
+        (link, clock) = (nil, nil)
+    }
+
+    @objc private func step() {
+        guard !isOut, let renderer, let metal else { return rest() }
+        let now = monoSeconds(), gone = min(now - last, 0.1), moving = stage.advance(now)
+        guard moving || needsPicture || isAlive else { return rest() }
+        // Between two pictures nobody is waiting for, on a Mac whose clock runs faster than asked.
+        guard moving || needsPicture || gone >= 0.8 / Self.idleRate else { return }
+        last = now
+        if isAlive {
+            moment.seconds = Float((Double(moment.seconds) + gone).truncatingRemainder(dividingBy: 1_000))
+            moment.pulse = (moment.pulse + Float(gone) * 0.45).truncatingRemainder(dividingBy: 1)
+            for i in 0..<2 where spin[i] > 0.01 { moment.turns[i] = (moment.turns[i] + Float(gone * (0.8 + spin[i] * 2.6))).truncatingRemainder(dividingBy: 2 * .pi) }
+        }
+        (moment.camera, moment.lid, moment.shell) = (stage.pose, MacStage.lid, stage.shell)
+        renderer.load(shapes)
+        guard let d = metal.nextDrawable(), let work = renderer.draw(moment, into: d.texture) else { return }
+        work.present(d)
+        work.commit()
+        needsPicture = false
+        Self.drawn += 1
+        pace()
+    }
+
+    // MARK: The hand
+
+    private var pressed: CGPoint?, isDragging = false, hovered: CGPoint?
+    private func place(_ e: NSEvent) -> CGPoint { convert(e.locationInWindow, from: nil) }
+    private func hover(_ p: CGPoint?) {
+        hovered = p
+        guard !stage.isMoving else { return }
+        onHover(p.flatMap { stage.find($0, in: things) }, p)
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+    }
+    override func mouseMoved(with e: NSEvent) { hover(place(e)) }
+    override func mouseEntered(with e: NSEvent) { hover(place(e)) }
+    override func mouseExited(with e: NSEvent) { hover(nil) }
+
+    override func mouseDown(with e: NSEvent) { (pressed, isDragging) = (place(e), false) }
+    override func mouseDragged(with e: NSEvent) {
+        guard let from = pressed else { return }
+        let p = place(e)
+        if !isDragging {
+            guard hypot(p.x - from.x, p.y - from.y) > 3 else { return }
+            isDragging = true
+            onHover(nil, nil)
+            stage.hold()
+        }
+        if e.modifierFlags.contains(.shift) { stage.slide(p.x - from.x, p.y - from.y) } else { stage.turn(p.x - from.x, p.y - from.y) }
+        pressed = p
+    }
+    override func mouseUp(with e: NSEvent) {
+        defer { pressed = nil }
+        if isDragging { isDragging = false; stage.letGo(); return hover(place(e)) }
+        guard pressed != nil else { return }
+        onPick(stage.find(place(e), in: things), e.clickCount)
+    }
+
+    private var ending: DispatchWorkItem?
+    /// A scroll has no clear end on every mouse, so it ends when nothing has come for a moment.
+    private func endSoon() {
+        ending?.cancel()
+        let w = DispatchWorkItem { [weak self] in guard let self else { return }; self.stage.letGo(); self.hover(self.hovered) }
+        ending = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.14, execute: w)
+    }
+    /// Whose a scroll is, is settled when it starts and holds to its end.
+    private var isZooming = false
+    override func scrollWheel(with e: NSEvent) {
+        if e.phase == .began || e.phase == .mayBegin || e.phase == [] && e.momentumPhase == [] { isZooming = scrollZooms || e.modifierFlags.contains(.option) }
+        guard isZooming else { return super.scrollWheel(with: e) }
+        // What a flick leaves behind would go on zooming after the fingers have left.
+        guard e.momentumPhase == [] else { return }
+        let d = e.hasPreciseScrollingDeltas ? e.scrollingDeltaY : e.scrollingDeltaY * 8
+        guard d != 0 else { return }
+        onHover(nil, nil)
+        stage.hold()
+        stage.zoom(by: exp(d * 0.006), at: place(e))
+        endSoon()
+    }
+    override func magnify(with e: NSEvent) {
+        onHover(nil, nil)
+        stage.hold()
+        stage.zoom(by: 1 + e.magnification, at: place(e))
+        endSoon()
+    }
+}

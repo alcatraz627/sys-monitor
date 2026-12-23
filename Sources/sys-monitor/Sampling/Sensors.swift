@@ -46,7 +46,15 @@ struct SensorReading: Equatable, Sendable {
         var charge: Int?, isPluggedIn: Bool?
         var memory: Double?, storage: Double?
         var free = "", read = "", written = ""
+        /// How busy each core is, in the order the Mac counts them, and the graphics chip.
+        var cores: [Double] = [], graphics: GraphicsUse?
+        /// Bytes: what apps hold, what the system keeps, what is squeezed small, and all there is.
+        var pools: Pools?
+        /// Bytes a second, and watts of the Neural Engine.
+        var diskIn: Double?, diskOut: Double?, netIn: Double?, netOut: Double?, neural: Double?
+        var links = MacLinks()
     }
+    struct Pools: Equatable, Sendable { var app: Double, wired: Double, squeezed: Double, all: Double }
     var levels = Levels()
     /// Nothing was read at that moment: the Mac is drawn without a figure on it.
     private(set) var isUnread = false
@@ -85,11 +93,31 @@ struct SensorReading: Equatable, Sendable {
 /// What can be pointed at in the Sensors tab.
 enum SensorSpot: Hashable, Sendable {
     case part(SensorReading.Part), fan(Int), power
+    /// Parts with something to tell and no sensor of their own.
+    case core(Int), memory, neural, media, displayEngine, thunderbolt, cooling, bluetooth, headphones, socket(MacLinks.Socket)
     var name: String {
         switch self {
-        case .part(let p): return Self.names[p] ?? ""
-        case .fan(let i):  return "Fan \(i + 1)"
-        case .power:       return "Whole Mac"
+        case .part(let p):    return Self.names[p] ?? ""
+        case .fan(let i):     return "Fan \(i + 1)"
+        case .power:          return "Whole Mac"
+        case .core(let i):    return CoreCluster.all.first { $0.cores.contains(i) }.map { "\($0.name) core \(($0.cores.firstIndex(of: i) ?? 0) + 1)" } ?? "Core \(i + 1)"
+        case .memory:         return "Memory"
+        case .neural:         return "Neural Engine"
+        case .media:          return "Media engine"
+        case .displayEngine:  return "Display engine"
+        case .thunderbolt:    return "Thunderbolt"
+        case .cooling:        return "Heat pipe"
+        case .bluetooth:      return "Bluetooth"
+        case .headphones:     return "Headphones"
+        case .socket(let s):
+            switch s {
+            case .magsafe:      return "MagSafe"
+            case .usbLeftBack:  return "USB-C, left back"
+            case .usbLeftFront: return "USB-C, left front"
+            case .usbRight:     return "USB-C, right"
+            case .hdmi:         return "HDMI"
+            case .card:         return "SD card"
+            }
         }
     }
     private static let names: [SensorReading.Part: String] = [
@@ -278,6 +306,10 @@ final class SensorModel: ObservableObject {
         case .part(let p): return tile.map { i in r.heat[p]?.one(i) } ?? r.heat[p]?.average
         case .fan(let i):  return r.fans.indices.contains(i) ? r.fans[i].rpm : nil
         case .power:       return r.draw
+        case .core(let i): return r.levels.cores.indices.contains(i) ? r.levels.cores[i] : nil
+        case .memory:      return r.levels.memory
+        case .neural:      return r.levels.neural
+        default:           return nil
         }
     }
     /// That figure over the ten minutes. Kept until the next reading, because the pointer asks often.
