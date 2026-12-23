@@ -8,6 +8,9 @@ import WidgetKit
 // asks for a drawing, and does nothing in between.
 
 let widgetApp = "dev.sys-monitor.menubar"
+/// Without the app, what it last wrote may be days old and is not shown.
+private var appRuns: Bool { !NSRunningApplication.runningApplications(withBundleIdentifier: widgetApp).isEmpty }
+private let notRunning = "sys-monitor is not running"
 private let store = HistoryStore(folder: WidgetFiles.support.appendingPathComponent("sys-monitor/history"))
 
 /// The one button. It asks the app for a fresh reading and can do nothing else.
@@ -137,6 +140,7 @@ struct MemoryView: View {
     let at: Date
     let value: Value
     let cost: AppCost?
+    var running = true
 
     private var used: Double { value.sample.map { Double($0.usedBytes) / Double(max($0.totalBytes, 1)) } ?? 0 }
     private var word: (String, Color) {
@@ -180,7 +184,7 @@ struct MemoryView: View {
                         }
                         Spacer(minLength: 0)
                     }
-                } else { Nothing(symbol: "memorychip", text: "Not read yet") }
+                } else { Nothing(symbol: "memorychip", text: running ? "Not read yet" : notRunning) }
             }
         }
         .widgetURL(WidgetPlace.memory.url)
@@ -274,7 +278,7 @@ struct AppsView: View {
         VStack(alignment: .leading, spacing: 5) {
             WidgetHead(word: apps.isEmpty ? "Your apps" : heavy == 0 ? "All light" : heavy == 1 ? "1 heavy app" : "\(heavy) heavy apps",
                        color: apps.isEmpty ? .secondary : heavy == 0 ? .green : .orange, at: family == .systemSmall ? nil : at)
-            if apps.isEmpty { Nothing(symbol: "square.stack.3d.up", text: running ? "Measured while history is on" : "sys-monitor is not running") } else {
+            if apps.isEmpty { Nothing(symbol: "square.stack.3d.up", text: running ? "Measured while history is on" : notRunning) } else {
                 VStack(spacing: family == .systemLarge ? 6 : 3) {
                     ForEach(apps.prefix(room)) { a in
                         WidgetLink(to: WidgetPlace.find(a.name).url) {
@@ -328,13 +332,14 @@ struct LeftView: View {
     let at: Date
     let left: [WidgetState.Left]?
     let cost: AppCost?
+    var running = true
 
     var body: some View {
         let list = left ?? []
         VStack(alignment: .leading, spacing: 5) {
             WidgetHead(word: left == nil ? "Left behind" : list.isEmpty ? "Nothing left behind" : "\(list.count) left behind",
                        color: left == nil ? .secondary : list.isEmpty ? .green : .orange, at: family == .systemSmall ? nil : at)
-            if left == nil { Nothing(symbol: "moon.zzz", text: "Has not looked yet") }
+            if left == nil { Nothing(symbol: "moon.zzz", text: running ? "Has not looked yet" : notRunning) }
             else if list.isEmpty { Nothing(symbol: "checkmark.circle", text: "No forgotten servers or helpers") }
             else {
                 VStack(spacing: 3) {
@@ -379,10 +384,11 @@ struct WeekWidget: Widget {
     }
 }
 
-/// What the app wrote for the widgets, unless it stopped doing so. Asks for it
-/// when there is nothing, which is how the app learns a widget was added.
+/// What the app wrote for the widgets. While it runs it keeps that true, however
+/// long ago it last changed. Asks for it when there is nothing, which is how the
+/// app learns a widget was added.
 private func served() -> WidgetState? {
-    guard let s = WidgetFiles.state("sys-monitor", as: WidgetState.self) else { LookAgain.ask(); return nil }
+    guard let s = WidgetFiles.state("sys-monitor", as: WidgetState.self, while: widgetApp) else { LookAgain.ask(); return nil }
     return s.value
 }
 
@@ -390,13 +396,11 @@ struct MemoryWidget: Widget {
     static func read() -> MemoryView.Value {
         let state = served()
         if state != nil, state?.memory == nil { LookAgain.ask() }
-        // Its age is judged by the history, which is written every minute.
-        let fresh = store.lastOfEachDay(WeekGrid.Minute.self).last.map { Date().timeIntervalSince1970 - Double($0.t) < 1200 } ?? true
-        return .init(sample: (try? MemorySampler().read())?.toSample(pressure: .normal, reclaim: nil), state: fresh ? state?.memory : nil)
+        return .init(sample: (try? MemorySampler().read())?.toSample(pressure: .normal, reclaim: nil), state: state?.memory)
     }
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: WidgetKind.memory, provider: Reader(minutes: 15, empty: .init(), read: Self.read)) { e in
-            Sized { MemoryView(family: $0, at: e.date, value: e.value, cost: WidgetFiles.cost(of: widgetApp)) }
+            Sized { MemoryView(family: $0, at: e.date, value: e.value, cost: WidgetFiles.cost(of: widgetApp), running: appRuns) }
         }
         .configurationDisplayName("Memory").description("Whether memory is tight, and who holds it.")
         .supportedFamilies([.systemSmall, .systemMedium])
@@ -417,7 +421,7 @@ struct StorageWidget: Widget {
 struct AppsWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: WidgetKind.apps, provider: Reader(minutes: 15, empty: nil) { AppCost.Sheet.read(freshFor: 1200) }) { e in
-            Sized { AppsView(family: $0, at: e.date, sheet: e.value, running: !NSRunningApplication.runningApplications(withBundleIdentifier: widgetApp).isEmpty) }
+            Sized { AppsView(family: $0, at: e.date, sheet: e.value, running: appRuns) }
         }
         .configurationDisplayName("Your apps").description("What your own apps and their widgets cost this Mac.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
@@ -432,7 +436,7 @@ struct LeftWidget: Widget {
     }
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: WidgetKind.left, provider: Reader(minutes: 30, empty: nil, read: Self.read)) { e in
-            Sized { LeftView(family: $0, at: e.date, left: e.value, cost: WidgetFiles.cost(of: widgetApp)) }
+            Sized { LeftView(family: $0, at: e.date, left: e.value, cost: WidgetFiles.cost(of: widgetApp), running: appRuns) }
         }
         .configurationDisplayName("Left behind").description("Servers and helpers still running after their session closed.")
         .supportedFamilies([.systemSmall, .systemMedium])
