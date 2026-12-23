@@ -1539,6 +1539,14 @@ func runSelfTest() -> Int32 {
               AppCost.Sheet.read(from: dir, now: at)?["a"]?.hours.count == 1 && book.apps["a"].map { $0.mem == 0 && abs($0.day - 0.1) < 1e-6 } == true)
         add([], 25 * 60)
         check("a day later it is gone", book.apps.isEmpty)
+        // Two builds, one after the other, in the same place.
+        let place = dir.appendingPathComponent("Applications/B.app/Contents")
+        try? FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+        for id in ["first", "second"] {
+            NSDictionary(dictionary: ["CFBundleIdentifier": id]).write(to: place.appendingPathComponent("Info.plist"), atomically: true)
+            book.add([.init(path: place.path + "/MacOS/B", seconds: 6, bytes: 1 << 20)], span: 60, now: at, home: dir.path)
+        }
+        check("another app put in the same place has its own line", Set(book.apps.keys) == ["first", "second"] && book.apps["first"]?.mem == 0, "\(book.apps.keys)")
         check("an app from a company is not one of the owner's", CostBook.isPublished("/Applications/Google Chrome.app") || !FileManager.default.fileExists(atPath: "/Applications/Google Chrome.app"))
         check("the widget's reading knows who started a process",
               HistoryKeeper.family((try? ProcessSampler().readUsage()) ?? []) { _ in 0 }.first { $0.pid == getpid() }?.ppid == getppid())
