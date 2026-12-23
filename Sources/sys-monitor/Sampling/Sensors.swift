@@ -304,7 +304,13 @@ final class SensorModel: ObservableObject {
     private var looksLeft = 3
     private var task: Task<Void, Never>?
 
-    func start() {
+    /// The views that want readings now. A new size makes the tab again, and the new one
+    /// starts before the old one stops, so each speaks only for itself.
+    private var wanted: Set<UUID> = []
+    var isReading: Bool { task != nil }
+
+    func start(for view: UUID) {
+        wanted.insert(view)
         guard task == nil else { return }
         if let f = Self.fixture { return fill(f) }
         task = Task { @MainActor [weak self] in
@@ -327,7 +333,11 @@ final class SensorModel: ObservableObject {
         }
     }
 
-    func stop() { task?.cancel(); task = nil }
+    func stop(for view: UUID) {
+        wanted.remove(view)
+        if wanted.isEmpty { stop() }
+    }
+    func stop() { wanted = []; task?.cancel(); task = nil }
 
     private func take(_ r: SensorReading, at t: TimeInterval) {
         var r = r
@@ -340,8 +350,8 @@ final class SensorModel: ObservableObject {
     /// Ten made-up minutes that end in this reading, with a while when the tab was closed.
     private func fill(_ f: SensorReading) {
         past = []
-        for i in 0...300 where !(150..<176).contains(i) {
-            let sway = i == 300 ? 0 : sin(Double(i) / 21) * 0.05 + sin(Double(i) / 6) * 0.015 - Double(300 - i) / 300 * 0.14
+        for i in 0...300 where !(150..<192).contains(i) {
+            let wave = { (i: Int) in sin(Double(i) / 21) * 0.05 + sin(Double(i) / 6) * 0.015 - Double(300 - i) / 300 * 0.14 }, sway = wave(i) - wave(300)
             var r = f
             for (p, h) in f.heat { r.heat[p] = .init(spots: h.spots.map { $0 * (1 + (p == .cpu || p == .gpu ? sway : sway / 5)) }) }
             r.draw = f.draw.map { $0 * (1 + sway * 2) }

@@ -45,13 +45,19 @@ enum Rehearsal {
             "blank": { _ in },
             "open": { _ in controller.show(); wait(1) },
             "close": { _ in controller.close() },
+            // Whether the window server has it, and not only the app.
+            "there": { _ in
+                guard let w = controller.window else { return print("  -> no window") }
+                let on = (CGWindowListCopyWindowInfo([.optionIncludingWindow], CGWindowID(w.windowNumber)) as? [[String: Any]])?.first
+                print("  -> window \(w.windowNumber), \(w.isVisible ? "visible" : "not visible"), on screen: \(on?[kCGWindowIsOnscreen as String] as? Bool ?? false), alpha \(w.alphaValue)")
+            },
             "settings": { _ in
                 other = KitRehearsal.stage(SettingsView().environmentObject(settings).environmentObject(store), NSSize(width: 780, height: 620))
                 wait(1)
             },
             "room": { (controller.window as? DropPanel)?.room = Double($0).map { CGFloat($0) }; controller.close(); wait(0.3); controller.show(); wait(1.5) },
             "rows": { settings.processCount = Int($0) ?? 10 },
-            "textsize": { settings.uiSize = UISize(rawValue: $0) ?? .medium; controller.close(); wait(0.3); controller.show(); wait(1) },
+            "textsize": { settings.uiSize = UISize(rawValue: $0) ?? .medium; wait(1.5) },   // as from Settings, with the panel open
             // The Mac's own zrecover, in place of the made-up answer.
             "realmine": { _ in MineModel.fixture = nil; MineModel.shared.look(now: Date().addingTimeInterval(60)); wait(2) },
             "tab": { settings.listView = ListView(rawValue: $0) ?? .processes; wait(1) },

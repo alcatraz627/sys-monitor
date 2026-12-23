@@ -91,6 +91,15 @@ struct GraphView: View {
             }, end: windowEnd, window: span, gap: gap)
             look.draw(trace, in: &ctx, size: size, tint: tint)
 
+            // Says why there is no line, where there is room to.
+            if let gap {
+                for (a, b) in zip(pts, pts.dropFirst()) where b.timestamp - a.timestamp > gap {
+                    let x = { (t: Double) in (t - (windowEnd - span)) / span * size.width }, from = max(x(a.timestamp), 0), to = x(b.timestamp)
+                    let t = ctx.resolve(Text("Not read").font(.system(size: 9.pt)).foregroundColor(.secondary))
+                    if to - from > t.measure(in: size).width + 6.pt { ctx.draw(t, at: CGPoint(x: (from + to) / 2, y: size.height / 2)) }
+                }
+            }
+
             if showRangeLabels {
                 for (value, y) in [(valueRange.upperBound, 1.0), (valueRange.lowerBound, size.height - 1)] {
                     let t = ctx.resolve(Text(rangeLabel(value)).font(.system(size: 8.pt, weight: .medium, design: .monospaced)).foregroundColor(.secondary))

@@ -2,6 +2,17 @@
 
 Newest first. The version is in `VERSION`. `RELEASING.md` has the release steps.
 
+## 1.10.3 (2026-12-24)
+
+### Fixed
+- Sensors goes on reading when you change the text size with the panel open. It stood still until the panel
+  was opened again.
+- Sensors says that a figure is an average and of how many, names the left and the right fan, and marks a
+  stretch of the graph when nothing was read.
+- Looking back in time, the drawing says how long ago it was.
+- A fan that is off is drawn on its full scale, with when it last ran if that was seen.
+- Pointing at the memory beside the chip says how much is in use.
+
 ## 1.10.2 (2026-12-24)
 
 ### Fixed

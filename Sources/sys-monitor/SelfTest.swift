@@ -2199,10 +2199,15 @@ func runSelfTest() -> Int32 {
         let none = busy.unread
         check("a moment nobody read has no figure at all", none.heat.count == busy.heat.count && none.heat.values.allSatisfy { $0.average == nil } && none.fans.allSatisfy { $0.rpm == nil } && none.draw == nil && none.levels == .init() && MacPlan(none) == plan)
         do {
+            let two = SensorModel(), old = UUID(), new = UUID()
+            (two.start(for: old), two.start(for: new), two.stop(for: old))
+            let goesOn = two.isReading
+            two.stop(for: new)
+            check("a tab made again at a new size goes on reading, and stops with the last one", goesOn && !two.isReading)
             let m = SensorModel(), late = GraphCursor.reading(in: [.init(timestamp: 0, value: 1), .init(timestamp: 2, value: 1)], ago: 0, end: 40)
             check("a sensor that went to sleep keeps its last figure where it was", late == nil)
             SensorModel.fixture = busy
-            m.start()
+            m.start(for: UUID())
             SensorModel.fixture = nil
             m.pick(.part(.battery), tile: 2, close: true)
             m.stepSensor(1)
