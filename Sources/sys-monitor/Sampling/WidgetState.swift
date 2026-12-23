@@ -39,13 +39,14 @@ enum WidgetKind {
 /// Where a click on a widget goes. A link opens a place and does nothing else,
 /// because any web page could hold the same link.
 enum WidgetPlace: Equatable {
-    case day, memory, storage, left, apps, find(String)
+    case day, week, memory, storage, left, apps, find(String)
 
     var url: URL {
         var c = URLComponents()
         c.scheme = "sysmonitor"
         switch self {
         case .day: c.host = "day"
+        case .week: c.host = "week"
         case .memory: c.host = "memory"
         case .storage: c.host = "storage"
         case .left: c.host = "left"
@@ -59,6 +60,7 @@ enum WidgetPlace: Equatable {
         guard url.scheme == "sysmonitor" else { return nil }
         switch url.host {
         case "day": self = .day
+        case "week": self = .week
         case "memory": self = .memory
         case "storage": self = .storage
         case "left": self = .left

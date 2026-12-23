@@ -1419,6 +1419,11 @@ func runSelfTest() -> Int32 {
             DiskUsageScanner.statusText(scanning: scanning, folder: folder, done: 2, total: 14,
                                         hasEntries: entries, complete: complete)
         }
+        check("a list that was never measured says so", status(false, nil, false, false) == "Not measured yet")
+        let folders = DiskUsageScanner()
+        folders.scanIfStale(maxAge: 0, mayStart: false)
+        check("asked only to show the last list, no folder is read", !folders.scanning)
+        folders.cancel()
         check("scan before the first folder is known names no path",
               status(true, nil, false, false) == "Reading your home folder")
         check("scan names a real folder and its place",
@@ -1545,9 +1550,43 @@ func runSelfTest() -> Int32 {
         check("the panel hangs under its icon, on another screen as far from the edge",
               hung(small) == NSPoint(x: 820, y: 244) && hung(wide) == NSPoint(x: 4260, y: 704), "\(hung(small)) \(hung(wide))")
 
-        let places: [WidgetPlace] = [.day, .memory, .storage, .left, .apps, .find("Google Chrome"), .find("a/b?c#d")]
+        let places: [WidgetPlace] = [.day, .week, .memory, .storage, .left, .apps, .find("Google Chrome"), .find("a/b?c#d")]
         check("a widget's link comes back as the place it named", places.allSatisfy { WidgetPlace($0.url) == $0 }, "\(places.map { WidgetPlace($0.url) })")
         check("any other link is refused", ["sysmonitor://quit", "sysmonitor://find/", "https://memory", "sysmonitor:"].allSatisfy { WidgetPlace(URL(string: $0)!) == nil })
+
+        let app2 = AppDelegate()
+        app2.application(NSApplication.shared, open: [WidgetPlace.memory.url])
+        check("a link that starts the app waits for it", app2.waitingLink == .memory)
+
+        // The real panel, out of sight.
+        let store = MetricsStore(), sampler = SamplingCoordinator(store: store), set = freshStore("selftest.links")
+        let panel = PanelController(store: store, settings: set, coordinator: sampler)
+        panel.rehearsing = true
+        defer { panel.close(); sampler.shutdown() }
+        set.listView = .projects
+        panel.history.range = .hours6
+        panel.show(section: .day, range: .week)
+        check("the week's link shows the week", panel.history.range == .week && set.expandedSections == [.day])
+        // Once as the panel is first drawn, and once with it on screen.
+        store.snapshot.diskSpace = DiskSpaceSampler().read()
+        let quiet = (0..<2).map { _ in
+            panel.show(section: .storage)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+            let reads = DiskUsageScanner.runningScan.isRunning
+            set.expandedSections = []
+            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+            return !reads
+        }
+        check("a link to Storage reads no folder", quiet == [true, true], "\(quiet)")
+        panel.show(section: nil, find: "node")
+        check("an app a widget names is looked for where it has a row", set.listView == .apps && panel.panelState.search == "node")
+        panel.close()
+        check("closed, the next opening is a person's own", !panel.panelState.openedByLink)
+        panel.closedByClickAt = ProcessInfo.processInfo.systemUptime
+        panel.iconPressed()
+        let still = panel.window?.isVisible == false
+        panel.toggle()
+        check("the press that closed the panel does not open it again, and the key does", still && panel.window?.isVisible == true)
 
         func free(_ day: Int, _ gb: Int?) -> StorageTrend.Minute { .init(t: 1_800_000_000 + day * 86_400, free: gb) }
         let filling = StorageTrend((0..<10).map { free($0, 200 - $0 * 10) }), cleared = StorageTrend((0..<10).map { free($0, $0 == 9 ? 260 : 200 - $0 * 10) })

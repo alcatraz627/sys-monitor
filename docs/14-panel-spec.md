@@ -198,7 +198,8 @@ left (under 50 GB or a tenth, whichever is less), not by how full the disk is.
 
 Expanded, it lists the six largest folders in the home directory.
 
-- They are measured with `du` when the section is opened.
+- They are measured with `du` when someone opens the section. A link from a widget shows the
+  last list and measures nothing until a press.
 - A finished scan is reused for 15 minutes.
 - Clicking a folder shows it in Finder. Nothing is deleted.
 

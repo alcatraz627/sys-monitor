@@ -113,7 +113,7 @@ struct WeekView: View {
             }
             if family == .systemLarge { WidgetFoot(cost: cost) }
         }
-        .widgetURL(WidgetPlace.day.url)
+        .widgetURL(WidgetPlace.week.url)
         .containerBackground(.fill.tertiary, for: .widget)
     }
 

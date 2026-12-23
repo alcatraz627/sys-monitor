@@ -89,8 +89,9 @@ final class DiskUsageScanner: ObservableObject {
         UserDefaults.standard.set(try? JSONEncoder().encode(s), forKey: Self.key)
     }
 
-    /// Start a scan unless one is running or the last one can be reused.
-    func scanIfStale(maxAge: TimeInterval = 24 * 3600) {
+    /// Start a scan unless one is running or the last one can be reused. Without
+    /// `mayStart` it only brings back the last list, however old.
+    func scanIfStale(maxAge: TimeInterval = 24 * 3600, mayStart: Bool = true) {
         if let p = Self.preview {
             entries = p.entries
             streaming = !p.keepsOldList
@@ -110,6 +111,7 @@ final class DiskUsageScanner: ObservableObject {
         }
         if scanning { return }
         restore()
+        guard mayStart else { return }
         if let done = finishedAt, !entries.isEmpty, Date().timeIntervalSince(done) < maxAge { return }
         generation += 1
         let gen = generation
@@ -175,7 +177,7 @@ final class DiskUsageScanner: ObservableObject {
                              : "Reading ~/\(folder)"
         }
         if !complete {
-            return hasEntries ? "Stopped early. Reopen Storage to read the rest" : "Reading your home folder"
+            return hasEntries ? "Stopped early. Reopen Storage to read the rest" : "Not measured yet"
         }
         if !hasEntries { return "No folders could be read. Reopen Storage to retry" }
         return "Largest folders in your home"
@@ -253,6 +255,7 @@ final class DiskUsageScanner: ObservableObject {
 final class RunningProcess: @unchecked Sendable {
     private let lock = NSLock()
     private var process: Process?
+    var isRunning: Bool { lock.withLock { process?.isRunning == true } }
 
     func set(_ p: Process?) {
         lock.lock(); process = p; lock.unlock()

@@ -60,7 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             adaptToDisplay: settings.adaptGlyphToDisplay,
             narrowCells: settings.narrowBarCells,
             onClick: { [weak panelController] in
-                panelController?.toggle()
+                panelController?.iconPressed()
             },
             onShowSettings: { [weak settingsWindow] in
                 settingsWindow?.show()
@@ -254,6 +254,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         coordinator.startIdleTier()
         if !CommandLine.arguments.contains("--dev-autoquit") { startWidgets() }
+        followLink(tries: 40)
 
         // Being asked to quit from outside (an install, a shutdown) ends the
         // app the same way Quit does. Left to the default, a folder measurement
@@ -328,12 +329,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// A click on a widget. It opens a place and changes nothing.
     func application(_ application: NSApplication, open urls: [URL]) {
         guard let place = urls.lazy.compactMap(WidgetPlace.init).first else { return }
+        waitingLink = place
+        followLink()
+    }
+
+    /// Where a link asked to go. A link that starts the app arrives before there
+    /// is a panel to open, so it is kept until there is.
+    private(set) var waitingLink: WidgetPlace?
+
+    /// Goes there. Just after a launch the icon may not be in the menu bar yet,
+    /// and the panel hangs from it, so this looks again a few times.
+    private func followLink(tries: Int = 0) {
+        guard let place = waitingLink, let panelController else { return }
+        if tries > 0, !panelController.iconIsPlaced {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in self?.followLink(tries: tries - 1) }
+            return
+        }
+        waitingLink = nil
         switch place {
-        case .day: panelController?.show(section: .day)
-        case .memory: panelController?.show(section: .mem)
-        case .storage: panelController?.show(section: .storage)
-        case .left: panelController?.show(section: .leftovers)
-        case .find(let name): panelController?.show(section: nil, find: name)
+        case .day: panelController.show(section: .day, range: .day)
+        case .week: panelController.show(section: .day, range: .week)
+        case .memory: panelController.show(section: .mem)
+        case .storage: panelController.show(section: .storage)
+        case .left: panelController.show(section: .leftovers)
+        case .find(let name): panelController.show(section: nil, find: name)
         case .apps:
             SettingsPage.speed.choose()
             settingsWindowController?.show()
