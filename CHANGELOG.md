@@ -4,6 +4,9 @@ Newest first. The version is in `VERSION`. `RELEASING.md` has the release steps.
 
 ## Unreleased
 
+### Added
+- Settings > Alerts says when macOS shows no banners for the app, with a button to its settings.
+
 ### Changed
 - One notice for a busy stretch, however long. It used to come again every few minutes while the Mac
   stayed busy. The next needs a calm of 5 minutes or more, set in Settings > Alerts.

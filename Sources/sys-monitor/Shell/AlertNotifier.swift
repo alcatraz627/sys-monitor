@@ -40,6 +40,16 @@ final class AlertNotifier: NSObject, UNUserNotificationCenterDelegate {
         center?.requestAuthorization(options: [.alert, .sound]) { _, _ in }
     }
 
+    /// What macOS does with a notice from this app. It is asked, never changed.
+    enum Shown: Equatable, Sendable { case banner, listOnly, blocked }
+    static func shown(_ done: @escaping @Sendable (Shown) -> Void) {
+        guard Bundle.main.bundleIdentifier != nil else { return done(.banner) }
+        UNUserNotificationCenter.current().getNotificationSettings { s in
+            done(s.authorizationStatus == .denied ? .blocked : s.authorizationStatus == .authorized && s.alertStyle == .none ? .listOnly : .banner)
+        }
+    }
+    static var settingsPage: URL? { URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=\(Bundle.main.bundleIdentifier ?? "")") }
+
     func post(_ events: [AlertEvent]) {
         guard let center else { return }
         for e in events {

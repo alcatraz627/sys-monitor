@@ -194,6 +194,30 @@ struct YourApps: View {
     }
 }
 
+/// The switch for notices. Under it, whether macOS keeps them out of sight, with the page that decides it.
+struct NoticesSwitch: View {
+    @Binding var isOn: Bool
+    @State private var shown = AlertNotifier.Shown.banner
+    /// For a render, which has no notices of its own.
+    static var preview: AlertNotifier.Shown?
+
+    var body: some View {
+        Toggle("Notify me when the Mac stays busy", "bell", isOn: $isOn).setting("alerts-on")
+            .onAppear(perform: ask)
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in ask() }
+        if shown != .banner {
+            LabeledContent(shown == .blocked ? "Blocked in macOS" : "No banners in macOS", "bell.slash") {
+                Button("Notification settings") { if let u = AlertNotifier.settingsPage { NSWorkspace.shared.open(u) } }
+            }
+            .help(shown == .blocked ? "macOS shows none of them" : "They only reach Notification Centre")
+        }
+    }
+    private func ask() {
+        if let p = Self.preview { shown = p; return }
+        AlertNotifier.shown { s in DispatchQueue.main.async { shown = s } }
+    }
+}
+
 /// The icons of apps known by their bundle id. Finding one waits for macOS to say
 /// where the app is and for its disk, so that is done off the main thread, once
 /// an app, and a plain icon stands in until then.

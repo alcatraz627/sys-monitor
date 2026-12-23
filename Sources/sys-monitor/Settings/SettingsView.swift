@@ -182,7 +182,7 @@ struct SettingsView: View {
 
     @ViewBuilder private var alertsPage: some View {
         Section {
-            Toggle("Notify me when the Mac stays busy", "bell", isOn: $settings.alertConfig.enabled).setting("alerts-on")
+            NoticesSwitch(isOn: $settings.alertConfig.enabled)
         }
         // Always here, greyed out while alerts are off, so a search can land on them.
         Group {

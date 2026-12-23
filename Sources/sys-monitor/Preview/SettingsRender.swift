@@ -11,6 +11,7 @@ func renderSettings(into dir: String, dark: Bool, size: UISize = .medium) -> Int
     let settings = SettingsStore(defaults: defaults)
     settings.barCells = [.cpu, .mem, .net, .battery]
     settings.alertConfig.enabled = true
+    NoticesSwitch.preview = .listOnly
     settings.uiSize = size
     let box = NSSize(width: 780.pt, height: 680.pt)
     let store = MetricsStore()

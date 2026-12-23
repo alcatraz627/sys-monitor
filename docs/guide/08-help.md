@@ -28,7 +28,8 @@ symbol: questionmark.circle
 ## Notices do not come
 
 Alerts are off until you switch them on in Settings > Alerts. macOS must also allow them, in
-System Settings > Notifications. A CPU notice needs work to be waiting as well as a high
+System Settings > Notifications. With banners off there they only reach Notification Centre, and
+Settings > Alerts says so. A busy stretch is told once, however long it lasts. A CPU notice needs work to be waiting as well as a high
 percentage.
 
 ## Privacy
