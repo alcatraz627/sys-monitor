@@ -1696,6 +1696,14 @@ func runSelfTest() -> Int32 {
 
     print("Looks and docs")
     do {
+        let gate = DispatchSemaphore(value: 0), dot = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage()
+        let icons = AppIcons { _ in _ = gate.wait(timeout: .now() + 2); return dot }, asked = Date()
+        icons.look(for: ["a"])
+        let waited = Date().timeIntervalSince(asked)
+        gate.signal()
+        for _ in 0..<100 where icons.found.isEmpty { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+        check("a slow disk holds up an icon and not the page", waited < 1 && icons.found["a"] != nil, "\(waited) s")
+
         func trace(_ end: Double, _ at: [Double]) -> Trace { Trace(points: at.map { ($0, $0 / 100) }, end: end, window: 10) }
         let all = (0...30).map(Double.init)
         check("a column is the highest reading in its part of the window", trace(30, all).columns(5).last == 0.30 && trace(30, all).columns(5).first == 0.23, "\(trace(30, all).columns(5))")
