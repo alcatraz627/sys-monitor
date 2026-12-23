@@ -1,0 +1,156 @@
+{
+ "suites": [
+  {
+   "name": "self-test",
+   "run": "set -o pipefail; source tools/sdk.sh && swift build -q && .build/debug/sys-monitor --self-test | tee .build/self-test.log && echo \"$(rg -c '^  ok ' .build/self-test.log) checks\"",
+   "set": "core",
+   "count": "(\\d+) checks",
+   "alone": true,
+   "proves": "every decision, parser and formula: severity, memory, names that hide secrets, left-behind, pausing, history"
+  },
+  {
+   "name": "panel",
+   "run": "source tools/sdk.sh && swift build -q && BIN=\"$PWD/.build/debug/sys-monitor\" bash tools/drills/panel.sh",
+   "set": "panel",
+   "when": [
+    "Sources/sys-monitor/Shell/*",
+    "Sources/sys-monitor/UI/*",
+    "Sources/sys-monitor/Preview/*",
+    "Vendor/ClaudeMacKit/*",
+    "tools/drills/*"
+   ],
+   "alone": true,
+   "proves": "the panel searches, closes, stays pinned, drags by its foot and costs nothing closed, driven by keys and presses out of sight"
+  },
+  {
+   "name": "motion",
+   "run": "source tools/sdk.sh && swift build -q && .build/debug/sys-monitor --probe-motion \"$(mktemp -d)\" --slow 8",
+   "set": "looks",
+   "when": [
+    "Sources/sys-monitor/UI/*",
+    "Sources/sys-monitor/Settings/*",
+    "Vendor/ClaudeMacKit/*"
+   ],
+   "alone": true,
+   "proves": "a change of page, list or section moves there and does not jump"
+  },
+  {
+   "name": "settings-pages",
+   "run": "d=$(mktemp -d); source tools/sdk.sh && swift build -q && .build/debug/sys-monitor --probe-settings \"$d\" dark && .build/debug/sys-monitor --probe-settings \"$d\" light && echo \"$(find \"$d\" -name '*.png' | wc -l) pictures in $d\"",
+   "set": "looks",
+   "when": [
+    "Sources/sys-monitor/Settings/*",
+    "docs/guide/*",
+    "Vendor/ClaudeMacKit/*"
+   ],
+   "count": "(\\d+) pictures",
+   "alone": true,
+   "proves": "every page of Settings draws in dark and light. Whether it looks right needs eyes"
+  },
+  {
+   "name": "json",
+   "run": "source tools/sdk.sh && swift build -q && .build/debug/sys-monitor --json | python3 -c \"import json,sys; print(len(json.load(sys.stdin)), 'fields')\"",
+   "set": "data",
+   "when": [
+    "Sources/sys-monitor/Model/*",
+    "Sources/sys-monitor/Sampling/*",
+    "Sources/sys-monitor/Headless.swift"
+   ],
+   "count": "(\\d+) fields",
+   "alone": true,
+   "proves": "--json, which the phone reads, is still valid JSON with something in it"
+  },
+  {
+   "name": "widget",
+   "run": "d=$(mktemp -d); bash Widget/build-widget.sh --preview \"$d\" && echo \"$(find \"$d\" -name '*.png' | wc -l) pictures in $d\"",
+   "set": "data",
+   "when": [
+    "Widget/*",
+    "Vendor/ClaudeMacWidget/*",
+    "Sources/sys-monitor/Model/*"
+   ],
+   "count": "(\\d+) pictures",
+   "alone": true,
+   "proves": "the desktop widgets build and draw each state"
+  },
+  {
+   "name": "installed",
+   "run": "a=~/Applications/sys-monitor.app/Contents; test \"$(plutil -extract CFBundleShortVersionString raw $a/Info.plist)\" = \"$(cat VERSION)\" && $a/MacOS/sys-monitor --self-test",
+   "set": "full",
+   "proves": "the copy that runs at login is this version and passes its own checks"
+  },
+  {
+   "name": "hands",
+   "run": "s4s run --for 5m --needs screen,apps --why \"sys-monitor with the real pointer\" -- swift ../claude-mac-kit/tools/live-check.swift \"sys-monitor\" \"$(mktemp -d)\"",
+   "set": "full",
+   "alone": true,
+   "timeout": 7200,
+   "proves": "the installed app opens, closes and reopens its panel by the real icon"
+  }
+ ],
+ "breaks": [
+  {
+   "name": "a process serving one that still runs is not called left behind",
+   "file": "Sources/sys-monitor/Sampling/Leftovers.swift",
+   "find": "live.contains($0)",
+   "replace": "!live.contains($0)",
+   "suite": "self-test"
+  },
+  {
+   "name": "one whose helper has a terminal is not called left behind",
+   "file": "Sources/sys-monitor/Sampling/Leftovers.swift",
+   "find": "guard !f.hasTerminal, !treeHasTerminal else",
+   "replace": "guard !f.hasTerminal else",
+   "suite": "self-test"
+  },
+  {
+   "name": "quitting never hits a stranger that got the same number",
+   "file": "Sources/sys-monitor/Sampling/Leftovers.swift",
+   "find": "abs(b.started.timeIntervalSince(l.started)) < 1 else",
+   "replace": "abs(b.started.timeIntervalSince(l.started)) < 1e12 else",
+   "suite": "self-test"
+  },
+  {
+   "name": "a terminal cannot be paused",
+   "file": "Sources/sys-monitor/Sampling/Pauser.swift",
+   "find": ", !terminals.contains(p.owner) else",
+   "replace": " else",
+   "suite": "self-test"
+  },
+  {
+   "name": "nothing stays paused once the app has quit",
+   "file": "Sources/sys-monitor/AppDelegate.swift",
+   "find": "PauseModel.shared.resumeAll()",
+   "replace": "",
+   "suite": "self-test"
+  },
+  {
+   "name": "inline code, which can hold a password, is never shown",
+   "file": "Sources/sys-monitor/Sampling/ProcessNaming.swift",
+   "find": "&& $0 != \"run\" && looksLikeFile($0) }) else",
+   "replace": "&& $0 != \"run\" }) else",
+   "suite": "self-test"
+  },
+  {
+   "name": "memory in use leaves out what the kernel may take back",
+   "file": "Sources/sys-monitor/Sampling/MemorySampler.swift",
+   "find": "? internalBytes - purgeableBytes : 0",
+   "replace": "? internalBytes : 0",
+   "suite": "self-test"
+  },
+  {
+   "name": "a pinned panel stays when Settings is clicked",
+   "file": "Sources/sys-monitor/Shell/PanelController.swift",
+   "find": "guard let self, self.isVisible, !self.isPinned else { return }\n                    self.close()",
+   "replace": "guard let self, self.isVisible else { return }\n                    self.close()",
+   "suite": "panel"
+  },
+  {
+   "name": "a panel full of rows can be made shorter than its list",
+   "file": "Sources/sys-monitor/Shell/DropPanel.swift",
+   "find": "heightIsChosen ? shortest() : ",
+   "replace": "",
+   "suite": "panel"
+  }
+ ]
+}

@@ -17,7 +17,7 @@
 set -uo pipefail
 
 SUBSYS="dev.sys-monitor.menubar"
-BIN="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/.build/release/sys-monitor"
+BIN="${BIN:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/.build/release/sys-monitor}"
 LOG=""
 APP_PID=""
 STREAM_PID=""

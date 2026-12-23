@@ -32,6 +32,7 @@ that it must not add to the load it measures.
 ~/Applications/sys-monitor.app/Contents/MacOS/sys-monitor --self-test   # must end in ALL PASS
 bash Widget/build-widget.sh --preview <dir>   # draw the widget's states to images
 bash assets/make-icon.sh   # rebuild Resources/AppIcon.icns after editing the icon
+python3 ~/.claude/scripts/suites/suites.py changed   # core, and what your files call for; `breaks` tests the tests (Tests/suites.json)
 ```
 
 A bare `swift build` fails on `@State` with the command line tools' newest SDK.
