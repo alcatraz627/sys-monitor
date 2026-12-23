@@ -1605,9 +1605,9 @@ func runSelfTest() -> Int32 {
 
         func free(_ day: Int, _ gb: Int?) -> StorageTrend.Minute { .init(t: 1_800_000_000 + day * 86_400, free: gb) }
         let filling = StorageTrend((0..<10).map { free($0, 200 - $0 * 10) }), cleared = StorageTrend((0..<10).map { free($0, $0 == 9 ? 260 : 200 - $0 * 10) })
-        check("a disk that fills says when", filling.daysLeft == 11, "\(String(describing: filling.daysLeft))")
+        check("a disk that fills says when, from the room there is now", filling.daysLeft(free: nil) == 11 && filling.daysLeft(free: 510) == 51, "\(String(describing: filling.daysLeft(free: 510)))")
         check("one clear-out does not hide the trend", cleared.perDay.map { $0 < -5 } == true, "\(String(describing: cleared.perDay))")
-        check("three days are too few to say", StorageTrend((0..<3).map { free($0, 200 - $0 * 10) }).perDay == nil && StorageTrend((0..<10).map { free($0, 200) }).daysLeft == nil)
+        check("three days are too few to say", StorageTrend((0..<3).map { free($0, 200 - $0 * 10) }).perDay == nil && StorageTrend((0..<10).map { free($0, 200) }).daysLeft(free: 200) == nil)
 
         var utc = Calendar(identifier: .gregorian); utc.timeZone = TimeZone(identifier: "UTC")!
         let noon = utc.date(bySettingHour: 12, minute: 30, second: 0, of: at)!, t = Int(noon.timeIntervalSince1970)

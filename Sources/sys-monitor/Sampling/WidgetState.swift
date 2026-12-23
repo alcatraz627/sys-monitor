@@ -136,10 +136,11 @@ struct StorageTrend: Equatable {
         if !slopes.isEmpty { perDay = slopes[slopes.count / 2] }
     }
 
-    /// Days until nothing is left at this pace, when it is filling at all.
-    var daysLeft: Int? {
-        guard let p = perDay, p <= -0.5, let free = points.last?.free else { return nil }
-        return Int((Double(free) / -p).rounded())
+    /// Days until nothing is left at this pace, when it is filling at all. `free`
+    /// is the room there is now, in gigabytes; the last point can be days old.
+    func daysLeft(free: Double?) -> Int? {
+        guard let p = perDay, p <= -0.5, let free = free ?? points.last?.free.map(Double.init) else { return nil }
+        return Int((free / -p).rounded())
     }
 }
 

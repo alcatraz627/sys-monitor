@@ -210,7 +210,7 @@ struct StorageView: View {
     private var word: (String, Color) {
         if value.now?.severity == .critical { return ("Nearly full", .red) }
         if value.now?.severity == .warn { return ("Low on room", .orange) }
-        if let d = value.trend.daysLeft, d <= 60 { return ("Full in about \(d) days", d <= 14 ? .orange : .blue) }
+        if let d = value.trend.daysLeft(free: value.now.map { Double($0.freeBytes) / 1e9 }), d <= 60 { return ("Full in about \(d) days", d <= 14 ? .orange : .blue) }
         guard let p = value.trend.perDay else { return ("Storage", .blue) }
         return (p <= -0.5 ? "Filling slowly" : p >= 0.5 ? "Freeing up" : "Steady", .blue)
     }
