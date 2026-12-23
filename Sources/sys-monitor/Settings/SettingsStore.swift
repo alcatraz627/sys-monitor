@@ -1,3 +1,4 @@
+import ClaudeMacKit
 import Foundation
 import Combine
 
@@ -272,10 +273,7 @@ public final class SettingsStore: ObservableObject {
     }
 
     /// Light, dark, or whatever the Mac is set to.
-    public enum Appearance: String, CaseIterable, Sendable {
-        case system, light, dark
-        public var displayName: String { self == .system ? "System" : self == .light ? "Light" : "Dark" }
-    }
+    public typealias Appearance = SettingsKit.Look
     @Published public var appearance: Appearance {
         didSet { defaults.set(appearance.rawValue, forKey: Self.kAppearance) }
     }
@@ -524,8 +522,7 @@ extension SettingsStore {
 
     /// One size up or down, stopping at the largest and the smallest.
     func stepSize(_ by: Int) {
-        let all = UISize.allCases, at = all.firstIndex(of: uiSize) ?? 1
-        uiSize = all[min(max(at + by, 0), all.count - 1)]
+        uiSize = uiSize.moved(by)
     }
 }
 

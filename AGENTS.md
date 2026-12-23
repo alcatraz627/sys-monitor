@@ -13,7 +13,7 @@ that it must not add to the load it measures.
 | Shared kit | `Vendor/ClaudeMacKit` (copy of `../claude-mac-kit`; edit the kit, run its `scripts/kit-sync.sh`) | App menu, Dock presence, translucent backdrop |
 | Sampling | `Sources/sys-monitor/Sampling/` | Counters, process names, the minute history |
 | Model | `Sources/sys-monitor/Model/` | Snapshots, the verdict, the stores the UI reads |
-| UI | `Sources/sys-monitor/UI/`, `Settings/` | The SwiftUI panel, a file a section in `UI/Panel/`, and settings. `UISize.swift` scales both |
+| UI | `Sources/sys-monitor/UI/`, `Settings/` | The SwiftUI panel, a file a section in `UI/Panel/`, and the pages of the kit's Settings window. `UISize.swift` scales both |
 | Self-test | `Sources/sys-monitor/SelfTest.swift` | The decision and parsing checks, run by `--self-test` |
 | Widgets | `Widget/`, `Vendor/ClaudeMacWidget` (the kit's half) | The six desktop widgets, built into the installed copy and the release only |
 | Guide | `docs/guide/` | What Settings > Docs shows, a tab a file. Change it with the feature |

@@ -1623,11 +1623,11 @@ func runSelfTest() -> Int32 {
 
     print("About and previews")
     do {
-        let notes = ReleaseNotes.parse("# Changelog\n\n## Unreleased\n\n- not yet\n\n## 1.10.0 (2026-12-22)\n\n### Added\n- One thing\n  that runs on.\n- Two\n\n### Fixed\n- Three\n\n## 1.0.0\nFirst.\n")
+        let notes = SettingsKit.Notes.parse("# Changelog\n\n## Unreleased\n\n- not yet\n\n## 1.10.0 (2026-12-22)\n\n### Added\n- One thing\n  that runs on.\n- Two\n\n### Fixed\n- Three\n\n## 1.0.0\nFirst.\n")
         check("release notes read by version, without what is unreleased", notes.map(\.version) == ["1.10.0", "1.0.0"])
         check("a line that runs on is one line", notes.first?.groups.first?.items == ["One thing that runs on.", "Two"])
         check("1.10 is newer than 1.9, and nothing is newer than itself",
-              UpdateCheck.isNewer("v1.10.0", than: "1.9.2") && !UpdateCheck.isNewer("v1.2.1", than: "1.2.1") && !UpdateCheck.isNewer("1.2", than: "1.2.0"))
+              SettingsKit.isNewer("v1.10.0", than: "1.9.2") && !SettingsKit.isNewer("v1.2.1", than: "1.2.1") && !SettingsKit.isNewer("1.2", than: "1.2.0"))
         func minute(_ t: Int, _ cpu: Double, queue: Double = 1.2) -> HistoryMinute {
             HistoryMinute(t: t, cpu: cpu, mem: 0.5, swap: 0, down: 0, up: 0, read: 0, write: 0, bat: nil, queue: queue, hot: nil, span: 60, who: [])
         }
@@ -1738,13 +1738,13 @@ func runSelfTest() -> Int32 {
               && key("[") == .previousView && key("]") == .nextView && key("=") == .bigger && key("-") == .smaller && key("0") == .normalSize)
         let views = freshStore("selftest.views")
         views.stepListView(-1); let wrapped = views.listView
-        views.stepListView(1); views.stepSize(1); views.stepSize(1)
-        check("lists go round and sizes stop at the end", wrapped == ListView.shown.last && views.listView == .processes && views.uiSize == .large)
+        views.stepListView(1); for _ in 0..<5 { views.stepSize(1) }
+        check("lists go round and sizes stop at the end", wrapped == ListView.shown.last && views.listView == .processes && views.uiSize == .largest)
         views.uiSize = .medium
         let ids = SettingItem.all.map(\.id)
         check("every setting is findable once", Set(ids).count == ids.count)
         check("every limit of the safeguard is in the search", SafeguardPage.findable.count == 8 && SafeguardPage.findable.allSatisfy { ids.contains($0.id) })
-        check("search finds a setting by a word it does not show", SettingItem.matching("theme").first?.id == "appearance")
+        check("search finds a setting by a word it does not show", SettingsKit.find("theme", in: SettingItem.all, pages: SettingsPage.shown.map(\.kit)).first?.id == "appearance")
         // Read from the sources, so it runs only on a Mac that has them.
         let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         let files = FileManager.default.enumerator(at: here, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []
@@ -1756,7 +1756,7 @@ func runSelfTest() -> Int32 {
         check("the check on motion found the sources", files.isEmpty && !FileManager.default.fileExists(atPath: here.path) || files.count >= 50, "\(files.count) files")
         let code: (URL) -> String = { ((try? String(contentsOf: $0, encoding: .utf8)) ?? "").split(separator: "\n").filter { !$0.drop { $0 == " " }.hasPrefix("//") }.joined(separator: "\n") }
         let inside: ([String]) -> [URL] = { dirs in files.filter { f in f.pathExtension == "swift" && dirs.contains { f.path.contains("/sys-monitor/\($0)/") } } }
-        let found = inside(["Settings"]).flatMap { f in code(f).components(separatedBy: ".found(\"").dropFirst().compactMap { $0.split(separator: "\"").first.map(String.init) } }
+        let found = inside(["Settings"]).flatMap { f in code(f).components(separatedBy: ".setting(\"").dropFirst().compactMap { $0.split(separator: "\"").first.map(String.init) } }
             .filter { !$0.contains("\\(") && !$0.hasSuffix("-") }
         check("every control the search can light is in the search", found.allSatisfy(ids.contains) && (files.isEmpty || found.count > 25), found.filter { !ids.contains($0) }.joined(separator: ", "))
         let screens = Set(inside(["UI", "Settings", "Shell"]).flatMap { f in

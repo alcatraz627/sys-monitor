@@ -1,3 +1,4 @@
+import ClaudeMacKit
 import AppKit
 import SwiftUI
 
@@ -771,8 +772,8 @@ MainActor.assumeIsolated {
         controller.close()
         coordinator.shutdown()
         NSStatusBar.system.removeStatusItem(item)
-        let check = UpdateCheck()
-        check.run()
+        let check = SettingsKit.UpdateCheck()
+        check.run(AppFacts.kit)
         for _ in 0..<60 where check.state == .checking { RunLoop.main.run(until: Date().addingTimeInterval(0.2)) }
         print("update check: \(check.state)")
         exit(failed ? 1 : 0)

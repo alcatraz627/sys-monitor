@@ -105,7 +105,7 @@ Intel build.
 | **Desktop widgets** | Six: the past day, the week, memory, storage and when it will be full, what your own apps cost, and what was left running. macOS redraws them a few times an hour. |
 | **Alerts** | A notification when CPU or memory stays high, off until you switch it on, or when an app or project passes a memory limit you set. |
 | **Looks** | Five ways to draw graphs, four for bars and three for cores, chosen by picture. |
-| **Settings** | A live preview of what each page controls, light or dark, three sizes, the docs as tabs, and search with ⌘F. |
+| **Settings** | A live preview of what each page controls, light or dark, five sizes, the docs as tabs, and search with ⌘F. |
 | **Keyboard** | ⌥⌘M, or another key you choose, opens the panel from any app. Arrows, Return, ⌘F and ⌘1 to ⌘5 work inside it, and ⌘/ lists the rest. |
 
 ---

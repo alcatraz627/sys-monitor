@@ -30,7 +30,7 @@ enum MotionProbe {
         let topics = GuideTopic.all.map(\.id)
         func go(_ page: SettingsPage) { UserDefaults.standard.set(page.rawValue, forKey: "settings.page") }
         go(.panel)
-        UserDefaults.standard.set("", forKey: "settings.search")
+        SettingsView.search.clear()
         UserDefaults.standard.set(topics.first, forKey: "settings.docs")
 
         var still = 0

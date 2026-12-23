@@ -11,6 +11,9 @@ Newest first. The version is in `VERSION`. `RELEASING.md` has the release steps.
   the grip.
 
 ### Changed
+- Five sizes in place of three, one more at each end. The three you know are as they were.
+- Settings search takes the arrow keys, and finds words in any order.
+- About shows what sys-monitor itself cost over the past day, hour by hour.
 - The panel's border glows softly under the pointer, and its foot lights up where a press would drag.
 - A double click on that edge makes the panel as tall as its list again.
 

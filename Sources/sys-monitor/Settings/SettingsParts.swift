@@ -226,14 +226,13 @@ private struct CostBars: View {
 /// The history page: the switch, what is stored, and the week it holds.
 struct HistoryPage: View {
     @EnvironmentObject var settings: SettingsStore
-    let currentID: String?
     @StateObject private var history = HistoryModel()
     @State private var bytes = 0
     @State private var confirmClear = false
 
     var body: some View {
         Section {
-            Toggle("Keep a history", "record.circle", isOn: $settings.recordHistory).found("record", currentID)
+            Toggle("Keep a history", "record.circle", isOn: $settings.recordHistory).setting("record")
             LabeledContent("Kept", "calendar", value: "\(HistoryStore.daysKept) days")
             LabeledContent("On disk", "internaldrive", value: bytes == 0 ? "Nothing yet" : ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file))
         }

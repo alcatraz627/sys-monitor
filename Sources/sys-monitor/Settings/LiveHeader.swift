@@ -216,26 +216,3 @@ final class LoadWavesView: NSView {
         }
     }
 }
-
-/// The card at the top of the Settings sidebar: the live icon, the name and
-/// the version, over the waves.
-struct LiveHeader: View {
-    let snapshot: MetricsSnapshot
-
-    var body: some View {
-        HStack(spacing: 10.pt) {
-            LiveIcon(snapshot: snapshot, side: 38.pt)
-            VStack(alignment: .leading, spacing: 1.pt) {
-                Text("sys-monitor").font(.system(size: 13.pt, weight: .semibold))
-                Text("Settings \u{00B7} v\(AppFacts.version)")
-                    .font(.system(size: 10.5.pt)).foregroundStyle(.secondary).lineLimit(1)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(10.pt)
-        .background(LoadWaves(cpu: snapshot.cpuLoad ?? 0.3, memory: snapshot.memoryLoad ?? 0.5))
-        .background(Color.primary.opacity(0.05))
-        .clipShape(RoundedRectangle(cornerRadius: 10.pt, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10.pt, style: .continuous).strokeBorder(Color.primary.opacity(0.09)))
-    }
-}

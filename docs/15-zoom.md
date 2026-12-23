@@ -1,9 +1,9 @@
 # Panel size: how it works, and why the first zoom failed
 
-Since 1.3.0 the panel and Settings come in three sizes: 0.9, 1 and 1.2. Every
+The panel and Settings come in five sizes: 0.8, 0.9, 1, 1.2 and 1.4 (three of them since 1.3.0). Every
 measurement is written `12.pt` and multiplied in `UI/UISize.swift`, so there is one layout
 pass at the true size and no transform. The self-test fails on a bare measurement in `UI/`
-or `Settings/`, and `--probe-sizes` checks that the three keep the panel's proportions.
+or `Settings/`, and `--probe-sizes` checks that they keep the panel's proportions.
 
 The rest of this page is the record of the first attempt, a transform, which was removed on
 2026-09-08. Read it before reaching for `scaleEffect`.

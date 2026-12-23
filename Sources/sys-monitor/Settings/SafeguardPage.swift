@@ -1,11 +1,11 @@
 import AppKit
+import ClaudeMacKit
 import SwiftUI
 
 /// zrecover's policy, as controls. zrecover keeps and checks every value; this
 /// page collects changes and hands them over together, because each hand-over
 /// starts its daemon again.
 struct SafeguardPage: View {
-    let currentID: String?
     @ObservedObject private var model = SafeguardModel.shared
     @State private var askingToPause = false
     /// Changed here and not yet handed over, by zrecover's own names.
@@ -74,7 +74,7 @@ struct SafeguardPage: View {
             } label: {
                 Label(stateText, systemImage: "shield.lefthalf.filled").foregroundStyle(stateTint)
             }
-            .found("safeguard-state", currentID)
+            .setting("safeguard-state")
             .onAppear { model.ask(force: true) }
             .confirmationDialog("Allow more than now?", isPresented: $asking) {
                 Button("Apply", role: .destructive) { apply() }
@@ -88,7 +88,7 @@ struct SafeguardPage: View {
                     ForEach(model.profiles, id: \.self) { Text($0.capitalizedFirst).tag($0) }
                 }
                 .help(model.policy?.about ?? "")
-                .found("safeguard-profile", currentID)
+                .setting("safeguard-profile")
             }
             if changed {
                 HStack {
@@ -153,7 +153,7 @@ struct SafeguardPage: View {
                     }
                 }
                 .help(l.help)
-                .found("safeguard-" + l.id, currentID)
+                .setting("safeguard-" + l.id)
             }
         }
     }
@@ -173,7 +173,7 @@ struct SafeguardPage: View {
                 }
             }
         }
-        .found("safeguard-rules", currentID)
+        .setting("safeguard-rules")
     }
 
     private func kept(_ p: Safeguard.Policy) -> some View {
@@ -191,7 +191,7 @@ struct SafeguardPage: View {
                     .background(Capsule().fill(Color.primary.opacity(0.08)))
                 }
             }
-            .found("safeguard-kept", currentID)
+            .setting("safeguard-kept")
             HStack {
                 TextField("Add a program", text: $adding, prompt: Text("Program name")).onSubmit(add)
                 Button("Add", action: add).disabled(adding.trimmingCharacters(in: .whitespaces).count < 3 || model.busy)

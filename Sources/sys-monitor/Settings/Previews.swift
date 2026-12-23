@@ -1,4 +1,5 @@
 import AppKit
+import ClaudeMacKit
 import SwiftUI
 
 /// What a Settings page controls, shown above its controls and staying put
@@ -23,7 +24,7 @@ struct PagePreview: View {
             }
         }
         .padding(10.pt)
-        .modifier(Card())
+        .modifier(SettingsKit.Surface())
     }
 }
 

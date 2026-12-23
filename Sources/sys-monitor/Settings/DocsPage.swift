@@ -1,3 +1,4 @@
+import ClaudeMacKit
 import SwiftUI
 
 /// One tab of the docs: a Markdown file from `docs/guide`, which GitHub shows
@@ -111,7 +112,7 @@ extension GuideTopic.Block {
 
 struct DocsPage: View {
     @AppStorage("settings.docs") private var topicID = ""
-    let currentID: String?
+    @ObservedObject private var search = SettingsView.search
 
     private var topic: GuideTopic? { GuideTopic.all.first { $0.id == topicID } ?? GuideTopic.all.first }
     private func owner(of id: String?) -> String? { id.flatMap { id in GuideTopic.all.first { id.hasPrefix("guide-\($0.id)-") }?.id } }
@@ -123,19 +124,15 @@ struct DocsPage: View {
                 .padding(.horizontal, 20.pt).padding(.top, 8.pt).padding(.bottom, 4.pt)
             ZStack(alignment: .topLeading) {
             if let topic {
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 10.pt) {
-                            ForEach(Array(topic.blocks.enumerated()), id: \.offset) { i, b in
-                                BlockView(block: b).found(topic.anchor(i), currentID)
-                            }
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 10.pt) {
+                        ForEach(Array(topic.blocks.enumerated()), id: \.offset) { i, b in
+                            BlockView(block: b).setting(topic.anchor(i))
                         }
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 20.pt).padding(.top, 8.pt).padding(.bottom, 24.pt)
                     }
-                    .onAppear { go(proxy) }
-                    .onChange(of: currentID) { _ in go(proxy) }
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 20.pt).padding(.top, 8.pt).padding(.bottom, 24.pt)
                 }
                 .id(topic.id)
                 .transition(Motion.swap)
@@ -144,13 +141,9 @@ struct DocsPage: View {
             .animation(Motion.fast, value: topicID)
         }
         .font(.system(size: 12.5.pt))
-        .onAppear { if let o = owner(of: currentID) { topicID = o } }
-        .onChange(of: currentID) { id in if let o = owner(of: id) { topicID = o } }
-    }
-
-    private func go(_ proxy: ScrollViewProxy) {
-        guard let currentID, owner(of: currentID) != nil else { return }
-        withAnimation(Motion.slow) { proxy.scrollTo(currentID, anchor: .top) }
+        // The search lands on a heading; its tab has to be open first.
+        .onAppear { if let o = owner(of: search.lit) { topicID = o } }
+        .onChange(of: search.lit) { id in if let o = owner(of: id) { topicID = o } }
     }
 }
 
@@ -186,9 +179,9 @@ private struct BlockView: View {
                     Task { try? await Task.sleep(nanoseconds: 1_500_000_000); copied = false }
                 }
             }
-            .padding(10.pt).modifier(Card())
+            .padding(10.pt).modifier(SettingsKit.Surface())
         case .live(let name):
-            LiveFigure(name: name).padding(12.pt).frame(maxWidth: .infinity, alignment: .leading).modifier(Card())
+            LiveFigure(name: name).padding(12.pt).frame(maxWidth: .infinity, alignment: .leading).modifier(SettingsKit.Surface())
         }
     }
 
@@ -210,7 +203,7 @@ private struct BlockView: View {
             }
         }
         .padding(.vertical, 2.pt)
-        .modifier(Card())
+        .modifier(SettingsKit.Surface())
     }
 
     /// Bold, code and links. A link to another file in the repo opens it on GitHub.

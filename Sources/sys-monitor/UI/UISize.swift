@@ -1,3 +1,4 @@
+import ClaudeMacKit
 import CoreGraphics
 
 /// How large everything in the panel and Settings is drawn.
@@ -5,11 +6,13 @@ import CoreGraphics
 /// Every measurement is written as `12.pt` and multiplied here, so the layout
 /// is done once at its true size. Nothing is drawn small and stretched, which
 /// is what made an earlier zoom blur and drift: docs/15-zoom.md.
-public enum UISize: String, CaseIterable, Sendable {
-    case small, medium, large
+public typealias UISize = SettingsKit.Size
 
-    public var factor: CGFloat { self == .small ? 0.9 : self == .medium ? 1 : 1.2 }
-    public var displayName: String { self == .small ? "Small" : self == .medium ? "Medium" : "Large" }
+extension UISize {
+    /// One factor for every measurement, so the steps are the app's own.
+    var factor: CGFloat {
+        switch self { case .smallest: 0.8; case .small: 0.9; case .medium: 1; case .large: 1.2; case .largest: 1.4 }
+    }
 
     /// The factor in use. Set by the settings store, read while drawing; the
     /// views are rebuilt when it changes.
