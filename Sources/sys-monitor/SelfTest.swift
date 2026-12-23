@@ -2008,23 +2008,31 @@ func runSelfTest() -> Int32 {
         typealias R = SensorReading
         check("a sensor is named for the part it sits on, or left out", ["Tp0G", "Tg1c", "TH0x", "TB1T", "TaLP", "Ts0P", "Ts0K", "TPD3", "TRDf", "TD14", "TVD0", "TB0X", "TPDX", "TDEL", "TPSP"].map(R.part)
               == [.cpu, .gpu, .ssd, .battery, .airLeft, .shell, .fabric, .power, .board, .display, nil, nil, nil, nil, nil])
-        check("sensors that are asleep do not count", R.heat([0, 80, 90, -9_201, 200]).map { [$0.average, $0.hottest, $0.coolest, Double($0.count), Double($0.spots.count)] } == [85, 90, 80, 2, 5] && R.heat([0, .nan]) == nil)
-        let plan = MacPlan(PanelFixture.sensors(hot: true))
-        check("every sensor of a part has its own place in the drawing", [R.Part.cpu, .gpu, .fabric, .power, .board].allSatisfy { p in plan.tiles[p]?.count == PanelFixture.sensors(hot: true).heat[p]?.count }
-              && plan.spot(at: CGPoint(x: plan.tiles[.gpu]![7].midX, y: plan.tiles[.gpu]![7].midY)).map { $0.spot == .part(.gpu) && $0.tile == 7 } == true)
-        check("a part gone close to is whole in view, and the display needs no zoom", plan.areas.allSatisfy { a in
-            let k = plan.camera(on: a.rect)
-            return CGRect(x: k.x - 0.5, y: k.y - 0.5, width: MacPlan.width / k.zoom + 1, height: plan.height / k.zoom + 1).contains(a.rect)
-        } && plan.camera(on: plan.lid) == .init() && plan.camera(on: plan.cells[0]).zoom > 2)
+        let half = R.heat([0, 80, 90, -9_201, 200])
+        check("sensors that are asleep do not count, and keep their places", half?.average == 85 && half?.hottest == 90 && half?.coolest == 80 && half?.spots.count == 5 && half?.one(0) == nil && half?.one(1) == 80)
+        check("a part whose sensors all sleep is still there, with no figure", R.heat([0, .nan])?.average == nil && R.heat([0])?.spots.count == 1 && R.heat([]) == nil && SensorsView.degrees(nil) == "\u{2013}")
+        check("a fan's share is of its full speed", R.Fan(rpm: 4_000, most: 8_000).share == 0.5 && R.Fan(rpm: 9_000, most: 8_000).share == 1 && R.Fan(rpm: nil, most: 8_000).share == 0 && !R.Fan(rpm: nil, most: 0).isTurning)
+        let busy = PanelFixture.sensors(hot: true), plan = MacPlan(busy)
+        let middle = { (r: CGRect) in CGPoint(x: r.midX, y: r.midY) }
+        check("every sensor has its own place, and the pointer finds it", busy.heat.allSatisfy { p, h in h.spots.count == 1 || p == .display || plan.tiles[p]?.count == h.spots.count }
+              && plan.tiles.allSatisfy { p, all in all.enumerated().allSatisfy { i, r in plan.spot(at: middle(r)).map { $0.spot == .part(p) && $0.tile == i } == true } }
+              && (0..<15).allSatisfy { MacPlan.cell(at: MacPlan.onLid((CGFloat($0 % 5) + 0.5) / 5, (CGFloat($0 / 5) + 0.5) / 3, inset: 4)) == $0 } && MacPlan.cell(at: CGPoint(x: 3, y: 4)) == nil)
         check("no two parts of the drawing lie over each other", plan.areas.enumerated().allSatisfy { i, a in plan.areas.dropFirst(i + 1).allSatisfy { !$0.rect.insetBy(dx: 0.5, dy: 0.5).intersects(a.rect) } })
-        check("a fan at its slowest reads 0 and at its fastest 1", R.Fan(rpm: 2_000, least: 2_000, most: 8_000).share == 0 && R.Fan(rpm: 9_000, least: 2_000, most: 8_000).share == 1 && R.Fan(rpm: 0, least: 0, most: 0).share == 0)
+        var sleepy = busy
+        sleepy.heat[.battery] = R.heat([0, 0, 0])
+        check("a laptop stays one while its battery sensors sleep", MacPlan(sleepy).cells.count == 6 && MacPlan(PanelFixture.desktopSensors).cells.isEmpty)
+        check("a thing gone close to is whole in view", (plan.areas + MacPlan(PanelFixture.desktopSensors).areas).allSatisfy { a in
+            let m = plan.areas.contains(a) ? plan : MacPlan(PanelFixture.desktopSensors), k = m.camera(on: a.spot, nil), f = m.focus(a.spot, nil) ?? .zero
+            return !a.spot.hasCloseUp || k.zoom > 1.2 && CGRect(x: k.x - 0.5, y: k.y - 0.5, width: MacPlan.width / k.zoom + 1, height: m.height / k.zoom + 1).contains(f)
+        })
+        check("a graph stops where nothing was read", Trace(points: [(0, 0), (2, 0), (20, 0), (22, 0)], end: 22, window: 30, gap: 7).runs.map(\.count) == [2, 2] && GraphCursor.age(400) == "6m 40s ago" && GraphCursor.age(120) == "2 min ago")
         check("degrees follow the Mac's own region", SensorsView.degrees(100, fahrenheit: true) == "212\u{00B0}" && SensorsView.degrees(33.6, fahrenheit: false) == "34\u{00B0}")
         check("a warm battery is as warm as a hot chip", SensorsView.warmth(.battery, 46) == 1 && SensorsView.warmth(.cpu, 46) < 0.2)
         if let live = SensorReader() {
             let a = live.read(), began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
             _ = live.read()
             let ms = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e6
-            check("this Mac's sensors answer with what a Mac can be", !a.heat.isEmpty && a.heat.values.allSatisfy { $0.average > 5 && $0.hottest < 130 } && a.fans.allSatisfy { $0.rpm >= 0 && $0.rpm < 12_000 }, "\(a)")
+            check("this Mac's sensors answer with what a Mac can be", !a.heat.isEmpty && a.heat.values.allSatisfy { ($0.coolest ?? 6) > 5 && ($0.hottest ?? 0) < 130 } && a.fans.allSatisfy { ($0.rpm ?? 0) >= 0 && ($0.rpm ?? 0) < 12_000 }, "\(a)")
             check("one reading costs under 15 ms", ms < 15, String(format: "%.1f ms", ms))
         }
     }

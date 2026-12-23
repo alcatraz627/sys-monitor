@@ -25,6 +25,12 @@ final class GraphCursor: ObservableObject {
         ago = nil
     }
 
+    /// How long ago, as every graph says it.
+    nonisolated static func age(_ s: Double) -> String {
+        let s = Int(s.rounded())
+        return s < 60 ? "\(s) s ago" : s % 60 == 0 ? "\(s / 60) min ago" : "\(s / 60)m \(s % 60)s ago"
+    }
+
     /// The reading nearest a moment, or nil where there was none.
     nonisolated static func reading(in points: [HistoryPoint], ago: Double) -> HistoryPoint? {
         guard let last = points.last else { return nil }
@@ -94,7 +100,7 @@ struct GraphMark: View {
                 .offset(x: x - 3.5.pt, y: (1 - v) * (size.height - 2) - 2.5.pt)
         }
         let says = near.map { readout($0.value) } ?? "No reading"
-        Text(cursor.owner == id ? "\(says)  \(Int(ago.rounded())) s ago" : says)
+        Text(cursor.owner == id ? "\(says)  \(GraphCursor.age(ago))" : says)
             .font(DesignTokens.numericFont(size: 9, weight: .semibold))
             .foregroundStyle(near == nil ? Color.secondary : Color.primary)
             .padding(.horizontal, 5.pt)

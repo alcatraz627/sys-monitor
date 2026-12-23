@@ -25,7 +25,7 @@ extension KitMotion {
 
     /// One turn of a fan's blades in the Sensors tab, at its slowest and at its
     /// fastest. Any quicker and the blades seem to turn backwards at this few pictures a second.
-    static func fanTime(pace: Double) -> Double { 5 - 3.4 * pace }
+    static func fanTime(pace: Double) -> Double { 5.5 - 3.1 * pace }
     static let fanRate = CAFrameRateRange(minimum: 12, maximum: 24, preferred: 20)
 
     /// One page in the place of another: the old one is gone at once and the new

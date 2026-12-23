@@ -114,7 +114,7 @@ struct PanelRootView: View {
                 .layoutPriority(1)
                 divider
                 // The drawing in Sensors is of no use cut short, so what is above scrolls sooner.
-                processSection.frame(minHeight: view == .sensors ? 415.pt : 270.pt)
+                processSection.frame(minHeight: view == .sensors && !sensorsScroll ? 425.pt : 270.pt)
             } else {
                 sections
                 divider
@@ -214,10 +214,14 @@ struct PanelRootView: View {
     /// What the hint line says when the pointer is over nothing: how live the
     /// panel is, which is the one thing worth knowing at a glance.
     var restingHint: String {
+        if view == .sensors { return "Live, sensors every \(SensorModel.pause) s" }
         let v = settings.openCadenceSeconds
         let every = v == v.rounded() ? "\(Int(v)) s" : String(format: "%.1f s", v)
         return "Live, updating every \(every)"
     }
+
+    /// A short screen with large text has no room for the whole drawing, so it scrolls.
+    var sensorsScroll: Bool { panelState.tight && UISize.current > 1.05 }
 
     var divider: some View {
         Rectangle().fill(Color.secondary.opacity(0.25))

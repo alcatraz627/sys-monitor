@@ -10,19 +10,28 @@ import IOKit
 /// name says what they sit on. The rest are left out, not guessed at.
 struct SensorReading: Equatable, Sendable {
     enum Part: String, CaseIterable, Sendable { case cpu, gpu, fabric, power, board, charger, ssd, wifi, battery, display, airLeft, airRight, shell }
-    /// Every sensor on one part, in the order the Mac lists them. One that is asleep is 0.
+    /// Every sensor on one part, in the order the Mac lists them. One that is asleep is
+    /// 0 and counts for nothing, so a part whose sensors all sleep has no average.
     struct Heat: Equatable, Sendable {
-        var spots: [Double]
-        private var awake: [Double] { spots.filter { $0 > 0 } }
-        var count: Int { awake.count }
-        var average: Double { awake.reduce(0, +) / Double(max(awake.count, 1)) }
-        var hottest: Double { spots.max() ?? 0 }
-        var coolest: Double { awake.min() ?? 0 }
+        let spots: [Double]
+        let average: Double?, hottest: Double?, coolest: Double?
+        init(spots: [Double]) {
+            self.spots = spots
+            let awake = spots.filter { $0 > 0 }
+            average = awake.isEmpty ? nil : awake.reduce(0, +) / Double(awake.count)
+            hottest = awake.max()
+            coolest = awake.min()
+        }
+        /// One sensor, or nil when it sleeps or there is no such one.
+        func one(_ i: Int) -> Double? { spots.indices.contains(i) && spots[i] > 0 ? spots[i] : nil }
     }
     struct Fan: Equatable, Sendable {
-        var rpm: Double, least: Double, most: Double
-        /// 0 at rest or at its slowest, 1 at its fastest.
-        var share: Double { most > least ? min(max((rpm - least) / (most - least), 0), 1) : 0 }
+        /// Nil when it did not answer.
+        var rpm: Double?
+        var most: Double
+        /// Of its full speed, 0 to 1.
+        var share: Double { most > 0 ? min(max((rpm ?? 0) / most, 0), 1) : 0 }
+        var isTurning: Bool { (rpm ?? 0) > 1 }
     }
     var heat: [Part: Heat] = [:]
     var fans: [Fan] = []
@@ -32,6 +41,13 @@ struct SensorReading: Equatable, Sendable {
     /// The battery's own account of itself.
     struct Pack: Equatable, Sendable { var volts: Double, cycles: Int, health: Int }
     var pack: Pack?
+    /// What else was known at that moment, so that the past is drawn whole.
+    struct Levels: Equatable, Sendable {
+        var charge: Int?, isPluggedIn: Bool?
+        var memory: Double?, storage: Double?
+        var free = "", read = "", written = ""
+    }
+    var levels = Levels()
 
     /// The part a sensor sits on, from the first letters of its name.
     static func part(of key: String) -> Part? {
@@ -54,9 +70,25 @@ struct SensorReading: Equatable, Sendable {
 
     /// What several sensors on one part say. A sensor that is asleep reads zero or nonsense.
     static func heat(_ values: [Double]) -> Heat? {
-        let spots = values.map { $0 > 5 && $0 < 130 ? $0 : 0 }
-        return spots.contains { $0 > 0 } ? Heat(spots: spots) : nil
+        values.isEmpty ? nil : Heat(spots: values.map { $0 > 5 && $0 < 130 ? $0 : 0 })
     }
+}
+
+/// What can be pointed at in the Sensors tab.
+enum SensorSpot: Hashable, Sendable {
+    case part(SensorReading.Part), fan(Int), power
+    var name: String {
+        switch self {
+        case .part(let p): return Self.names[p] ?? ""
+        case .fan(let i):  return "Fan \(i + 1)"
+        case .power:       return "Whole Mac"
+        }
+    }
+    private static let names: [SensorReading.Part: String] = [
+        .cpu: "CPU", .gpu: "Graphics", .fabric: "Rest of the chip", .power: "Power chip", .board: "Board", .charger: "Charging", .ssd: "Storage",
+        .wifi: "Wi-Fi", .battery: "Battery", .display: "Display", .airLeft: "Air, left", .airRight: "Air, right", .shell: "Case"]
+    /// The display is as wide as the drawing, and the whole Mac is all of it.
+    var hasCloseUp: Bool { self != .part(.display) && self != .power }
 }
 
 /// Reads them. Not shared between threads: the model below owns the only one.
@@ -78,7 +110,15 @@ final class SensorReader: @unchecked Sendable {
 
     private var port: io_connect_t = 0
     private var parts: [SensorReading.Part: [Sensor]] = [:]
-    private var fans: [(now: Sensor, least: Double, most: Double)] = []
+    private var fans: [(now: Sensor, most: Double)] = []
+    /// It answered, and has nothing to say.
+    var isEmpty: Bool { parts.isEmpty && fans.isEmpty }
+    /// Whether this Mac has the controller at all.
+    static var isThere: Bool {
+        let s = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSMC"))
+        defer { if s != 0 { IOObjectRelease(s) } }
+        return s != 0
+    }
     private var draw: Sensor?, input: Sensor?
 
     /// Nil on a Mac that has no such controller or will not answer.
@@ -87,21 +127,23 @@ final class SensorReader: @unchecked Sendable {
         guard service != 0, MemoryLayout<Message>.stride == 80 else { return nil }
         defer { IOObjectRelease(service) }
         guard IOServiceOpen(service, mach_task_self_, 0, &port) == KERN_SUCCESS else { return nil }
-        var i: UInt32 = 0
+        var i: UInt32 = 0, highest: Sensor?
         while i < 8_000 {
             var ask = Message()
             (ask.command, ask.index) = (8, i)
             guard let answer = send(&ask) else { break }
             i += 1
             let name = Self.name(answer.key)
-            if let part = SensorReading.part(of: name), let s = sensor(name), !s.isByte { parts[part, default: []].append(s) }
+            guard let part = SensorReading.part(of: name), let s = sensor(name), !s.isByte else { continue }
+            // Storage ends in an x that is the higher of the others.
+            if part == .ssd, name.hasSuffix("x") { highest = s } else { parts[part, default: []].append(s) }
         }
+        if parts[.ssd] == nil, let highest { parts[.ssd] = [highest] }
         for n in 0..<Int(sensor("FNum").flatMap(value) ?? 0) {
             guard let now = sensor("F\(n)Ac"), let most = sensor("F\(n)Mx").flatMap(value) else { continue }
-            fans.append((now, sensor("F\(n)Mn").flatMap(value) ?? 0, most))
+            fans.append((now, most))
         }
         (draw, input) = (sensor("PSTR"), sensor("PDTR"))
-        if parts.isEmpty && fans.isEmpty { return nil }
     }
 
     deinit { if port != 0 { IOServiceClose(port) } }
@@ -109,7 +151,7 @@ final class SensorReader: @unchecked Sendable {
     func read() -> SensorReading {
         var r = SensorReading()
         for (part, sensors) in parts { r.heat[part] = SensorReading.heat(sensors.map { value($0) ?? 0 }) }
-        r.fans = fans.compactMap { f in value(f.now).map { .init(rpm: $0, least: f.least, most: f.most) } }
+        r.fans = fans.map { .init(rpm: value($0.now), most: $0.most) }
         r.draw = draw.flatMap(value).flatMap { $0 > 0.05 && $0 < 1_000 ? $0 : nil }
         r.input = input.flatMap(value).flatMap { $0 > 0.05 && $0 < 1_000 ? $0 : nil }
         r.pack = Self.pack()
@@ -153,34 +195,71 @@ final class SensorReader: @unchecked Sendable {
     }
 }
 
-/// The readings behind the Sensors tab. Nothing is read, and the controller is
-/// not even opened, until that tab is on screen, and it stops with it.
+/// The readings behind the Sensors tab, and what is picked there. Nothing is read,
+/// and the controller is not even opened, until that tab is on screen, and it stops with it.
 @MainActor
 final class SensorModel: ObservableObject {
     static let shared = SensorModel()
     @Published private(set) var now: SensorReading?
     /// This Mac answered that it has none.
     @Published private(set) var isAbsent = false
+    /// It has them and did not answer. Asked again every ten seconds.
+    @Published private(set) var isSilent = false
     /// The last ten minutes, whole, so that any moment of them can be drawn again. Kept
     /// while the app runs, so a tab opened again has a line to show. About half a megabyte.
     private(set) var past: [(at: TimeInterval, reading: SensorReading)] = []
     static let window: TimeInterval = 600
-    /// The piece of the drawing that is zoomed in on, in the drawing's own space.
-    @Published var focus: CGRect?
+    /// Longer than this between two readings, and nothing was read in between.
+    static let gap: TimeInterval = 7
+    static let pause = 2
 
-    /// One figure over those ten minutes.
-    func line(_ value: (SensorReading) -> Double?) -> RingBuffer {
+    /// What the caption and the graph are about, and which of its sensors, if one.
+    @Published var pinned = SensorSpot.part(.cpu)
+    @Published var pinnedTile: Int?
+    @Published var isClose = false
+    /// Set by the panel, and kept with each reading.
+    var levels = SensorReading.Levels()
+
+    /// Everything that can be picked, in the order the arrow keys go.
+    var spots: [SensorSpot] {
+        guard let r = now else { return [] }
+        return SensorReading.Part.allCases.filter { r.heat[$0] != nil }.map(SensorSpot.part) + r.fans.indices.map(SensorSpot.fan) + (r.draw == nil ? [] : [.power])
+    }
+    func pick(_ s: SensorSpot, tile: Int? = nil, close: Bool = false) {
+        (pinned, pinnedTile) = (s, tile)
+        isClose = close && s.hasCloseUp
+    }
+    func step(_ by: Int) {
+        let all = spots
+        guard !all.isEmpty else { return }
+        pick(all[((all.firstIndex(of: pinned) ?? 0) + by + all.count) % all.count], close: isClose)
+    }
+
+    /// One figure of one thing, in a reading.
+    static func value(_ s: SensorSpot, _ tile: Int?, in r: SensorReading) -> Double? {
+        switch s {
+        case .part(let p): return tile.map { i in r.heat[p]?.one(i) } ?? r.heat[p]?.average
+        case .fan(let i):  return r.fans.indices.contains(i) ? r.fans[i].rpm : nil
+        case .power:       return r.draw
+        }
+    }
+    /// That figure over the ten minutes. Kept until the next reading, because the pointer asks often.
+    func line(_ s: SensorSpot, _ tile: Int?) -> RingBuffer {
+        if let m = memo, m.spot == s, m.tile == tile, m.at == past.last?.at { return m.line }
         var b = RingBuffer(windowSeconds: Self.window)
-        for p in past { if let v = value(p.reading) { b.append(.init(timestamp: p.at, value: v)) } }
+        for p in past { if let v = Self.value(s, tile, in: p.reading) { b.append(.init(timestamp: p.at, value: v)) } }
+        memo = (s, tile, past.last?.at, b)
         return b
     }
-    /// How the Mac was, this many seconds before the newest reading.
-    func reading(ago: Double) -> SensorReading? {
+    private var memo: (spot: SensorSpot, tile: Int?, at: TimeInterval?, line: RingBuffer)?
+
+    /// When the reading nearest to this many seconds before the newest one was taken.
+    func moment(ago: Double) -> TimeInterval? {
         guard let last = past.last else { return nil }
         let t = last.at - ago
-        guard let near = past.min(by: { abs($0.at - t) < abs($1.at - t) }), abs(near.at - t) <= 6 else { return nil }
-        return near.reading
+        return past.min { abs($0.at - t) < abs($1.at - t) }.flatMap { abs($0.at - t) <= Self.gap ? $0.at : nil }
     }
+    func reading(at t: TimeInterval) -> SensorReading? { past.first { $0.at == t }?.reading }
     static var fixture: SensorReading?
 
     private var reader: SensorReader?
@@ -199,31 +278,34 @@ final class SensorModel: ObservableObject {
                 }.value
                 guard !Task.isCancelled else { return }
                 self.reader = reader
-                guard let reading else { self.isAbsent = true; self.task = nil; return }
-                self.take(reading, at: monoSeconds())
-                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                if reader?.isEmpty ?? !SensorReader.isThere { self.isAbsent = true; self.task = nil; return }
+                if self.isSilent != (reading == nil) { self.isSilent = reading == nil }
+                if let reading { self.take(reading, at: monoSeconds()) }
+                try? await Task.sleep(nanoseconds: UInt64(reading == nil ? 10 : Self.pause) * 1_000_000_000)
             }
         }
     }
 
-    func stop() { task?.cancel(); task = nil; if focus != nil { focus = nil } }
+    func stop() { task?.cancel(); task = nil }
 
     private func take(_ r: SensorReading, at t: TimeInterval) {
+        var r = r
+        r.levels = levels
         past.append((t, r))
         past.removeAll { $0.at < t - Self.window }
         now = r
     }
 
-    /// Ten made-up minutes that end in this reading.
+    /// Ten made-up minutes that end in this reading, with a while when the tab was closed.
     private func fill(_ f: SensorReading) {
         past = []
-        for i in 0...300 {
-            let sway = sin(Double(i) / 21) * 0.05 + sin(Double(i) / 6) * 0.015 - Double(300 - i) / 300 * 0.14
+        for i in 0...300 where !(150..<176).contains(i) {
+            let sway = i == 300 ? 0 : sin(Double(i) / 21) * 0.05 + sin(Double(i) / 6) * 0.015 - Double(300 - i) / 300 * 0.14
             var r = f
             for (p, h) in f.heat { r.heat[p] = .init(spots: h.spots.map { $0 * (1 + (p == .cpu || p == .gpu ? sway : sway / 5)) }) }
             r.draw = f.draw.map { $0 * (1 + sway * 2) }
-            r.fans = f.fans.map { .init(rpm: $0.rpm * (1 + sway), least: $0.least, most: $0.most) }
-            take(i == 300 ? f : r, at: Double(i) * 2)
+            r.fans = f.fans.map { .init(rpm: $0.rpm.map { $0 * (1 + sway) }, most: $0.most) }
+            take(r, at: Double(i) * 2)
         }
     }
 }

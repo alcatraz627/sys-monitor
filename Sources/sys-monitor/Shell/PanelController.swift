@@ -103,6 +103,7 @@ final class PanelController {
     func close() {
         MineModel.shared.panelClosed()
         SensorModel.shared.stop()
+        SensorModel.shared.isClose = false
         // The pin deliberately SURVIVES close: it's the user's standing
         // preference for how the panel behaves, and resetting it here
         // would force re-pinning on every open.
@@ -444,12 +445,21 @@ final class PanelController {
         }
         guard let key = PanelKeys.action(code: e.keyCode, characters: e.charactersIgnoringModifiers,
                                          command: mods == .command, typing: typing) else { return false }
+        // The arrows go from part to part there, and Return goes close.
+        if settings.listView == .sensors {
+            switch key {
+            case .up:     SensorModel.shared.step(-1); return true
+            case .down:   SensorModel.shared.step(1); return true
+            case .toggle: SensorModel.shared.isClose = !SensorModel.shared.isClose && SensorModel.shared.pinned.hasCloseUp; return true
+            default: break
+            }
+        }
         if !listHasRows,
            [.cpu, .mem, .disk, .net, .power, .up, .down, .nextMatch, .previousMatch, .toggle, .copy].contains(key) { return false }
         switch key {
         case .clear:
             // Cleared first, then left, then the panel closes. A part gone close to is stepped back from.
-            if SensorModel.shared.focus != nil { SensorModel.shared.focus = nil }
+            if settings.listView == .sensors, SensorModel.shared.isClose { SensorModel.shared.isClose = false }
             else if !listHasRows { if !isPinned { close() } }   // a search kept for the rows is out of sight here
             else if !panelState.search.isEmpty { panelState.finding = true; panelState.search = "" }
             else if panelState.finding { panelState.endFind(); panel.makeFirstResponder(nil) }

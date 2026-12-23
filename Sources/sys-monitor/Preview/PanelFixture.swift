@@ -53,15 +53,16 @@ enum PanelFixture {
         return SensorReading(heat: [.cpu: h(46, 88, 13, 61), .gpu: h(43, 78, 6, 45), .fabric: h(42, 80, 9, 12), .power: h(40, 86, 9, 16), .board: h(37, 66, 7, 32),
                                     .charger: h(33, 57, 0, 1), .ssd: h(36, 47, 2, 2), .wifi: h(41, 66, 0, 1), .battery: h(30, 34, 1.2, 3), .display: .init(spots: screen),
                                     .airLeft: h(38, 61, 0, 1), .airRight: h(37, 58, 0, 1), .shell: h(26, 31, 2, 2)],
-                             fans: hot ? [.init(rpm: 6_340, least: 2_317, most: 7_826), .init(rpm: 6_890, least: 2_317, most: 7_826)] : [.init(rpm: 0, least: 2_317, most: 7_826), .init(rpm: 0, least: 2_317, most: 7_826)],
+                             fans: hot ? [.init(rpm: 6_340, most: 7_826), .init(rpm: 6_890, most: 7_826)] : [.init(rpm: 0, most: 7_826), .init(rpm: 0, most: 7_826)],
                              draw: hot ? 64.5 : 7.4, input: hot ? 71 : nil, pack: .init(volts: hot ? 12.9 : 11.8, cycles: 31, health: 89))
     }
     /// One fan and no battery.
     static let desktopSensors: SensorReading = {
         var r = sensors(hot: false)
+        r.heat[.gpu] = .init(spots: r.heat[.gpu]!.spots.enumerated().map { $0.offset % 11 == 4 ? 0 : $0.element })   // some asleep
         for p in [SensorReading.Part.battery, .display, .shell, .charger, .wifi, .airLeft, .airRight] { r.heat[p] = nil }
         r.pack = nil
-        (r.fans, r.draw) = ([.init(rpm: 1_700, least: 1_000, most: 4_900)], 31)
+        (r.fans, r.draw) = ([.init(rpm: 1_700, most: 4_900)], 31)
         return r
     }()
 

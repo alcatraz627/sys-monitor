@@ -446,7 +446,8 @@ MainActor.assumeIsolated {
             var mine: (mine: Mine, turns: [AgentTurn], waiting: Int)? = nil
             var choosing = false
             var sensors: SensorReading? = nil
-            var spot: SensorsView.Spot? = nil
+            var spot: SensorSpot? = nil
+            var tile: Int? = nil
             var close = false
             var ago: Double? = nil
             var soon = false
@@ -616,12 +617,12 @@ MainActor.assumeIsolated {
         mine("largest", Mine(on: true, from: t0 - 1_000, until: t0 + 8_130, slowed: 6), turns, choosing: true, size: .largest)
         cases.append(PanelCase(name: "sensors-hot", snap: plain, expanded: [], sort: .cpu, view: .sensors, guarding: true, mine: (Mine(), [], 0), sensors: PanelFixture.sensors(hot: true)))
         cases.append(PanelCase(name: "sensors-calm", snap: plain, expanded: [], sort: .cpu, view: .sensors, guarding: true, mine: (Mine(), [], 0), sensors: PanelFixture.sensors(hot: false), spot: .part(.battery)))
-        for (name, spot) in [("cpu", SensorsView.Spot.part(.cpu)), ("battery", .part(.battery)), ("fan", .fans), ("ssd", .part(.ssd)), ("power", .part(.power))] {
-            cases.append(PanelCase(name: "sensors-close-\(name)", snap: plain, expanded: [], sort: .cpu, view: .sensors, guarding: true, mine: (Mine(), [], 0), sensors: PanelFixture.sensors(hot: true), spot: spot, close: true))
+        for (name, spot) in [("cpu", SensorSpot.part(.cpu)), ("battery", .part(.battery)), ("fan", .fan(0)), ("board", .part(.board)), ("ssd", .part(.ssd)), ("power", .part(.power))] {
+            cases.append(PanelCase(name: "sensors-close-\(name)", snap: plain, expanded: [], sort: .cpu, view: .sensors, guarding: true, mine: (Mine(), [], 0), sensors: PanelFixture.sensors(hot: true), spot: spot, tile: name == "battery" ? 0 : name == "cpu" ? 23 : nil, close: true))
         }
         cases.append(PanelCase(name: "sensors-ago", snap: plain, expanded: [], sort: .cpu, view: .sensors, guarding: true, mine: (Mine(), [], 0), sensors: PanelFixture.sensors(hot: true), ago: 400))
         cases.append(PanelCase(name: "sensors-desktop", snap: plain, expanded: [], sort: .cpu, view: .sensors, sensors: PanelFixture.desktopSensors, spot: .power))
-        cases.append(PanelCase(name: "sensors-largest", snap: plain, expanded: [], sort: .cpu, size: .largest, view: .sensors, guarding: true, mine: (Mine(), [], 0), sensors: PanelFixture.sensors(hot: true), spot: .fans))
+        cases.append(PanelCase(name: "sensors-largest", snap: plain, expanded: [], sort: .cpu, size: .largest, view: .sensors, guarding: true, mine: (Mine(), [], 0), sensors: PanelFixture.sensors(hot: true), spot: .fan(1)))
         cases.append(PanelCase(name: "paused", snap: plain, expanded: [], sort: .cpu, paused: true))
         for (name, looks) in [("look-studio", Looks(graph: .columns, bar: .peaks, cores: .columns)), ("look-board", Looks(graph: .dots, bar: .segments, cores: .bars)),
                               ("look-map", Looks(graph: .contour, bar: .solid, cores: .tiles)), ("look-night", Looks(graph: .neon, bar: .glow, cores: .columns))] {
@@ -658,7 +659,7 @@ MainActor.assumeIsolated {
             MineView.previewChoosing = c.choosing
             SensorModel.shared.stop()
             SensorModel.fixture = c.sensors ?? PanelFixture.sensors(hot: false)
-            (SensorsView.previewSpot, SensorsView.previewClose, SensorsView.previewAgo) = (c.spot, c.close, c.ago)
+            (SensorsView.previewSpot, SensorsView.previewTile, SensorsView.previewClose, SensorsView.previewAgo) = (c.spot ?? .part(.cpu), c.tile, c.close, c.ago)
             if c.mine != nil { MineModel.shared.look() } else { MineModel.shared.forget() }
             SafeguardView.previewOpen = c.soon ? nil : SafeguardModel.fixture?.events[1].id
             ProcessList.previewOpen = c.open
@@ -682,7 +683,7 @@ MainActor.assumeIsolated {
             // nobody. orderFront on a .prohibited app cannot activate it.
             let window = NSWindow(contentRect: NSRect(x: -20000, y: -20000,
                                                       width: PanelRootView.width,
-                                                      height: (c.view == .sensors ? 850 : 720).pt),
+                                                      height: (c.view == .sensors ? 880 : 720).pt),
                                   styleMask: [.borderless], backing: .buffered, defer: false)
             window.contentViewController = host
             window.backgroundColor = .clear
@@ -693,7 +694,7 @@ MainActor.assumeIsolated {
             // told otherwise; the real PanelController sets the frame the same
             // way. Without this every case renders truncated at min height.
             window.setFrame(NSRect(x: -20000, y: -20000,
-                                   width: PanelRootView.width, height: (c.view == .sensors ? 850 : 720).pt),
+                                   width: PanelRootView.width, height: (c.view == .sensors ? 880 : 720).pt),
                             display: true)
             window.displayIfNeeded()
             RunLoop.main.run(until: Date().addingTimeInterval(c.guarding || c.open != nil ? 1.5 : 0.6))

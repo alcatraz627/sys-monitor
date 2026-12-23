@@ -39,6 +39,10 @@ struct GraphView: View {
     let readout: ((Double) -> String)?
     @Environment(\.graphCursor) private var cursor
     @Environment(\.looks) private var looks
+    /// How the ends of the scale are written.
+    let rangeLabel: (Double) -> String
+    /// Readings further apart than this are not joined.
+    let gap: Double?
     /// Drawn this way whatever the setting, for the pictures that offer it.
     var fixed: GraphLook?
     private var look: GraphLook { fixed ?? looks.graph }
@@ -50,8 +54,11 @@ struct GraphView: View {
         showRangeLabels: Bool = false,
         tint: Color = .secondary,
         readout: ((Double) -> String)? = nil,
+        rangeLabel: @escaping (Double) -> String = { String(format: "%.0f%%", $0 * 100) },
+        gap: Double? = nil,
         fixed: GraphLook? = nil
     ) {
+        (self.rangeLabel, self.gap) = (rangeLabel, gap)
         self.fixed = fixed
         self.readout = readout
         self.tint = tint
@@ -78,15 +85,15 @@ struct GraphView: View {
             let trace = Trace(points: pts.map { p in
                 let v = min(max(p.value, valueRange.lowerBound), valueRange.upperBound)
                 return (p.timestamp, (v - valueRange.lowerBound) / valSpan)
-            }, end: windowEnd, window: span)
+            }, end: windowEnd, window: span, gap: gap)
             look.draw(trace, in: &ctx, size: size, tint: tint)
 
             if showRangeLabels {
                 let font = Font.system(size: 8.pt, design: .monospaced)
                 let labelColor = Color.secondary.opacity(0.7)
-                let hi = Text(String(format: "%.0f%%", valueRange.upperBound * 100))
+                let hi = Text(rangeLabel(valueRange.upperBound))
                     .font(font).foregroundColor(labelColor)
-                let lo = Text(String(format: "%.0f%%", valueRange.lowerBound * 100))
+                let lo = Text(rangeLabel(valueRange.lowerBound))
                     .font(font).foregroundColor(labelColor)
                 ctx.draw(hi, at: CGPoint(x: 3, y: 5), anchor: .leading)
                 ctx.draw(lo, at: CGPoint(x: 3, y: size.height - 5), anchor: .leading)

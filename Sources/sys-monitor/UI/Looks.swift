@@ -81,6 +81,16 @@ struct Trace {
     /// The time at the right edge, and how much time the width holds.
     var end: Double
     var window: Double
+    /// Longer than this between two readings, and the line stops and starts again.
+    var gap: Double?
+
+    /// The readings in runs, a run for each time without a gap.
+    var runs: [[(at: Double, height: Double)]] {
+        guard let gap else { return [points] }
+        return points.reduce(into: []) { r, p in
+            if let last = r.last?.last, p.at - last.at <= gap { r[r.count - 1].append(p) } else { r.append([p]) }
+        }
+    }
 
     /// The highest reading in each of `count` equal parts of the window, oldest
     /// first, nil where there was none. The parts are cut from the clock and
@@ -114,15 +124,18 @@ extension GraphLook {
     }
 
     private func line(_ t: Trace, _ ctx: inout GraphicsContext, _ size: CGSize, _ tint: Color) {
-        guard t.points.count >= 2, let first = t.points.first, let last = t.points.last else { return }
+        guard t.points.count >= 2, let last = t.points.last else { return }
+        let runs = t.runs
         func x(_ at: Double) -> Double { (at - (t.end - t.window)) / max(t.window, 0.001) * size.width }
         // Inset by a point, so the stroke is not cut at the top or the foot.
         func y(_ h: Double) -> Double { (size.height - 2) * (1 - h) + 1 }
         func path(_ scale: Double) -> Path {
             Path { p in
-                for (i, q) in t.points.enumerated() {
-                    let c = CGPoint(x: x(q.at), y: y(q.height * scale))
-                    if i == 0 { p.move(to: c) } else { p.addLine(to: c) }
+                for run in runs {
+                    for (i, q) in run.enumerated() {
+                        let c = CGPoint(x: x(q.at), y: y(q.height * scale))
+                        if i == 0 { p.move(to: c) } else { p.addLine(to: c) }
+                    }
                 }
             }
         }
@@ -131,10 +144,14 @@ extension GraphLook {
         }
         let top = path(1)
         if self != .neon {
-            var area = top
-            area.addLine(to: CGPoint(x: x(last.at), y: size.height))
-            area.addLine(to: CGPoint(x: x(first.at), y: size.height))
-            area.closeSubpath()
+            let area = Path { p in
+                for run in runs where run.count > 1 {
+                    p.move(to: CGPoint(x: x(run[0].at), y: size.height))
+                    for q in run { p.addLine(to: CGPoint(x: x(q.at), y: y(q.height))) }
+                    p.addLine(to: CGPoint(x: x(run[run.count - 1].at), y: size.height))
+                    p.closeSubpath()
+                }
+            }
             ctx.fill(area, with: .linearGradient(Gradient(colors: [tint.opacity(self == .contour ? 0.16 : 0.34), tint.opacity(0.03)]),
                                                  startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)))
         }
