@@ -12,7 +12,8 @@ import SwiftUI
 ///     sys-monitor --rehearse <folder> "key cmd f; type chrome; shot found; click 180,320"
 ///
 /// A click is given in points from the panel's top left corner. After
-/// `settings` the steps go to a Settings window instead.
+/// `settings` the steps go to a Settings window instead. `clickwindow` presses a
+/// window of this app beside the panel, which closes the panel unless `pin` came first.
 @MainActor
 enum Rehearsal {
     static func run(into dir: String, steps: String) -> Int32 {
@@ -68,6 +69,8 @@ enum Rehearsal {
             case "click":
                 let xy = rest.split(separator: ",").compactMap { Double($0) }
                 if xy.count == 2 { click(controller, xy[0], xy[1]) }
+            case "pin": controller.panelState.isPinned = rest != "off"
+            case "clickwindow": clickAppWindow()
             case "scroll":
                 if let w = target(controller), let n = Int32(rest),
                    let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -n, wheel2: 0, wheel3: 0) {
@@ -132,6 +135,22 @@ enum Rehearsal {
             w.sendEvent(e)
             wait(0.05)
         }
+    }
+
+    /// Sent the long way, through the app's own queue, because that is where a
+    /// panel listens for presses in the app's other windows.
+    private static func clickAppWindow() {
+        let w = NSWindow(contentRect: NSRect(x: 60, y: 60, width: 300, height: 200), styleMask: [.titled], backing: .buffered, defer: false)
+        w.isReleasedWhenClosed = false
+        w.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) - 1)
+        w.orderFrontRegardless()
+        defer { w.close() }
+        for kind in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            guard let e = NSEvent.mouseEvent(with: kind, location: NSPoint(x: 150, y: 80), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                             windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { continue }
+            NSApp.postEvent(e, atStart: false)
+        }
+        while let e = NSApp.nextEvent(matching: [.leftMouseDown, .leftMouseUp], until: Date().addingTimeInterval(0.2), inMode: .default, dequeue: true) { NSApp.sendEvent(e) }
     }
 
     private static func drag(_ c: PanelController, from: (Double, Double), by: (Double, Double)) {

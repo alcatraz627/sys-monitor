@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Use the panel by keys, out of sight, and check what each step leaves:
-# a search is cleared before the panel closes, and a
-# closed panel costs nothing even when it was closed before its first reading.
+# a search is cleared before the panel closes, a closed panel costs nothing even
+# when it was closed before its first reading, and a pinned one outlasts a click.
 set -uo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 drill_require_bin
@@ -26,5 +26,9 @@ idle "a closed panel costs nothing"
 
 "$BIN" --rehearse "$out" "blank; close; cost 5" > "$out/log" 2>&1
 idle "nor one closed before its first reading"
+
+"$BIN" --rehearse "$out" "pin; clickwindow; pin off; clickwindow" > "$out/log" 2>&1
+expect "a pinned panel stays when Settings is clicked" "$(state clickwindow 1)" 'open*'
+expect "one that is not pinned closes" "$(state clickwindow 2)" 'CLOSED*'
 
 [ "$fails" -eq 0 ] && echo "PASS" || { echo "$fails FAILED"; exit 1; }

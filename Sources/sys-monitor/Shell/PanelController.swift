@@ -211,9 +211,9 @@ final class PanelController {
         // next layout pass.
         panel.fitToContentHeight()
         coordinator.enterOpenTier()
-        // Out of sight, clicks elsewhere and being covered mean nothing.
-        guard !rehearsing else { return }
         installClickMonitor()
+        // Out of sight, being covered means nothing.
+        guard !rehearsing else { return }
         installKeyMonitor()
         installVisibilityObservers(panel: panel)
     }
@@ -500,7 +500,8 @@ final class PanelController {
             }
             return e
         }
-        let others = NSEvent.addGlobalMonitorForEvents(matching: presses) { [weak self] e in
+        // In a rehearsal, whoever is at the Mac clicks elsewhere all the time.
+        let others = rehearsing ? nil : NSEvent.addGlobalMonitorForEvents(matching: presses) { [weak self] e in
             let right = e.type == .rightMouseDown, at = e.timestamp
             Task { @MainActor in
                 // The app's own icon is not outside: its click closes the panel by
