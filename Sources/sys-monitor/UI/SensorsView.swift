@@ -45,22 +45,28 @@ struct SensorsView: View {
     // MARK: - The Mac from above
 
     private func board(_ r: SensorReading) -> some View {
-        GeometryReader { geo in
+        let hasBattery = r.heat[.battery] != nil
+        return GeometryReader { geo in
             let w = geo.size.width, h = geo.size.height
             ZStack {
                 RoundedRectangle(cornerRadius: 12.pt).fill(Color.primary.opacity(0.045))
                 RoundedRectangle(cornerRadius: 12.pt).strokeBorder(tint(.shell, r).opacity(r.heat[.shell] == nil ? 0.25 : 0.55), lineWidth: 1)
                 vent(.airLeft, r).position(x: w * 0.15, y: 7.pt)
                 vent(.airRight, r).position(x: w * 0.85, y: 7.pt)
-                if let f = r.fans.first { fan(f, "Left fan").position(x: w * 0.15, y: h * 0.36) }
-                if r.fans.count > 1 { fan(r.fans[1], "Right fan").position(x: w * 0.85, y: h * 0.36) }
-                HStack(spacing: 4.pt) { chip(.cpu, r); chip(.gpu, r) }.position(x: w * 0.5, y: h * 0.35)
-                small(.ssd, r).position(x: w * 0.302, y: h * 0.35)
-                small(.wifi, r).position(x: w * 0.698, y: h * 0.35)
-                battery(r).position(x: w * 0.5, y: h * 0.80)
+                // Only what this Mac has, so one with a single fan or none still sits in the middle.
+                HStack(spacing: 5.pt) {
+                    if let f = r.fans.first { fan(f, r.fans.count > 1 ? "Left fan" : "Fan") }
+                    if r.heat[.ssd] != nil { small(.ssd, r) }
+                    if r.heat[.cpu] != nil { chip(.cpu, r) }
+                    if r.heat[.gpu] != nil { chip(.gpu, r) }
+                    if r.heat[.wifi] != nil { small(.wifi, r) }
+                    if r.fans.count > 1 { fan(r.fans[1], "Right fan") }
+                }
+                .position(x: w * 0.5, y: hasBattery ? h * 0.36 : h * 0.5)
+                if hasBattery { battery(r).position(x: w * 0.5, y: h * 0.80) }
             }
         }
-        .frame(height: 158.pt)
+        .frame(height: hasBattery ? 158.pt : 104.pt)
     }
 
     private func chip(_ p: SensorReading.Part, _ r: SensorReading) -> some View {
@@ -153,7 +159,7 @@ struct SensorsView: View {
         switch spot {
         case .part(let p): return r.heat[p].map { $0.count > 1 && $0.hottest - $0.average >= 1 ? "hottest spot \(Self.degrees($0.hottest))" : "" } ?? ""
         case .fans:        return "of full speed"
-        case .power:       return r.input.map { "\(Self.watts($0)) from the charger" } ?? "on battery"
+        case .power:       return r.input.map { "\(Self.watts($0)) from the charger" } ?? (r.heat[.battery] == nil ? "" : "on battery")
         }
     }
 

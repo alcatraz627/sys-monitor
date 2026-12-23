@@ -5,8 +5,11 @@ Newest first. The version is in `VERSION`. `RELEASING.md` has the release steps.
 ## Unreleased
 
 ### Added
-- **Mine**, a switch over the lists: agents' heavy jobs give way to you for an hour, or until you turn
-  it off. It says how long is left and how many jobs are slowed. It needs a zrecover that has `mine`.
+- **Mine**, a tab: agents' heavy jobs give way to you. One button turns it on and off, another sets when
+  it ends, by typing a time or in jumps of 5 minutes to 6 hours. A strip shows the hours ahead, with the
+  times agents have booked the screen. It needs a zrecover that has `mine`.
+- **Sensors**, a tab: the Mac from above, each part coloured by how warm it is, with the fans and the
+  watts. Point at a part for its last ten minutes. Nothing is read while the tab is not showing.
 
 ### Fixed
 - The guide in Settings describes the panel's edge, the five sizes and the search keys.

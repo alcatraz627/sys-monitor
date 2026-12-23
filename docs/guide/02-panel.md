@@ -15,8 +15,7 @@ symbol: rectangle.split.1x2
 | STORAGE | Room left on the startup disk | Your largest folders |
 | Power | What the chip draws, and the battery | |
 | Left behind | Tools a closed session left running | Which ones, and what they hold |
-| Mine | Whether agents' heavy jobs are giving way to you, and for how long | Off, 1 hour, or on until you turn it off |
-| The list | Processes, apps or projects | A row's details and actions |
+| The tabs | Processes, Apps, Projects and Safeguard are lists. Mine and Sensors have parts of their own below | A row's details and actions |
 
 A part with nothing to say is not shown.
 
@@ -24,6 +23,23 @@ A part with nothing to say is not shown.
 
 Every graph shares one pointer. Rest on a spike in one, and the others show their reading
 at the same moment. The line at the foot of the panel says what is under the pointer.
+
+## Sensors
+
+The Mac from above, each part in the colour of its own warmth: blue is cool, red is hot. A
+battery is hot at 45 degrees and a chip at 100, so the same colour means the same worry.
+
+| Part | What it shows |
+|---|---|
+| CPU, Graphics | The average, and the hottest spot beside it when they differ |
+| The rings | Each fan's speed. A full ring is full speed |
+| Small tiles | Storage and Wi-Fi |
+| The slots at the back | The air at each side |
+| The bolt | What the whole Mac draws, and what the charger gives |
+
+Point at a part for its last ten minutes. Click to stay on it. The sensors are read only
+while this tab shows, so its graphs start when you open it. A part your Mac has no sensor
+for is left out.
 
 ## Its height
 

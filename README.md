@@ -101,6 +101,8 @@ Intel build.
 | **Left behind** | Servers and build tools that closed sessions left running, with the memory they hold. |
 | **Diagnosis** | One button copies what is wrong and what is behind it, as text for a bug report, a colleague or an agent. `--diagnose` prints it, and `--why next-server` says what happened to a process that is gone. |
 | **Safeguard** | On a Mac that runs zrecover: what it is watching, what it stopped and why, and its limits as settings. Absent without it. |
+| **Mine** | On a Mac that runs zrecover: has coding agents' heavy jobs give way to you until a time you set. |
+| **Sensors** | The Mac from above, each part coloured by its warmth, with fan speeds and watts. |
 | **Colours that mean trouble** | CPU turns warm when work is queueing, not when it is busy. Memory turns warm when macOS is reclaiming it, not at a percentage. Storage goes by the room left. |
 | **Desktop widgets** | Six: the past day, the week, memory, storage and when it will be full, what your own apps cost, and what was left running. macOS redraws them a few times an hour. |
 | **Alerts** | A notification when CPU or memory stays high, off until you switch it on, or when an app or project passes a memory limit you set. |

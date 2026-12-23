@@ -74,7 +74,8 @@ main thread (AppKit + SwiftUI)                 background serial queue
 | `Leftovers.swift` | Which processes a closed session left behind: the signs, the reading, the quit |
 | `Command.swift` | Runs a system command with a time limit |
 | `ZrecoverLog.swift` | What the safeguard stopped, for the day chart |
-| `Mine.swift` | zrecover's `mine`: its answer, its commands, when it is asked |
+| `Mine.swift` | zrecover's `mine`: its answer, its commands, when it is asked; whose turn the screen is |
+| `Sensors.swift` | Temperatures, fans and watts from the SMC, read only while the Sensors tab shows |
 | `Safeguard.swift` | zrecover's log, limits and commands: parsing, wording, the model its two screens share |
 | `Ports.swift` | Which ports a process listens on |
 | `Pauser.swift` | What may be paused and in what order; what is paused now, kept on disk |
@@ -106,7 +107,8 @@ main thread (AppKit + SwiftUI)                 background serial queue
 | `Buttons.swift` | The icon button, the one pressed twice, and the one with words |
 | `Preview/` | Pictures of every state, of changes as they happen (`MotionProbe`), and the app in use by key and click (`Rehearsal`) |
 | `DaySection.swift` | The top line, the strip of the day, and the chart under it |
-| `MineRow.swift` | The Mine switch over the lists, and its words |
+| `MineView.swift` | The Mine tab: the switch, the time it ends, the hours ahead |
+| `SensorsView.swift` | The Sensors tab: the Mac from above, and the graph of the part pointed at |
 | `SafeguardView.swift` | The panel's Safeguard list |
 | `ProcessRows.swift` | Filter, order and cut the list, once per reading |
 | `BarLayers.swift` | Bars moved by Core Animation, so gliding costs the app nothing |
