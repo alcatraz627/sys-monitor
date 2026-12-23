@@ -25,7 +25,7 @@ extension PanelRootView {
                 if expanded {
                     VStack(spacing: 1.pt) {
                         ForEach(list.prefix(6)) { l in
-                            LeftoverRow(item: l, leaving: leftovers.leaving.contains(l.pid),
+                            LeftoverRow(item: l, leaving: leftovers.leaving[l.pid] != nil, stayed: leftovers.stayed.contains(l.pid),
                                         keep: { settings.keptLeftovers.insert(l.key) },
                                         quit: { leftovers.quit(l) })
                         }
@@ -48,6 +48,8 @@ extension PanelRootView {
 struct LeftoverRow: View {
     let item: Leftover
     let leaving: Bool
+    /// It was asked to quit and did not.
+    var stayed = false
     let keep: () -> Void
     let quit: () -> Void
     @State private var over = false
@@ -61,10 +63,12 @@ struct LeftoverRow: View {
             if leaving {
                 Text("Quitting").foregroundStyle(.secondary)
             } else {
-                Text(Self.age(item.started)).foregroundStyle(.tertiary).fixedSize().layoutPriority(2)
+                if stayed { Text("Did not quit").foregroundStyle(.orange).fixedSize().layoutPriority(2) }
+                else { Text(Self.age(item.started)).foregroundStyle(.tertiary).fixedSize().layoutPriority(2) }
                 Text(formatBytes(Double(item.bytes))).frame(width: 50.pt, alignment: .trailing)
                 IconAction("eye.slash", .secondary, PanelHints.keepLeftover, quiet: true, keep)
-                ConfirmAction("xmark.circle", .orange, PanelHints.quitLeftover, armed: PanelHints.quitLeftoverArmed, quiet: true, quit)
+                if stayed { ConfirmAction("bolt.circle", .red, PanelHints.forceQuit, armed: PanelHints.forceQuitArmed, quiet: true, quit) }
+                else { ConfirmAction("xmark.circle", .orange, PanelHints.quitLeftover, armed: PanelHints.quitLeftoverArmed, quiet: true, quit) }
             }
         }
         .font(DesignTokens.numericFont(size: 11))

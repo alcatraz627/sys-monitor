@@ -100,6 +100,7 @@ enum PanelHints {
 
     static let power = "Power draw of CPU, GPU and Neural Engine"
     static let measureAgain = "Measure the folders again"
+    static let measure = "Measure the folders in your home"
     static let powerWaiting = "Power reading not ready"
     static let powerApps = "What the processes drew; this Mac gives no CPU total"
 

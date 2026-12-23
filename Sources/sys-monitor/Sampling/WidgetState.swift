@@ -39,13 +39,14 @@ enum WidgetKind {
 /// Where a click on a widget goes. A link opens a place and does nothing else,
 /// because any web page could hold the same link.
 enum WidgetPlace: Equatable {
-    case day, memory, storage, left, apps, find(String)
+    case day, week, memory, storage, left, apps, find(String)
 
     var url: URL {
         var c = URLComponents()
         c.scheme = "sysmonitor"
         switch self {
         case .day: c.host = "day"
+        case .week: c.host = "week"
         case .memory: c.host = "memory"
         case .storage: c.host = "storage"
         case .left: c.host = "left"
@@ -59,6 +60,7 @@ enum WidgetPlace: Equatable {
         guard url.scheme == "sysmonitor" else { return nil }
         switch url.host {
         case "day": self = .day
+        case "week": self = .week
         case "memory": self = .memory
         case "storage": self = .storage
         case "left": self = .left
@@ -134,9 +136,28 @@ struct StorageTrend: Equatable {
         if !slopes.isEmpty { perDay = slopes[slopes.count / 2] }
     }
 
-    /// Days until nothing is left at this pace, when it is filling at all.
-    var daysLeft: Int? {
-        guard let p = perDay, p <= -0.5, let free = points.last?.free else { return nil }
-        return Int((Double(free) / -p).rounded())
+    /// Days until nothing is left at this pace, when it is filling at all. `free`
+    /// is the room there is now, in gigabytes; the last point can be days old.
+    func daysLeft(free: Double?) -> Int? {
+        guard let p = perDay, p <= -0.5, let free = free ?? points.last?.free.map(Double.init) else { return nil }
+        return Int((free / -p).rounded())
+    }
+}
+
+/// What several apps cost taken together.
+enum Together {
+    /// One hour of one app: seconds of CPU, and how long it was there to be read.
+    typealias Hour = (h: Int, c: Double, s: Double)
+
+    /// Their share of one core over the time any of them ran. Each app's own
+    /// average covers only its own hours, so those averages do not add up.
+    static func share(_ apps: [[Hour]]) -> Double {
+        var used = 0.0, there: [Int: Double] = [:]
+        for h in apps.joined() {
+            used += h.c
+            there[h.h] = max(there[h.h] ?? 0, h.s)
+        }
+        let time = there.values.reduce(0, +)
+        return time > 0 ? used / time : 0
     }
 }

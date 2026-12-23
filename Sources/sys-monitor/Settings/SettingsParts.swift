@@ -167,6 +167,7 @@ struct OwnCost: View {
 /// share of a core it averaged while it ran, its memory, and the day by hour.
 struct YourApps: View {
     @State private var sheet = AppCost.Sheet.read()
+    @StateObject private var icons = AppIcons()
     private let clock = Timer.publish(every: 30, on: .main, in: .common).autoconnect()
 
     var body: some View {
@@ -175,7 +176,7 @@ struct YourApps: View {
             if apps.isEmpty { Text("Ready a minute after the history starts").foregroundStyle(.secondary) }
             ForEach(apps) { a in
                 HStack(spacing: 10.pt) {
-                    Image(nsImage: Self.icon(a.id)).resizable().frame(width: 18.pt, height: 18.pt)
+                    Image(nsImage: icons.found[a.id] ?? AppIcons.plain).resizable().frame(width: 18.pt, height: 18.pt)
                     Text(a.name).lineLimit(1)
                     if a.isHeavy { Label("Heavy", systemImage: "exclamationmark.triangle.fill").font(.system(size: 11.pt)).foregroundStyle(.orange) }
                     Spacer(minLength: 4.pt)
@@ -189,11 +190,39 @@ struct YourApps: View {
             }
         }
         .onReceive(clock) { _ in sheet = AppCost.Sheet.read() }
+        .task(id: sheet?.apps.map(\.id)) { icons.look(for: sheet?.apps.map(\.id) ?? []) }
+    }
+}
+
+/// The icons of apps known by their bundle id. Finding one waits for macOS to say
+/// where the app is and for its disk, so that is done off the main thread, once
+/// an app, and a plain icon stands in until then.
+@MainActor
+final class AppIcons: ObservableObject {
+    @Published private(set) var found: [String: NSImage] = [:]
+    static let plain = NSWorkspace.shared.icon(for: .applicationBundle)
+    private var asked: Set<String> = []
+    private let find: @Sendable (String) -> CGImage?
+
+    init(find: @escaping @Sendable (String) -> CGImage? = AppIcons.onDisk) { self.find = find }
+
+    func look(for ids: [String]) {
+        let new = ids.filter { asked.insert($0).inserted }
+        guard !new.isEmpty else { return }
+        DispatchQueue.global(qos: .userInitiated).async { [find, weak self] in
+            for id in new {
+                guard let icon = find(id) else { continue }
+                DispatchQueue.main.async { self?.found[id] = NSImage(cgImage: icon, size: .zero) }
+            }
+        }
     }
 
-    private static func icon(_ id: String) -> NSImage {
-        NSWorkspace.shared.urlForApplication(withBundleIdentifier: id).map { NSWorkspace.shared.icon(forFile: $0.path) }
-            ?? NSWorkspace.shared.icon(for: .applicationBundle)
+    /// Drawn here, or the first draw on screen would be what reads the file.
+    nonisolated static func onDisk(_ id: String) -> CGImage? {
+        guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { return nil }
+        let pixels = 64
+        var box = NSRect(x: 0, y: 0, width: pixels, height: pixels)
+        return NSWorkspace.shared.icon(forFile: app.path).cgImage(forProposedRect: &box, context: nil, hints: nil)
     }
 }
 

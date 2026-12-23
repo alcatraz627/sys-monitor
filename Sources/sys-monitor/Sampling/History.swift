@@ -45,6 +45,14 @@ final class HistoryKeeper: @unchecked Sendable {
     static let interval: TimeInterval = 60
     /// Names kept for each minute. The rest is the difference from the total.
     static let namesKept = 6
+    /// And of the rest, the largest that hold this many megabytes. An idle app
+    /// can hold more memory than any busy one.
+    static let largeKept = 3, largeMB = 500
+    /// A minute is about a minute. After a longer gap the Mac was asleep, and one
+    /// line would stand for all of it.
+    static let longest: TimeInterval = 300
+    /// Under a few seconds is a timer firing twice after sleep.
+    static func isMinute(_ span: TimeInterval) -> Bool { span > 5 && span < longest }
 
     /// Whether the minutes are written down. Off, it still runs while there is
     /// a limit to watch.
@@ -75,6 +83,25 @@ final class HistoryKeeper: @unchecked Sendable {
             serving = now
             wanted ? start() : stop()
             if new { lookNow() }
+        }
+    }
+
+    /// What each app has used since the last minute's reading, for a notice about
+    /// to be sent with the panel closed. One more look at the processes, which is
+    /// as rare as the notices are. Empty when no minutes are being read.
+    func whoNow(_ done: @escaping @Sendable ([AppUse]) -> Void) {
+        // The Mac is busy when this is asked, and in the background it would wait for that to pass.
+        queue.async(qos: .userInitiated, flags: .enforceQoS) { [self] in
+            guard let before else { return done([]) }
+            // Right after a reading there is nothing to tell yet.
+            guard monoSeconds() - before.at > 5 else {
+                queue.asyncAfter(deadline: .now() + 5) { [self] in whoNow(done) }
+                return
+            }
+            guard let now = read() else { return done([]) }
+            let span = now.reading.at - before.at
+            done(Self.totals(now.procs.map { (namer.identity(pid: $0.pid, name: $0.name).owner, Self.spent($0, since: before.used), $0.displayMemoryBytes) }, keep: .max)
+                .map { AppUse(name: $0.n, cores: $0.c / span, bytes: UInt64($0.m) << 20, processes: 1) })
         }
     }
 
@@ -186,8 +213,7 @@ final class HistoryKeeper: @unchecked Sendable {
     private static func minute(from a: Reading, to now: Now, namer: ProcessNamer, hot: Bool) -> HistoryMinute? {
         let b = now.reading
         let span = b.at - a.at
-        // Under a few seconds is a timer firing twice after sleep.
-        guard span > 5 else { return nil }
+        guard isMinute(span) else { return nil }
         func rate(_ x: UInt64?, _ y: UInt64?) -> Int {
             guard let x, let y else { return 0 }
             return Int(RateMath.bytesPerSec(prev: x, now: y, elapsed: span) ?? 0)
@@ -218,16 +244,18 @@ final class HistoryKeeper: @unchecked Sendable {
 
     private static func users(before: [Int32: (cpuNs: UInt64, name: String)],
                               now: [ProcRaw], namer: ProcessNamer) -> (apps: [HistoryUser], projects: [HistoryUser]) {
-        var spent: [(raw: ProcRaw, seconds: Double)] = []
-        for p in now {
-            let s = Self.spent(p, since: before)
-            if s >= 0.05 { spent.append((p, s)) }
-        }
         namer.forget(except: Set(now.map(\.pid)))
-        let rows = spent.map { (id: namer.identity(pid: $0.raw.pid, name: $0.raw.name),
-                                seconds: $0.seconds, bytes: $0.raw.displayMemoryBytes) }
-        return (totals(rows.map { ($0.id.owner, $0.seconds, $0.bytes) }, keep: namesKept),
-                totals(rows.compactMap { r in r.id.project.map { ($0, r.seconds, r.bytes) } }, keep: namesKept))
+        let rows = now.map { (id: namer.identity(pid: $0.pid, name: $0.name), seconds: spent($0, since: before), bytes: $0.displayMemoryBytes) }
+        return (worthKeeping(rows.map { ($0.id.owner, $0.seconds, $0.bytes) }),
+                worthKeeping(rows.compactMap { r in r.id.project.map { ($0, r.seconds, r.bytes) } }))
+    }
+
+    /// The busiest, then the largest of those left out. Each counts all it holds,
+    /// its idle processes included.
+    static func worthKeeping(_ rows: [(owner: String, seconds: Double, bytes: UInt64)]) -> [HistoryUser] {
+        let busy = totals(rows, keep: namesKept).filter { $0.c >= 0.05 }
+        let large = totals(rows, keep: largeKept, byMemory: true).filter { l in l.m >= largeMB && !busy.contains { $0.n == l.n } }
+        return busy + large
     }
 
     /// CPU seconds since the last reading. A process that was not there a

@@ -60,7 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             adaptToDisplay: settings.adaptGlyphToDisplay,
             narrowCells: settings.narrowBarCells,
             onClick: { [weak panelController] in
-                panelController?.toggle()
+                panelController?.iconPressed()
             },
             onShowSettings: { [weak settingsWindow] in
                 settingsWindow?.show()
@@ -91,7 +91,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // tick (idle tier too) so alerts fire with the panel closed.
         alertNotifier.requestAuthorization()
         let notifier = alertNotifier
-        coordinator.setAlertHandler { events in notifier.post(events) }
+        notifier.onOpen = { [weak self] in self?.go(to: $0) }
+        coordinator.setAlertHandler { [weak store, historyKeeper] events in
+            // The open panel knows who it is. Closed, someone has to look.
+            if let apps = store?.snapshot.apps, !apps.isEmpty { notifier.post(events.map { $0.behind(apps) }); return }
+            historyKeeper.whoNow { apps in Task { @MainActor in notifier.post(events.map { $0.behind(apps) }) } }
+        }
         coordinator.updateAlertConfig(settings.alertConfig)
         coordinator.updateSeverityThresholds(settings.severityThresholds)
         coordinator.updateHistoryWindow(settings.historyWindowSeconds)
@@ -190,10 +195,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // One reading a minute serves the history and the limits on apps.
         settings.$recordHistory.combineLatest(settings.$appLimits, settings.$alertConfig.map(\.cooldownSeconds).removeDuplicates())
             .sink { [historyKeeper] on, limits, quiet in
-                historyKeeper.set(records: on, limits: limits, quiet: quiet) { hits in
+                historyKeeper.set(records: on && !SingleInstance.isTrial, limits: limits, quiet: quiet) { hits in
                     let events = hits.map { h in
                         AlertEvent(kind: .limit, title: "\(h.limit.name) passed \(SizeText.limit(h.limit.gb))",
-                                   body: String(format: "It holds %.1f GB of memory.", h.gb), tag: "." + h.limit.id)
+                                   body: String(format: "It holds %.1f GB of memory.", h.gb), tag: "." + h.limit.id,
+                                   place: h.limit.project ? .memory : .find(h.limit.name))
                     }
                     Task { @MainActor in notifier.post(events) }
                 }
@@ -253,7 +259,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         AppMenu.install(appName: "sys-monitor", settings: (self, #selector(openSettings)))
 
         coordinator.startIdleTier()
-        if !CommandLine.arguments.contains("--dev-autoquit") { startWidgets() }
+        if !SingleInstance.isTrial { startWidgets() }
+        followLink(tries: 40)
 
         // Being asked to quit from outside (an install, a shutdown) ends the
         // app the same way Quit does. Left to the default, a folder measurement
@@ -327,13 +334,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// A click on a widget. It opens a place and changes nothing.
     func application(_ application: NSApplication, open urls: [URL]) {
-        guard let place = urls.lazy.compactMap(WidgetPlace.init).first else { return }
+        if let place = urls.lazy.compactMap(WidgetPlace.init).first { go(to: place) }
+    }
+
+    private func go(to place: WidgetPlace) {
+        waitingLink = place
+        followLink()
+    }
+
+    /// Where a link asked to go. A link that starts the app arrives before there
+    /// is a panel to open, so it is kept until there is.
+    private(set) var waitingLink: WidgetPlace?
+
+    /// Goes there. Just after a launch the icon may not be in the menu bar yet,
+    /// and the panel hangs from it, so this looks again a few times.
+    private func followLink(tries: Int = 0) {
+        guard let place = waitingLink, let panelController else { return }
+        if tries > 0, !panelController.iconIsPlaced {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in self?.followLink(tries: tries - 1) }
+            return
+        }
+        waitingLink = nil
         switch place {
-        case .day: panelController?.show(section: .day)
-        case .memory: panelController?.show(section: .mem)
-        case .storage: panelController?.show(section: .storage)
-        case .left: panelController?.show(section: .leftovers)
-        case .find(let name): panelController?.show(section: nil, find: name)
+        case .day: panelController.show(section: .day, range: .day)
+        case .week: panelController.show(section: .day, range: .week)
+        case .memory: panelController.show(section: .mem)
+        case .storage: panelController.show(section: .storage)
+        case .left: panelController.show(section: .leftovers)
+        case .find(let name): panelController.show(section: nil, find: name)
         case .apps:
             SettingsPage.speed.choose()
             settingsWindowController?.show()

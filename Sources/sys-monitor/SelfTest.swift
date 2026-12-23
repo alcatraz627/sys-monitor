@@ -250,6 +250,11 @@ func runSelfTest() -> Int32 {
         _ = ev3.evaluate(cpuLoad: 0.1, memLoad: 0.95, now: 2)
         check("memory fires independently of cpu",
               ev3.evaluate(cpuLoad: 0.1, memLoad: 0.95, now: 3).first?.kind == .memory)
+        let apps = [AppUse(name: "node", cores: 3, bytes: 1 << 30, processes: 1), AppUse(name: "Chrome", cores: 0.2, bytes: 9 << 30, processes: 9)]
+        let busy = AlertEvent.high(.cpu, 0.834).behind(apps), short = AlertEvent.high(.memory, 0.9).behind(apps)
+        check("a notice names the app behind it, and a click goes there",
+              busy.title == "CPU: node" && busy.body == "CPU 83%" && busy.place == .find("node") && short.title == "Memory: Chrome" && short.place == .find("Chrome"), "\(busy) \(short)")
+        check("with nobody to name it still says what it is", AlertEvent.high(.cpu, 0.834).behind([]).title == "CPU 83%" && AlertEvent.high(.cpu, 0.9).behind([apps[1]]).title == "CPU 90%")
         var ev4 = AlertEvaluator(config: AlertConfig(enabled: false, cpuThreshold: 0.1,
                                  memThreshold: 0.1, sustainTicks: 1, cooldownSeconds: 0))
         check("disabled → no fire even at trivial threshold",
@@ -1421,6 +1426,11 @@ func runSelfTest() -> Int32 {
             DiskUsageScanner.statusText(scanning: scanning, folder: folder, done: 2, total: 14,
                                         hasEntries: entries, complete: complete)
         }
+        check("a list that was never measured says so", status(false, nil, false, false) == "Not measured yet")
+        let folders = DiskUsageScanner()
+        folders.scanIfStale(maxAge: 0, mayStart: false)
+        check("asked only to show the last list, no folder is read", !folders.scanning)
+        folders.cancel()
         check("scan before the first folder is known names no path",
               status(true, nil, false, false) == "Reading your home folder")
         check("scan names a real folder and its place",
@@ -1460,6 +1470,20 @@ func runSelfTest() -> Int32 {
         check("an agent's helper is named for what it reaches", mcp.title == "playwright tools", mcp.title)
         let secret = id("python3", "/usr/bin/python3", ["python3", "-c", "login(password='hunter2')"])
         check("inline code is never shown", !"\(secret)".contains("hunter2"), "\(secret)")
+        // Each has the word somewhere a file or a module could stand.
+        let hidden: [(String, [String])] = [
+            ("python3", ["-c", "x.hunter2"]), ("python3", ["-uc", "x.hunter2"]), ("python3", ["-m", "x('hunter2')"]), ("python3", ["worker.py", "-m", "hunter2"]),
+            ("node", ["-e", "setInterval(()=>Buffer.from(\"hunter2.x\"),1)"]), ("node", ["--eval=a.hunter2"]), ("node", ["-pe", "a.hunter2"]), ("node", ["-r", "./env.js", "-e", "a.hunter2"]),
+            ("node", ["https://x.test/api?key=hunter2"]), ("node", ["server.js", "hunter2.txt"]), ("bun", ["run", "dev", "hunter2.txt"]), ("deno", ["eval", "a.hunter2"]),
+            ("perl", ["-lane", "a.hunter2"]), ("ruby", ["-rjson", "-e", "a.hunter2"]), ("bash", ["-lc", "KEY.hunter2"]), ("git", ["-c", "http.k=hunter2", "fetch"])]
+        let leaks = hidden.filter { "\(id($0.0, "/x/bin/\($0.0)", [$0.0] + $0.1))".contains("hunter2") }
+        check("nor in any of the ways to write it, nor what a script was given", leaks.isEmpty, "\(leaks)")
+        let named: [(String, [String], String)] = [
+            ("python3", ["-m", "http.server"], "http.server"), ("python3", ["-um", "pytest", "-c", "x"], "pytest"), ("python3", ["-W", "ignore", "/x/a.py"], "a.py"),
+            ("node", ["-r", "ts-node/register", "/x/web/server.ts"], "server.ts"), ("node", ["--inspect", "app.js"], "app.js"), ("bun", ["run", "./build.ts"], "build.ts"),
+            ("perl", ["-Ilib", "-w", "/x/job.pl"], "job.pl"), ("bash", ["-e", "/x/deploy.sh"], "deploy.sh"), ("git", ["-C", "/x", "fetch"], "git fetch"), ("python3", [], "python")]
+        let wrong = named.filter { id($0.0, "/x/bin/\($0.0)", [$0.0] + $0.1).title != $0.2 }
+        check("and what is a script or a module still has its name", wrong.isEmpty, "\(wrong.map { ($0.2, id($0.0, "/x/bin/\($0.0)", [$0.0] + $0.1).title) })")
         let clone = "/private/var/folders/x/X/com.google.Chrome.code_sign_clone/c.Y1/Google Chrome.app.bundle/Contents/MacOS/Google Chrome"
         let app = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
         check("an app that runs from a hidden copy of itself is still that app",
@@ -1488,15 +1512,24 @@ func runSelfTest() -> Int32 {
         }
         store.append(minute(2)); store.append(minute(1))
         // What a crash part-way through a line leaves behind.
-        if let h = try? FileHandle(forWritingTo: store.file(for: now)) { h.seekToEndOfFile(); h.write(Data("{\"t\":1\n".utf8)); try? h.close() }
+        if let h = try? FileHandle(forWritingTo: store.file(for: now)) { h.seekToEndOfFile(); h.write(Data("{\"t\":1".utf8)); try? h.close() }
         store.append(minute(0))
-        check("minutes read back, a broken line left out", store.load(since: now.addingTimeInterval(-600), now: now).count == 3)
+        check("minutes read back, and a line cut short takes no other with it", store.load(since: now.addingTimeInterval(-600), now: now).count == 3)
         let old = now.addingTimeInterval(-20 * 86_400)
         try? Data("{}\n".utf8).write(to: store.file(for: old))
         store.prune(now: now)
         check("days past the limit go and today stays",
               !FileManager.default.fileExists(atPath: store.file(for: old).path)
               && FileManager.default.fileExists(atPath: store.file(for: now).path))
+        // The app has run since yesterday, and the first minute of today is written.
+        try? Data("{}\n".utf8).write(to: store.file(for: old))
+        try? FileManager.default.removeItem(at: store.file(for: now))
+        store.append(minute(0))
+        check("they go while the app runs, too", !FileManager.default.fileExists(atPath: store.file(for: old).path))
+        check("a night asleep is not a minute", HistoryKeeper.isMinute(60) && HistoryKeeper.isMinute(72) && !HistoryKeeper.isMinute(28_806) && !HistoryKeeper.isMinute(3))
+        let gb = UInt64(1) << 30
+        let kept = HistoryKeeper.worthKeeping((1...8).map { ("busy\($0)", Double($0), gb / 16) } + [("busy8", 0, gb), ("asleep", 0, 4 * gb), ("small", 0, gb / 4)])
+        check("a large app that is idle is kept, and a small one is not", kept.map(\.n) == ["busy8", "busy7", "busy6", "busy5", "busy4", "busy3", "asleep"] && kept[0].m == 1_088 && kept[6].c == 0, "\(kept)")
         // Ten busy minutes with one quiet one inside, then calm, then a short burst.
         let day = (0..<40).map { i -> HistoryMinute in
             let ago = 40 - i, busy = (5..<15).contains(i) && i != 9 || (30..<33).contains(i)
@@ -1536,6 +1569,21 @@ func runSelfTest() -> Int32 {
               AppCost.Sheet.read(from: dir, now: at)?["a"]?.hours.count == 1 && book.apps["a"].map { $0.mem == 0 && abs($0.day - 0.1) < 1e-6 } == true)
         add([], 25 * 60)
         check("a day later it is gone", book.apps.isEmpty)
+        // Two builds, one after the other, in the same place.
+        let place = dir.appendingPathComponent("Applications/B.app/Contents")
+        try? FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+        for id in ["first", "second"] {
+            NSDictionary(dictionary: ["CFBundleIdentifier": id]).write(to: place.appendingPathComponent("Info.plist"), atomically: true)
+            book.add([.init(path: place.path + "/MacOS/B", seconds: 6, bytes: 1 << 20)], span: 60, now: at, home: dir.path)
+        }
+        check("another app put in the same place has its own line", Set(book.apps.keys) == ["first", "second"] && book.apps["first"]?.mem == 0, "\(book.apps.keys)")
+        check("only the real app writes the history and the costs",
+              !SingleInstance.trial(id: "dev.sys-monitor.menubar", arguments: ["x"]) && SingleInstance.trial(id: "dev.sys-monitor.menubar.dev", arguments: ["x"])
+              && SingleInstance.trial(id: nil, arguments: ["x"]))
+        // Half a core in the morning from one, half in the afternoon from the other.
+        let halves = [0..<12, 12..<24].map { $0.map { Together.Hour(h: $0, c: 1800, s: 3600) } }
+        check("two apps that never ran together are not added up as if they had", Together.share(halves) == 0.5 && Together.share([]) == 0, "\(Together.share(halves))")
+        check("two that did are", Together.share([halves[0], halves[0]]) == 1)
         check("an app from a company is not one of the owner's", CostBook.isPublished("/Applications/Google Chrome.app") || !FileManager.default.fileExists(atPath: "/Applications/Google Chrome.app"))
         check("the widget's reading knows who started a process",
               HistoryKeeper.family((try? ProcessSampler().readUsage()) ?? []) { _ in 0 }.first { $0.pid == getpid() }?.ppid == getppid())
@@ -1547,15 +1595,49 @@ func runSelfTest() -> Int32 {
         check("the panel hangs under its icon, on another screen as far from the edge",
               hung(small) == NSPoint(x: 820, y: 244) && hung(wide) == NSPoint(x: 4260, y: 704), "\(hung(small)) \(hung(wide))")
 
-        let places: [WidgetPlace] = [.day, .memory, .storage, .left, .apps, .find("Google Chrome"), .find("a/b?c#d")]
+        let places: [WidgetPlace] = [.day, .week, .memory, .storage, .left, .apps, .find("Google Chrome"), .find("a/b?c#d")]
         check("a widget's link comes back as the place it named", places.allSatisfy { WidgetPlace($0.url) == $0 }, "\(places.map { WidgetPlace($0.url) })")
         check("any other link is refused", ["sysmonitor://quit", "sysmonitor://find/", "https://memory", "sysmonitor:"].allSatisfy { WidgetPlace(URL(string: $0)!) == nil })
 
+        let app2 = AppDelegate()
+        app2.application(NSApplication.shared, open: [WidgetPlace.memory.url])
+        check("a link that starts the app waits for it", app2.waitingLink == .memory)
+
+        // The real panel, out of sight.
+        let store = MetricsStore(), sampler = SamplingCoordinator(store: store), set = freshStore("selftest.links")
+        let panel = PanelController(store: store, settings: set, coordinator: sampler)
+        panel.rehearsing = true
+        defer { panel.close(); sampler.shutdown() }
+        set.listView = .projects
+        panel.history.range = .hours6
+        panel.show(section: .day, range: .week)
+        check("the week's link shows the week", panel.history.range == .week && set.expandedSections == [.day])
+        // Once as the panel is first drawn, and once with it on screen.
+        store.snapshot.diskSpace = DiskSpaceSampler().read()
+        let quiet = (0..<2).map { _ in
+            panel.show(section: .storage)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+            let reads = DiskUsageScanner.runningScan.isRunning
+            set.expandedSections = []
+            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+            return !reads
+        }
+        check("a link to Storage reads no folder", quiet == [true, true], "\(quiet)")
+        panel.show(section: nil, find: "node")
+        check("an app a widget names is looked for where it has a row", set.listView == .apps && panel.panelState.search == "node")
+        panel.close()
+        check("closed, the next opening is a person's own", !panel.panelState.openedByLink)
+        panel.closedByClickAt = ProcessInfo.processInfo.systemUptime
+        panel.iconPressed()
+        let still = panel.window?.isVisible == false
+        panel.toggle()
+        check("the press that closed the panel does not open it again, and the key does", still && panel.window?.isVisible == true)
+
         func free(_ day: Int, _ gb: Int?) -> StorageTrend.Minute { .init(t: 1_800_000_000 + day * 86_400, free: gb) }
         let filling = StorageTrend((0..<10).map { free($0, 200 - $0 * 10) }), cleared = StorageTrend((0..<10).map { free($0, $0 == 9 ? 260 : 200 - $0 * 10) })
-        check("a disk that fills says when", filling.daysLeft == 11, "\(String(describing: filling.daysLeft))")
+        check("a disk that fills says when, from the room there is now", filling.daysLeft(free: nil) == 11 && filling.daysLeft(free: 510) == 51, "\(String(describing: filling.daysLeft(free: 510)))")
         check("one clear-out does not hide the trend", cleared.perDay.map { $0 < -5 } == true, "\(String(describing: cleared.perDay))")
-        check("three days are too few to say", StorageTrend((0..<3).map { free($0, 200 - $0 * 10) }).perDay == nil && StorageTrend((0..<10).map { free($0, 200) }).daysLeft == nil)
+        check("three days are too few to say", StorageTrend((0..<3).map { free($0, 200 - $0 * 10) }).perDay == nil && StorageTrend((0..<10).map { free($0, 200) }).daysLeft(free: 200) == nil)
 
         var utc = Calendar(identifier: .gregorian); utc.timeZone = TimeZone(identifier: "UTC")!
         let noon = utc.date(bySettingHour: 12, minute: 30, second: 0, of: at)!, t = Int(noon.timeIntervalSince1970)
@@ -1615,10 +1697,38 @@ func runSelfTest() -> Int32 {
         let stranger = Leftover(pid: a.processIdentifier, title: "sh", detail: nil, symbol: "",
                                 started: started.addingTimeInterval(-500), bytes: 0, members: item.members)
         check("a number that passed to another process is left alone", !Leftovers.quit(stranger) && a.isRunning)
-        check("quitting one ends it", { Leftovers.quit(item); a.waitUntilExit(); return !a.isRunning }())
+        // Its list still has the number of a helper that ended, and the number is b's now.
+        let reused = Leftover(pid: a.processIdentifier, title: "sh", detail: nil, symbol: "", started: started, bytes: 0,
+                              members: [a.processIdentifier, helper, b.processIdentifier])
+        check("quitting one ends it", { Leftovers.quit(reused); a.waitUntilExit(); return !a.isRunning }())
         usleep(200_000)
         check("and what it started", helper > 1 && kill(helper, 0) != 0)
         check("and nothing else", b.isRunning)
+
+        // A real one that shuts its ears, with no parent, as the panel would list it.
+        let note = FileManager.default.temporaryDirectory.appendingPathComponent("selftest-deaf-\(getpid())").path
+        let starter = Process()
+        starter.executableURL = URL(fileURLWithPath: "/bin/bash")
+        starter.arguments = ["-c", "/bin/bash -c \"trap '' TERM; echo \\$\\$ > \(note); for i in {1..150}; do sleep 0.2; done\" </dev/null >/dev/null 2>&1 &"]
+        try? starter.run()
+        starter.waitUntilExit()
+        usleep(500_000)
+        if let deaf = (try? String(contentsOfFile: note, encoding: .utf8)).flatMap({ Int32($0.trimmingCharacters(in: .whitespacesAndNewlines)) }), let b = Leftovers.basics(deaf) {
+            let row = Leftover(pid: deaf, title: "sh", detail: nil, symbol: "", started: b.started, bytes: 0, members: [deaf])
+            let model = LeftoverModel(), asked = Date()
+            model.quit(row, now: asked)
+            model.settle([deaf], now: asked.addingTimeInterval(5))
+            let waits = model.leaving[deaf] != nil && model.stayed.isEmpty
+            model.settle([deaf], now: asked.addingTimeInterval(11))
+            check("one that ignores the question is not left at Quitting", waits && model.leaving.isEmpty && model.stayed == [deaf] && kill(deaf, 0) == 0)
+            model.quit(row)
+            usleep(300_000)
+            // Its number may be another's the moment it has gone.
+            let gone = Leftovers.basics(deaf)?.started != b.started
+            check("and the next press ends it", gone)
+            if !gone { kill(deaf, SIGKILL) }
+        } else { check("a process that ignores a quit was started", false) }
+        try? FileManager.default.removeItem(atPath: note)
         b.terminate()
         _ = ((try? ProcessSampler().read()) ?? []).filter { $0.ppid == b.processIdentifier }.map { kill($0.pid, SIGTERM) }
     }
@@ -1644,6 +1754,14 @@ func runSelfTest() -> Int32 {
 
     print("Looks and docs")
     do {
+        let gate = DispatchSemaphore(value: 0), dot = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage()
+        let icons = AppIcons { _ in _ = gate.wait(timeout: .now() + 2); return dot }, asked = Date()
+        icons.look(for: ["a"])
+        let waited = Date().timeIntervalSince(asked)
+        gate.signal()
+        for _ in 0..<100 where icons.found.isEmpty { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+        check("a slow disk holds up an icon and not the page", waited < 1 && icons.found["a"] != nil, "\(waited) s")
+
         func trace(_ end: Double, _ at: [Double]) -> Trace { Trace(points: at.map { ($0, $0 / 100) }, end: end, window: 10) }
         let all = (0...30).map(Double.init)
         check("a column is the highest reading in its part of the window", trace(30, all).columns(5).last == 0.30 && trace(30, all).columns(5).first == 0.23, "\(trace(30, all).columns(5))")
@@ -1679,6 +1797,7 @@ func runSelfTest() -> Int32 {
     do {
         let points = [0.0, 1, 2, 30].map { HistoryPoint(timestamp: 100 + $0, value: $0 / 100) }
         check("the nearest reading answers", GraphCursor.reading(in: points, ago: 28.2)?.value == 0.02)
+        check("a row that has only begun is read where it is pointed at", CoreHeatRow.ago(0.5, in: points) == 15 && CoreHeatRow.ago(1, in: points) == 0 && CoreHeatRow.ago(0.5, in: []) == 0)
         check("a gap says there was no reading", GraphCursor.reading(in: points, ago: 14) == nil)
         check("a height on the traffic graph turns back into its rate",
               abs(SamplingCoordinator.throughput(at: SamplingCoordinator.throughputFrac(1_500_000)) - 1_500_000) < 1)
@@ -1743,6 +1862,8 @@ func runSelfTest() -> Int32 {
         views.stepListView(1); for _ in 0..<5 { views.stepSize(1) }
         check("lists go round and sizes stop at the end", wrapped == ListView.shown.last && views.listView == .processes && views.uiSize == .largest)
         views.uiSize = .medium
+        check("a page this Mac no longer has gives way to the first", SettingsPage.known("safeguard", in: [.menubar, .speed]) == .menubar && SettingsPage.known("speed", in: [.menubar, .speed]) == .speed)
+        check("a limit changed while others were on their way still waits", SafeguardPage.unsent(["a": 1, "b": 3, "c": 4], after: ["a": 1, "b": 2]) == ["b": 3, "c": 4])
         let ids = SettingItem.all.map(\.id)
         check("every setting is findable once", Set(ids).count == ids.count)
         check("every limit of the safeguard is in the search", SafeguardPage.findable.count == 8 && SafeguardPage.findable.allSatisfy { ids.contains($0.id) })
@@ -1780,6 +1901,7 @@ func runSelfTest() -> Int32 {
         check("a one-point change waits", !Shown(state: "ok", percents: [0.51], rates: [1_050_000]).differs(from: a, age: 5))
         check("a real change is drawn", Shown(state: "ok", percents: [0.53], rates: [1_000_000]).differs(from: a, age: 5)
               && Shown(state: "ok", percents: [0.50], rates: [2_000_000]).differs(from: a, age: 5))
+        check("a reading switched off is off on a notched display too", StatusItemController.kept([.cpu, .mem], there: [.net, .mem]) == [.mem] && StatusItemController.kept([.net, .disk], there: [.cpu]) == [.net])
         check("a change of state never waits", Shown(state: "hot", percents: [0.50], rates: [1_000_000]).differs(from: a, age: 0))
         check("a small change is drawn in the end", Shown(state: "ok", percents: [0.51], rates: [1_000_000]).differs(from: a, age: 60))
         check("a VPN is not counted on top of the Wi-Fi that carries it",
@@ -1892,6 +2014,23 @@ func runSelfTest() -> Int32 {
         func plan(_ row: ProcSample, me: Int32 = 1, path: String = "/opt/homebrew/bin/node") -> [Int32]? { Pauser.plan(for: row, in: tree, me: me, pathOf: { _ in path }) }
         check("whatever started a process stops first", plan(tree[2]) == [503, 502])
         check("a terminal cannot be paused, nor anything this app runs under", plan(tree[0]) == nil && plan(tree[1], me: 502) == nil)
+        // A real shell in a terminal of its own, with one command behind and one in front.
+        let term = Process()
+        term.executableURL = URL(fileURLWithPath: "/usr/bin/script")
+        term.arguments = ["-q", "/dev/null", "/bin/bash", "-c", "set -m; sleep 31 & sleep 32; :"]
+        term.standardInput = FileHandle.nullDevice; term.standardOutput = FileHandle.nullDevice
+        try? term.run()
+        usleep(700_000)
+        let now = samples()
+        if let sh = now.first(where: { $0.ppid == term.processIdentifier }) {
+            let two = now.filter { $0.ppid == sh.pid }.sorted { $0.pid < $1.pid }
+            var shell = sh; shell.identity = ProcessIdentity("bash", owner: "Shells")
+            let plans = two.map { Pauser.plan(for: $0, in: two + [shell], pathOf: { _ in "/bin/sleep" }) }
+            check("pausing a command in the background leaves its shell alone", plans.first == [two[0].pid], "\(plans)")
+            check("and one in front takes its shell first", plans.last == [sh.pid, two[two.count - 1].pid] && two.count == 2, "\(plans)")
+            two.forEach { kill($0.pid, SIGKILL) }
+        } else { check("a shell in a terminal was started", false) }
+        term.terminate()
         check("macOS cannot be paused", plan(tree[2], path: "/System/Library/CoreServices/Dock.app/Contents/MacOS/Dock") == nil)
     }
 
@@ -1957,6 +2096,10 @@ func runSelfTest() -> Int32 {
         check("each process is held to the limit that applies to it, and one that is never stopped is left out",
               status?.held.map(\.limit) == [8, 20, 24] && status?.held.map(\.pid) == [5, 7, 8] && status?.held.first?.near == true, "\(String(describing: status?.held))")
         check("room given reads as words", status?.grants.first?.who == "server.js" && status?.grants.first?.what == "up to 20 GB" && status?.state == .watching)
+
+        let raw = Safeguard.Failed(text: "error: unknown key at line 3")
+        check("a refusal is a state, with the raw words kept behind it", Safeguard.Problem.refused(["config", "set", "a", "1"], raw) == .init(says: "Not changed", raw: raw.text)
+              && Safeguard.Problem.refused(["daemon", "start"], raw).says == "Not started" && Safeguard.Problem.refused(["daemon", "restart"], raw).says == "Not restarted")
 
         // "What happened to it", on a log and a folder of crash reports made here.
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("sysmon-why-\(getpid())")

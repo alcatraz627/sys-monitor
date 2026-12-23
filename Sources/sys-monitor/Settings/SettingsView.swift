@@ -17,9 +17,9 @@ struct SettingsView: View {
     static let search = SettingsKit.Search(SettingItem.all, pages: SettingsPage.shown.map(\.kit), kept: "settings.search")
 
     var body: some View {
-        SettingsKit.Shell(AppFacts.kit, pages: SettingsPage.shown.map(\.kit), chosen: $page, look: $settings.appearance, size: $settings.uiSize, search: Self.search,
+        SettingsKit.Shell(AppFacts.kit, pages: SettingsPage.shown.map(\.kit), chosen: Binding(get: { SettingsPage.known(page).rawValue }, set: { page = $0 }), look: $settings.appearance, size: $settings.uiSize, search: Self.search,
                           icon: { LiveIcon(snapshot: store.snapshot, side: 38.pt) }, back: { waves }) { id in
-            content(SettingsPage(rawValue: id) ?? .menubar)
+            content(SettingsPage.known(id))
         }
         .environment(\.settingsKitScale, UISize.current)
         .frame(minWidth: 730.pt, minHeight: 500.pt)
@@ -335,6 +335,9 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     static var shown: [SettingsPage] { allCases.filter { $0 != .safeguard || Safeguard.exists } }
 
     var id: String { rawValue }
+
+    /// The page remembered from last time, or the first when this Mac no longer has it.
+    static func known(_ id: String, in pages: [SettingsPage] = shown) -> SettingsPage { pages.first { $0.rawValue == id } ?? .menubar }
 
     /// Makes Settings open here, with no search left over to pull it elsewhere.
     @MainActor func choose() {

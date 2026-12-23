@@ -35,6 +35,9 @@ final class PanelState: ObservableObject {
     /// Goes up when the search field should take the keyboard.
     @Published var findRequests = 0
     let keys = PassthroughSubject<PanelKeys, Never>()
+    /// Opened by a link, which any program or web page can send. Until a section is
+    /// opened by hand, the panel shows what it has and starts no long work.
+    var openedByLink = false
     /// The search the rows on screen answer. It trails `search` by a redraw.
     var shownSearch = ""
 }
@@ -80,7 +83,7 @@ final class PanelController {
     private let panelStore = MetricsStore()
     private var panelFeed: AnyCancellable? { didSet { panelState.seen = panelFeed != nil } }
     private var sectionFeed: AnyCancellable?
-    private let history = HistoryModel()
+    let history = HistoryModel()
     /// Reads the newest minute into the day view. Runs only while open.
     private var historyTimer: Timer?
 
@@ -112,6 +115,7 @@ final class PanelController {
         typedAhead = false
         panelState.selected = nil
         panelState.networks = []
+        panelState.openedByLink = false
         removeVisibilityObservers()
         panel?.orderOut(nil)
         panelFeed = nil
@@ -127,28 +131,37 @@ final class PanelController {
         self.statusItem = statusItem
     }
 
-    /// Toggle: open if closed, close if open. Idempotent — driven by the
-    /// status-item button's click.
     /// Open the panel if it is closed. A second launch of the app asks for this.
     func show() { if !isVisible { open() } }
 
-    /// Opens the panel on one of its sections, or on a search.
-    func show(section: SettingsStore.PanelSection?, find name: String? = nil) {
+    /// Opens the panel where a link points: a section, a stretch of the history,
+    /// or a search for an app.
+    func show(section: SettingsStore.PanelSection?, range: HistoryModel.Range? = nil, find name: String? = nil) {
+        panelState.openedByLink = true
+        if let range { history.range = range }
         if let section { settings.expandedSections.insert(section) }
         show()
         if let name {
+            // A project's row names only its two largest apps, so a search there can miss this one.
+            if settings.listView == .projects { settings.listView = .apps }
             if !settings.listView.hasRows { settings.listView = .processes }
             panelState.search = name
         }
     }
 
-    @objc func toggle() {
-        if isVisible { close(); return }
+    /// Opens the panel, or closes it if it is open.
+    func toggle() { if isVisible { close() } else { open() } }
+
+    /// A press on the menu bar icon.
+    func iconPressed() {
         // The press that closed the panel as an outside click was on the icon after all.
-        if ProcessInfo.processInfo.systemUptime - closedByClickAt < 0.4 { return }
-        open()
+        if !isVisible, ProcessInfo.processInfo.systemUptime - closedByClickAt < 0.4 { return }
+        toggle()
     }
-    private var closedByClickAt: TimeInterval = -1
+    var closedByClickAt: TimeInterval = -1
+
+    /// The icon is in a menu bar, so there is something to hang the panel from.
+    var iconIsPlaced: Bool { statusItem?.button?.window?.screen != nil }
 
     /// Set by `Rehearsal`: the panel stays out of sight and leaves the keyboard
     /// with whoever has it.
@@ -524,7 +537,7 @@ final class PanelController {
             Task { @MainActor in
                 // The app's own icon is not outside: its click closes the panel by
                 // itself, and closing it here first would make it open again. The icon
-                // on another display is missed here, and `toggle` knows it by the time.
+                // on another display is missed here, and `iconPressed` knows it by the time.
                 guard let self, self.isVisible, !self.isPinned, right || !self.pointerIsOnIcon else { return }
                 self.closedByClickAt = right ? -1 : at
                 self.close()

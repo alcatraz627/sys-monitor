@@ -42,6 +42,25 @@ public struct AlertEvent: Sendable, Equatable {
     public let body: String
     /// Tells notices of the same kind apart, so one does not replace another.
     public var tag = ""
+    /// Where a click on it goes.
+    var place: WidgetPlace?
+
+    static func high(_ kind: AlertKind, _ load: Double) -> AlertEvent {
+        AlertEvent(kind: kind, title: "\(kind == .cpu ? "CPU" : "Memory") \(Int((load * 100).rounded()))%", body: "",
+                   place: kind == .cpu ? .day : .memory)
+    }
+
+    /// The same, named for the app behind it when there is one worth naming.
+    func behind(_ apps: [AppUse]) -> AlertEvent {
+        let who: AppUse?
+        switch kind {
+        case .cpu:    who = apps.max { $0.cores < $1.cores }.flatMap { $0.cores >= 0.5 ? $0 : nil }
+        case .memory: who = apps.max { $0.bytes < $1.bytes }
+        case .limit:  return self
+        }
+        guard let who else { return self }
+        return AlertEvent(kind: kind, title: "\(kind == .cpu ? "CPU" : "Memory"): \(who.name)", body: title, tag: tag, place: .find(who.name))
+    }
 }
 
 /// The alert decision core, as a pure value type: feed it one reading per
@@ -115,14 +134,6 @@ public struct AlertEvaluator: Sendable {
         lastFired = now
         streak = 0   // re-count from scratch toward the next possible fire
 
-        let pct = Int((load * 100).rounded())
-        switch kind {
-        case .cpu:
-            return AlertEvent(kind: .cpu, title: "High CPU",
-                              body: "CPU has been at \(pct)% for a while.")
-        case .memory, .limit:
-            return AlertEvent(kind: .memory, title: "High memory",
-                              body: "Memory has been at \(pct)% for a while.")
-        }
+        return .high(kind, load)
     }
 }

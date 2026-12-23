@@ -14,8 +14,10 @@ struct CostBook {
 
     private(set) var apps: [String: AppCost]
     private let folder: URL
-    private var named: [String: (id: String, name: String)] = [:]
-    private var others: Set<String> = []
+    /// What is known about the bundle at a path, and the files it was read from.
+    /// Another build can take the same place, and then it is read again.
+    private struct Known { var from: [Date?]; var who: (id: String, name: String)? }
+    private var known: [String: Known] = [:]
 
     init(folder: URL = AppCost.folder, now: Date = Date()) {
         self.folder = folder
@@ -41,14 +43,17 @@ struct CostBook {
                       name: (String) -> (id: String, name: String)? = CostBook.read) {
         let hour = Int(now.timeIntervalSince1970) / 3600
         var sum: [String: (name: String, cpu: Double, widget: Double, bytes: UInt64)] = [:]
+        var looked: Set<String> = []
         for u in uses {
-            guard let app = Self.bundle(of: u.path, home: home), !others.contains(app) else { continue }
-            if named[app] == nil { named[app] = name(app) }
-            guard let who = named[app] else {
-                others.insert(app)
-                if let id = Bundle(path: app)?.bundleIdentifier { apps[id] = nil }
-                continue
+            guard let app = Self.bundle(of: u.path, home: home) else { continue }
+            if looked.insert(app).inserted {
+                let from = Self.written(app)
+                if known[app]?.from != from {
+                    known[app] = Known(from: from, who: name(app))
+                    if known[app]?.who == nil, let id = Self.info(app)?["CFBundleIdentifier"] as? String { apps[id] = nil }
+                }
             }
+            guard let who = known[app]?.who else { continue }
             var s = sum[who.id] ?? (who.name, 0, 0, 0)
             s.cpu += u.seconds
             if u.path.contains("/Contents/PlugIns/") { s.widget += u.seconds }
@@ -81,9 +86,22 @@ struct CostBook {
     }
 
     static func read(_ app: String) -> (id: String, name: String)? {
-        guard let b = Bundle(path: app), let id = b.bundleIdentifier, !isPublished(app) else { return nil }
-        return (id, b.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
+        guard let info = info(app), let id = info["CFBundleIdentifier"] as? String, !isPublished(app) else { return nil }
+        return (id, info["CFBundleDisplayName"] as? String
                     ?? ((app as NSString).lastPathComponent as NSString).deletingPathExtension)
+    }
+
+    /// Read from the file each time. `Bundle` keeps its first answer for a path
+    /// until this app quits.
+    private static func info(_ app: String) -> [String: Any]? {
+        (try? NSDictionary(contentsOf: URL(fileURLWithPath: app + "/Contents/Info.plist"), error: ())) as? [String: Any]
+    }
+
+    /// When the two files that say whose app this is were written.
+    private static func written(_ app: String) -> [Date?] {
+        ["Info.plist", "_CodeSignature/CodeResources"].map {
+            (try? FileManager.default.attributesOfItem(atPath: "\(app)/Contents/\($0)"))?[.modificationDate] as? Date
+        }
     }
 
     /// Signed by a registered developer, as anything downloaded is. An app

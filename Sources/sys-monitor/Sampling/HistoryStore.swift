@@ -29,7 +29,7 @@ public struct HistoryMinute: Codable, Sendable, Equatable {
     public var hot: Int?
     /// How many seconds the reading covers: longer than 60 after a pause.
     public var span: Int
-    /// Who used the CPU, busiest first.
+    /// Who used the CPU, busiest first, then anyone else who held a lot of memory.
     public var who: [HistoryUser]
     /// The same, added up by project. Absent before 1.4.
     public var p: [HistoryUser]?
@@ -68,10 +68,16 @@ struct HistoryStore: Sendable {
         line.append(0x0A)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let url = file(for: Date(timeIntervalSince1970: TimeInterval(m.t)))
+        // A new day is when the oldest one goes.
+        if access(url.path, F_OK) != 0 { prune(now: Date(timeIntervalSince1970: TimeInterval(m.t))) }
         // O_APPEND keeps a line whole even if two copies of the app are running.
-        let fd = open(url.path, O_WRONLY | O_CREAT | O_APPEND, 0o600)
+        let fd = open(url.path, O_RDWR | O_CREAT | O_APPEND, 0o600)
         guard fd >= 0 else { return }
         defer { close(fd) }
+        // A line cut short, by a full disk or a crash, must not take this one with it.
+        let end = lseek(fd, 0, SEEK_END)
+        var last: UInt8 = 0x0A
+        if end > 0, pread(fd, &last, 1, end - 1) == 1, last != 0x0A { line.insert(0x0A, at: 0) }
         line.withUnsafeBytes { _ = write(fd, $0.baseAddress, $0.count) }
     }
 

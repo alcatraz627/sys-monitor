@@ -66,7 +66,7 @@ struct SafeguardPage: View {
         Section {
             LabeledContent {
                 HStack(spacing: 8.pt) {
-                    if model.busy || model.status == nil { ProgressView().controlSize(.small) }
+                    if model.busy || model.status == nil && model.problem == nil { ProgressView().controlSize(.small) }
                     if case .paused = model.status?.state { Button("Resume") { model.tell([["resume"]]) } }
                     else if model.status?.state == .watching { Button("Pause for an hour") { askingToPause = true } }
                     else if model.status?.state == .off { Button("Start") { model.tell([["daemon", "start"]]) } }
@@ -100,7 +100,7 @@ struct SafeguardPage: View {
                 }
                 .disabled(model.busy)
             }
-            if let p = model.problem { Label(p, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).font(.callout) }
+            if let p = model.problem { Label(p.says, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).font(.callout).help(p.raw) }
         }
         .animation(Motion.fast, value: changed)
     }
@@ -240,7 +240,17 @@ struct SafeguardPage: View {
     private func apply() {
         var commands = numbers.sorted { $0.key < $1.key }.map { ["config", "set", $0.key, $0.value == $0.value.rounded() ? "\(Int($0.value))" : String(format: "%.1f", $0.value)] }
         if let profile { commands.insert(["profile", "use", profile], at: 0) }
-        model.tell(commands, restart: true) { ok in if ok { numbers = [:]; profile = nil } }
+        let sent = (numbers, profile)
+        model.tell(commands, restart: true) { ok in
+            guard ok else { return }
+            numbers = Self.unsent(numbers, after: sent.0)
+            if profile == sent.1 { profile = nil }
+        }
+    }
+
+    /// What was changed again while the last change was on its way.
+    static func unsent(_ now: [String: Double], after sent: [String: Double]) -> [String: Double] {
+        now.filter { sent[$0.key] != $0.value }
     }
 
     private func add() {

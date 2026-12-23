@@ -14,7 +14,7 @@ extension PanelRootView {
             let expanded = settings.expandedSections.contains(.storage)
             VStack(alignment: .leading, spacing: DesignTokens.Space.xs) {
                 SectionHeader(expanded: expanded,
-                              onTap: { settings.toggleSection(.storage) }) {
+                              onTap: { panelState.openedByLink = false; settings.toggleSection(.storage) }) {
                     SectionName("STORAGE", "cylinder.split.1x2", DesignTokens.diskTint)
                     UsageBar(load: frac, height: storageLit ? 9 : 6, color: room == .normal ? DesignTokens.diskTint : DesignTokens.severityColor(room))
                     Spacer()
@@ -34,10 +34,11 @@ extension PanelRootView {
                 }
             }
             // Measuring starts when the section is open and the panel is
-            // showing it, and stops if the section is closed part-way.
-            .onAppear { if expanded { diskUsage.scanIfStale() } }
+            // showing it, and stops if the section is closed part-way. It is minutes of
+            // work and asks for permissions, so a link alone never starts it.
+            .onAppear { if expanded { diskUsage.scanIfStale(mayStart: !panelState.openedByLink) } }
             .onChange(of: expanded) { open in
-                if open { diskUsage.scanIfStale() } else { diskUsage.cancel() }
+                if open { diskUsage.scanIfStale(mayStart: !panelState.openedByLink) } else { diskUsage.cancel() }
             }
         }
     }
@@ -81,7 +82,8 @@ extension PanelRootView {
             }
             HStack(alignment: .top, spacing: 5.pt) {
                 if diskUsage.scanning {
-                    ProgressView().controlSize(.mini)
+                    // A measurement goes on after the panel is closed. Its spinner does not.
+                    Group { if panelState.seen { ProgressView().controlSize(.mini) } else { Color.clear } }
                         .frame(width: 12.pt, height: 12.pt)
                         .accessibilityLabel("Reading folders")
                 }
@@ -93,18 +95,19 @@ extension PanelRootView {
                 }
                 .lineLimit(1)
                 .truncationMode(.middle)
-                if !diskUsage.scanning, let at = diskUsage.finishedAt {
+                if !diskUsage.scanning, diskUsage.finishedAt != nil || !diskUsage.complete {
+                    let hint = diskUsage.finishedAt == nil ? PanelHints.measure : PanelHints.measureAgain
                     Spacer(minLength: 4.pt)
                     Button(action: { diskUsage.scanIfStale(maxAge: 0) }) {
                         HStack(spacing: 3.pt) {
-                            Text(at.timeIntervalSinceNow > -60 ? "now" : at.formatted(.relative(presentation: .numeric, unitsStyle: .narrow)))
+                            Text(diskUsage.finishedAt.map { $0.timeIntervalSinceNow > -60 ? "now" : $0.formatted(.relative(presentation: .numeric, unitsStyle: .narrow)) } ?? "Measure")
                             Image(systemName: "arrow.clockwise")
                         }
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .explain(PanelHints.measureAgain)
-                    .accessibilityLabel(PanelHints.measureAgain)
+                    .explain(hint)
+                    .accessibilityLabel(hint)
                 }
             }
             .foregroundStyle(.tertiary)

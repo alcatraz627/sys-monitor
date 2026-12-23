@@ -24,7 +24,7 @@ struct Preview {
         let sample = live.memory
         for (name, v) in [("fine", MemoryView.Value(sample: sample, state: .init(pressure: 1, top: top))),
                           ("short", .init(sample: sample, state: .init(pressure: 2, top: top))), ("noapp", .init(sample: sample))] {
-            WidgetShots.draw("memory-\(name)", [.systemSmall, .systemMedium], to: out) { MemoryView(family: $0, at: now, value: v, cost: cost) }
+            WidgetShots.draw("memory-\(name)", [.systemSmall, .systemMedium], to: out) { MemoryView(family: $0, at: now, value: v, cost: cost, running: name != "noapp") }
         }
         func trend(_ free: (Int) -> Int) -> StorageTrend {
             StorageTrend((0..<14).map { .init(t: Int(now.timeIntervalSince1970) - (13 - $0) * 86_400, free: free($0)) })
@@ -40,11 +40,12 @@ struct Preview {
         for (name, sheet) in [("some", AppCost.Sheet(at: 0, apps: some)), ("light", .init(at: 0, apps: Array(some.dropFirst()))), ("live", AppCost.Sheet.read()), ("none", nil)] {
             WidgetShots.draw("apps-\(name)", [.systemSmall, .systemMedium, .systemLarge], to: out) { AppsView(family: $0, at: now, sheet: sheet) }
         }
+        WidgetShots.draw("apps-unmeasured", [.systemSmall, .systemMedium, .systemLarge], to: out) { AppsView(family: $0, at: now, sheet: nil, running: true) }
         let old = Int(now.timeIntervalSince1970)
         let left = [WidgetState.Left(title: "server.js", detail: "audio-doctor", started: old - 9 * 3600, mb: 420),
                     .init(title: "esbuild", detail: nil, started: old - 3 * 86_400, mb: 88), .init(title: "chrome-headless-shell", detail: "sys-monitor", started: old - 2400, mb: 310)]
-        for (name, l) in [("some", left), ("none", []), ("unread", nil)] as [(String, [WidgetState.Left]?)] {
-            WidgetShots.draw("left-\(name)", [.systemSmall, .systemMedium], to: out) { LeftView(family: $0, at: now, left: l, cost: cost) }
+        for (name, l) in [("some", left), ("none", []), ("unread", nil), ("noapp", nil)] as [(String, [WidgetState.Left]?)] {
+            WidgetShots.draw("left-\(name)", [.systemSmall, .systemMedium], to: out) { LeftView(family: $0, at: now, left: l, cost: cost, running: name != "noapp") }
         }
     }
 
