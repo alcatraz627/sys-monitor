@@ -44,11 +44,12 @@ battery is hot at 45 degrees and a chip at 100, so the same colour means the sam
 | Do this | To |
 |---|---|
 | Point at a part | See its figure, and the last ten minutes of it |
-| Press a part, or Return | Go close, where each square shows its own figure |
-| Press a square, close up | Follow that one sensor in the graph |
-| Press again, or Esc | Step back |
+| Press a part, Return, or spread two fingers | Go close, where each square shows its own figure |
+| Press a square close up, or ← and → | Follow that one sensor in the graph |
+| Press again, Esc, pinch, or the button by the name | Step back. A sensor you follow stays followed |
+| The cross by the figure | Follow the whole part again |
 | ↑ and ↓ | Go from part to part |
-| Point at a graph | See the whole Mac as it was at that moment |
+| Point at a graph | See the whole Mac as it was at that moment. It is blank for a time nothing was read |
 
 The parts are placed as in a MacBook Pro. The Mac does not say which sensor of a chip sits
 where, so the squares stand in the order it lists them. Sensors are read every two seconds,

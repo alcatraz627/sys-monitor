@@ -436,7 +436,9 @@ final class PanelController {
     private var typedAhead = false
 
     /// Some tabs have no rows to find, sort or step through.
-    private var listHasRows: Bool { settings.listView.hasRows || !ListView.shown.contains(settings.listView) }
+    private var listHasRows: Bool { list.hasRows }
+    /// The one on screen. The one chosen may not be on this Mac.
+    private var list: ListView { ListView.shown.contains(settings.listView) ? settings.listView : .processes }
 
     /// True when the panel used the key.
     func handle(_ e: NSEvent) -> Bool {
@@ -456,14 +458,19 @@ final class PanelController {
             panelState.findRequests += 1   // after a reopen the box is there without the keyboard
             return true
         }
+        // Left and right, from one sensor of a part to the next.
+        if list == .sensors, !typing, mods.isEmpty, e.keyCode == 123 || e.keyCode == 124 {
+            SensorModel.shared.stepSensor(e.keyCode == 123 ? -1 : 1)
+            return true
+        }
         guard let key = PanelKeys.action(code: e.keyCode, characters: e.charactersIgnoringModifiers,
                                          command: mods == .command, typing: typing) else { return false }
         // The arrows go from part to part there, and Return goes close.
-        if settings.listView == .sensors {
+        if list == .sensors {
             switch key {
             case .up:     SensorModel.shared.step(-1); return true
             case .down:   SensorModel.shared.step(1); return true
-            case .toggle: SensorModel.shared.isClose = !SensorModel.shared.isClose && SensorModel.shared.pinned.hasCloseUp; return true
+            case .toggle: SensorModel.shared.toggleClose(); return true
             default: break
             }
         }
@@ -472,7 +479,7 @@ final class PanelController {
         switch key {
         case .clear:
             // Cleared first, then left, then the panel closes. A part gone close to is stepped back from.
-            if settings.listView == .sensors, SensorModel.shared.isClose { SensorModel.shared.isClose = false }
+            if list == .sensors, SensorModel.shared.isClose { SensorModel.shared.isClose = false }
             else if !listHasRows { if !isPinned { close() } }   // a search kept for the rows is out of sight here
             else if !panelState.search.isEmpty { panelState.finding = true; panelState.search = "" }
             else if panelState.finding { panelState.endFind(); panel.makeFirstResponder(nil) }

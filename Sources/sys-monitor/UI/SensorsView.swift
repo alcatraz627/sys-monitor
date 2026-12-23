@@ -29,6 +29,7 @@ struct SensorsView: View {
     /// The moment pointed at in a graph: when it was read, or that nothing was.
     @State private var then: Moment = .now
     private enum Moment: Equatable { case now, at(TimeInterval), unread }
+    private static let ageWidth: CGFloat = 74
 
     private var spot: SensorSpot { over ?? pinned }
     private var tile: Int? { over == nil ? model.pinnedTile : overTile }
@@ -42,7 +43,7 @@ struct SensorsView: View {
         .frame(maxHeight: .infinity, alignment: .top)
         .onAppear {
             model.levels = levels
-            model.start()
+            if isSeen || SensorModel.fixture != nil { model.start() }
             guard let s = Self.previewSpot else { return }
             model.pick(s, tile: Self.previewTile, close: Self.previewClose)
             if let ago = Self.previewAgo { cursor?.point(at: ago, from: UUID()) }
@@ -52,6 +53,9 @@ struct SensorsView: View {
         .onChange(of: levels) { model.levels = $0 }
         .onReceive(cursor?.$ago.eraseToAnyPublisher() ?? .init(Just(nil))) { find($0) }
         .onChange(of: model.now) { _ in find(cursor?.ago) }
+        // The keyboard has moved on, and the pointer has not. It counts again once it moves.
+        .onChange(of: model.keyed) { _ in (over, overTile, pointer) = (nil, nil, nil) }
+        .onChange(of: over) { model.pointed = $0 }
     }
 
     /// Only a different reading redraws the Mac, not each step of the pointer.
@@ -63,13 +67,19 @@ struct SensorsView: View {
     private var page: some View {
         VStack(alignment: .leading, spacing: 6.pt) {
             if let now = model.now {
-                let r = { if case .at(let t) = then { return model.reading(at: t) ?? now }; return now }()
+                let r = { () -> SensorReading in
+                    switch then {
+                    case .now:       return now
+                    case .at(let t): return model.reading(at: t) ?? now.unread
+                    case .unread:    return now.unread
+                    }
+                }()
                 if scrolls {
                     // What the reading says stays in view, and the Mac scrolls under it.
                     caption(r)
-                    ScrollView { VStack(spacing: 6.pt) { drawing(r).opacity(then == .unread ? 0.35 : 1); graph } }
+                    ScrollView { VStack(spacing: 6.pt) { drawing(r).opacity(then == .unread ? 0.6 : 1); graph } }
                 } else {
-                    drawing(r).opacity(then == .unread ? 0.35 : 1)
+                    drawing(r).opacity(then == .unread ? 0.6 : 1)
                     caption(r)
                     graph
                 }
@@ -84,17 +94,19 @@ struct SensorsView: View {
     // MARK: - The Mac
 
     private func drawing(_ r: SensorReading) -> some View {
-        let plan = MacPlan(r), camera = model.isClose ? plan.camera(on: pinned, model.pinnedTile) : .init()
+        let plan = MacPlan(r), camera = model.isClose ? plan.camera(on: pinned, model.pinnedTile) : plan.whole
         return MacDrawing(reading: r, plan: plan, spot: spot, tile: tile, focus: model.isClose ? plan.focus(pinned, model.pinnedTile) : nil, camera: camera)
             .animation(Motion.slow, value: camera)
-            .aspectRatio(MacPlan.width / plan.height, contentMode: .fit)
+            .aspectRatio(MacPlan.width / plan.tall, contentMode: .fit)
             // On the drawing itself, which is narrower than the panel on a short screen.
             .overlay {
                 GeometryReader { geo in
                     let u = geo.size.width / MacPlan.width * camera.zoom
                     let inside = { (p: CGPoint) in CGPoint(x: p.x / u + camera.x, y: p.y / u + camera.y) }
                     let look = { (p: CGPoint?) in
-                        let found = p.flatMap { plan.spot(at: inside($0)) }.flatMap { !model.isClose || $0.spot == pinned ? $0 : nil }
+                        // Close up only the piece that is lit answers.
+                        let lit = model.isClose ? plan.focus(pinned, model.pinnedTile)?.insetBy(dx: -1, dy: -1) : nil
+                        let found = p.map(inside).flatMap { q in lit?.contains(q) == false ? nil : plan.spot(at: q) }.flatMap { !model.isClose || $0.spot == pinned ? $0 : nil }
                         if over != found?.spot { over = found?.spot }
                         if overTile != found?.tile { overTile = found?.tile }
                     }
@@ -118,9 +130,9 @@ struct SensorsView: View {
                         }
                 }
             }
-            .frame(minHeight: (plan.height * 0.85).pt, idealHeight: plan.height.pt, maxHeight: plan.height.pt)
+            .frame(minHeight: (plan.tall * 0.85).pt, idealHeight: plan.tall.pt, maxHeight: plan.tall.pt)
             .frame(maxWidth: .infinity)
-            .explain(model.isClose ? PanelHints.sensorSquare : PanelHints.sensorBoard)
+            .explain(!model.isClose ? PanelHints.sensorBoard : hasSensors(pinned) ? PanelHints.sensorSquare : PanelHints.sensorWhole)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("The Mac's sensors")
             .accessibilityChildren {
@@ -137,36 +149,54 @@ struct SensorsView: View {
             if let found { model.pick(found.spot, tile: MacPlan.picksPlace(found.spot) ? found.tile : nil, close: true) }
             return
         }
-        // Close up, a square is followed. Pressing it again, the same place again, or anything else steps back.
+        // Close up, a square is followed. Pressing it again, the same place again, or anything else steps back,
+        // and what was followed stays followed.
         if !isAgain, let found, found.spot == pinned, let t = found.tile, t != model.pinnedTile { model.pinnedTile = t } else {
-            model.pick(pinned, tile: MacPlan.picksPlace(pinned) ? model.pinnedTile : nil)
+            model.isClose = false
             pressed = nil
         }
     }
 
     // MARK: - What it says
 
+    private func hasSensors(_ s: SensorSpot) -> Bool {
+        if case .part(let p) = s { return (model.now?.heat[p]?.spots.count ?? 0) > 1 }
+        return false
+    }
+    /// The two storage chips are things of their own, so they are told apart by name.
+    private func title(_ r: SensorReading) -> String {
+        if spot == .part(.ssd), let tile, hasSensors(spot) { return "Storage \(tile + 1)" }
+        return spot.name
+    }
+    /// How long ago the moment pointed at was.
+    private var age: String? {
+        guard case .at(let t) = then, let last = model.past.last?.at, last > t else { return nil }
+        return GraphCursor.age(last - t)
+    }
+
     private func caption(_ r: SensorReading) -> some View {
         let v = then == .unread ? nil : SensorModel.value(spot, tile, in: r)
         return VStack(alignment: .leading, spacing: 1.pt) {
             HStack(spacing: 6.pt) {
                 Circle().fill(dot(v) ?? Color.secondary.opacity(0.3)).frame(width: 8.pt, height: 8.pt).opacity(dot(v) == nil && v != nil ? 0 : 1)
-                Text(spot.name).font(.system(size: 12.pt, weight: .semibold))
+                Text(title(r)).font(.system(size: 12.pt, weight: .semibold))
                 Text(then == .unread ? "No reading" : says(spot, tile, r)).font(DesignTokens.numericFont(size: 13, weight: .bold))
                 if then == .now, let t = trend(r) {
                     Image(systemName: t > 0 ? "arrow.up.right" : "arrow.down.right").font(.system(size: 9.pt, weight: .bold)).foregroundStyle(.secondary)
                         .explain("\(t > 0 ? "Up" : "Down") \(Int((Self.isFahrenheit ? abs(t) * 1.8 : abs(t)).rounded()))\u{00B0} in the last minute")
                 }
+                if let age { Text(age).font(DesignTokens.numericFont(size: 10)).foregroundStyle(.secondary).fixedSize().frame(minWidth: Self.ageWidth.pt, alignment: .leading) }
+                if over == nil, model.pinnedTile != nil, then == .now { IconAction("xmark.circle.fill", .secondary, PanelHints.sensorAll, quiet: true) { model.pinnedTile = nil } }
                 Spacer(minLength: 0)
                 if pinned.hasCloseUp {
                     IconAction(model.isClose ? "arrow.down.right.and.arrow.up.left" : "plus.magnifyingglass", .secondary, model.isClose ? PanelHints.sensorBack : PanelHints.sensorClose) {
-                        if model.isClose { model.pick(pinned, tile: MacPlan.picksPlace(pinned) ? model.pinnedTile : nil) } else { model.isClose = true }
+                        model.isClose.toggle()
                     }
                 }
-                if let w = r.draw {
+                if model.now?.draw != nil {
                     HStack(spacing: 4.pt) {
                         Image(systemName: "bolt.fill").font(.system(size: 9.pt)).foregroundStyle(DesignTokens.powerTint)
-                        if spot != .power { Text(Self.watts(w)).font(DesignTokens.numericFont(size: 11, weight: .semibold)) }
+                        if spot != .power { Text(r.draw.map(Self.watts) ?? "\u{2013}").font(DesignTokens.numericFont(size: 11, weight: .semibold)) }
                     }
                     .padding(.horizontal, 7.pt).frame(height: 20.pt)
                     .background(RoundedRectangle(cornerRadius: 5.pt).fill(Color.primary.opacity(spot == .power ? 0.12 : 0.06)))
@@ -200,8 +230,11 @@ struct SensorsView: View {
             if p != .battery, n > 1, let low = h?.coolest, let high = h?.hottest {
                 parts.append(tile == nil ? "\(Self.degrees(low)) to \(Self.degrees(high)), \(n) sensors" : "hottest \(Self.degrees(high))")
             }
-            if p == .battery, let b = r.pack { parts.append("\(b.cycles) cycles, \(b.health)% health, " + String(format: "%.1f V", b.volts)) }
-            if p == .ssd, !r.levels.free.isEmpty { parts = ["Read \(r.levels.read), write \(r.levels.written), \(r.levels.free) free"] }
+            if p == .battery, let b = r.pack { parts.append("Pack: \(b.cycles) cycles, \(b.health)% health, " + String(format: "%.1f V", b.volts)) }
+            if p == .ssd {
+                let l = r.levels, known = [("Read ", l.read, ""), ("write ", l.written, ""), ("", l.free, " free")].filter { !$0.1.isEmpty }.map { $0.0 + $0.1 + $0.2 }
+                if !known.isEmpty { parts = [known.joined(separator: ", ")] }
+            }
             if p == .charger { parts.append(source(r)) }
             if tile == nil, [.cpu, .gpu, .fabric].contains(p) { parts.append(MacDrawing.chipName) }
         case .fan(let i):
@@ -239,7 +272,8 @@ struct SensorsView: View {
             }
         }()
         return VStack(spacing: 2.pt) {
-            GraphView(buffer: line, height: 46, scaleMode: .auto(minSpan: least), showRangeLabels: line.count > 1, tint: tint, readout: word, rangeLabel: word, gap: SensorModel.gap)
+            GraphView(buffer: line, height: 46, scaleMode: .auto(minSpan: least), showRangeLabels: line.count > 1, tint: tint, readout: word, rangeLabel: word, gap: SensorModel.gap, end: model.past.last?.at)
+                .explain(PanelHints.sensorMoment)
                 .overlay { if line.count < 2 { Text("No history yet").font(.system(size: 10.pt)).foregroundStyle(.secondary).allowsHitTesting(false) } }
             HStack(spacing: 5.pt) {
                 Text("10 min ago")

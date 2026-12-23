@@ -615,14 +615,21 @@ MainActor.assumeIsolated {
         mine("booked", Mine(booked: .init(from: t0 + 7_200, until: t0 + 10_800)))
         mine("elsewhere", Mine(on: true, from: t0 - 3_000, until: t0 + 4_000, slowed: 3), view: .processes)
         mine("largest", Mine(on: true, from: t0 - 1_000, until: t0 + 8_130, slowed: 6), turns, choosing: true, size: .largest)
-        cases.append(PanelCase(name: "sensors-hot", snap: plain, expanded: [], sort: .cpu, view: .sensors, guarding: true, mine: (Mine(), [], 0), sensors: PanelFixture.sensors(hot: true)))
-        cases.append(PanelCase(name: "sensors-calm", snap: plain, expanded: [], sort: .cpu, view: .sensors, guarding: true, mine: (Mine(), [], 0), sensors: PanelFixture.sensors(hot: false), spot: .part(.battery)))
+        var laptop = plain
+        laptop.battery = BatterySample(percent: 68, charging: true, charged: false, onAC: true, minutesRemaining: 50)
+        cases.append(PanelCase(name: "sensors-hot", snap: laptop, expanded: [], sort: .cpu, view: .sensors, guarding: true, mine: (Mine(), [], 0), sensors: PanelFixture.sensors(hot: true)))
+        cases.append(PanelCase(name: "sensors-calm", snap: laptop, expanded: [], sort: .cpu, view: .sensors, guarding: true, mine: (Mine(), [], 0), sensors: PanelFixture.sensors(hot: false), spot: .part(.battery)))
         for (name, spot) in [("cpu", SensorSpot.part(.cpu)), ("battery", .part(.battery)), ("fan", .fan(0)), ("board", .part(.board)), ("ssd", .part(.ssd)), ("power", .part(.power))] {
-            cases.append(PanelCase(name: "sensors-close-\(name)", snap: plain, expanded: [], sort: .cpu, view: .sensors, guarding: true, mine: (Mine(), [], 0), sensors: PanelFixture.sensors(hot: true), spot: spot, tile: name == "battery" ? 0 : name == "cpu" ? 23 : nil, close: true))
+            cases.append(PanelCase(name: "sensors-close-\(name)", snap: laptop, expanded: [], sort: .cpu, view: .sensors, guarding: true, mine: (Mine(), [], 0), sensors: PanelFixture.sensors(hot: true), spot: spot, tile: name == "battery" ? 0 : name == "cpu" ? 23 : nil, close: true))
         }
-        cases.append(PanelCase(name: "sensors-ago", snap: plain, expanded: [], sort: .cpu, view: .sensors, guarding: true, mine: (Mine(), [], 0), sensors: PanelFixture.sensors(hot: true), ago: 400))
+        cases.append(PanelCase(name: "sensors-ago", snap: laptop, expanded: [], sort: .cpu, view: .sensors, guarding: true, mine: (Mine(), [], 0), sensors: PanelFixture.sensors(hot: true), ago: 400))
+        cases.append(PanelCase(name: "sensors-gap", snap: laptop, expanded: [], sort: .cpu, view: .sensors, guarding: true, mine: (Mine(), [], 0), sensors: PanelFixture.sensors(hot: true), ago: 274))
+        cases.append(PanelCase(name: "sensors-odd", snap: plain, expanded: [], sort: .cpu, view: .sensors, guarding: true, mine: (Mine(), [], 0), sensors: PanelFixture.oddSensors, spot: .part(.battery)))
+        cases.append(PanelCase(name: "sensors-stopped", snap: laptop, expanded: [], sort: .cpu, view: .sensors, guarding: true, mine: (Mine(), [], 0), sensors: PanelFixture.sensors(hot: false), spot: .fan(0)))
+        cases.append(PanelCase(name: "sensors-close-desktop", snap: plain, expanded: [], sort: .cpu, view: .sensors, sensors: PanelFixture.desktopSensors, spot: .part(.gpu), close: true))
+        cases.append(PanelCase(name: "sensors-close-chip", snap: laptop, expanded: [], sort: .cpu, view: .sensors, guarding: true, mine: (Mine(), [], 0), sensors: PanelFixture.sensors(hot: true), spot: .part(.ssd), tile: 1, close: true))
         cases.append(PanelCase(name: "sensors-desktop", snap: plain, expanded: [], sort: .cpu, view: .sensors, sensors: PanelFixture.desktopSensors, spot: .power))
-        cases.append(PanelCase(name: "sensors-largest", snap: plain, expanded: [], sort: .cpu, size: .largest, view: .sensors, guarding: true, mine: (Mine(), [], 0), sensors: PanelFixture.sensors(hot: true), spot: .fan(1)))
+        cases.append(PanelCase(name: "sensors-largest", snap: laptop, expanded: [], sort: .cpu, size: .largest, view: .sensors, guarding: true, mine: (Mine(), [], 0), sensors: PanelFixture.sensors(hot: true), spot: .fan(1)))
         cases.append(PanelCase(name: "paused", snap: plain, expanded: [], sort: .cpu, paused: true))
         for (name, looks) in [("look-studio", Looks(graph: .columns, bar: .peaks, cores: .columns)), ("look-board", Looks(graph: .dots, bar: .segments, cores: .bars)),
                               ("look-map", Looks(graph: .contour, bar: .solid, cores: .tiles)), ("look-night", Looks(graph: .neon, bar: .glow, cores: .columns))] {
@@ -697,7 +704,7 @@ MainActor.assumeIsolated {
                                    width: PanelRootView.width, height: (c.view == .sensors ? 880 : 720).pt),
                             display: true)
             window.displayIfNeeded()
-            RunLoop.main.run(until: Date().addingTimeInterval(c.guarding || c.open != nil ? 1.5 : 0.6))
+            RunLoop.main.run(until: Date().addingTimeInterval(c.guarding || c.open != nil || c.view == .sensors ? 1.5 : 0.6))
             if !c.search.isEmpty {
                 panelState.search = c.search
                 RunLoop.main.run(until: Date().addingTimeInterval(0.6))

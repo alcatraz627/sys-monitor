@@ -12,6 +12,8 @@ struct MacPlan: Equatable {
     /// A Mac with a screen and a battery of its own. The others are drawn as a board in a case.
     let isLaptop: Bool
     let height: CGFloat
+    /// The room it is drawn in. A board alone gets more than it fills, so that a close-up has space.
+    let tall: CGFloat
     let base: CGRect
     var areas: [Area] = []
     /// One place a sensor, for the parts that have more than one. The display has its own shape.
@@ -25,6 +27,8 @@ struct MacPlan: Equatable {
     /// Two cells to each battery sensor.
     var cells: [CGRect] = []
     var trackpad = CGRect.zero
+    /// The display has a reading for each of its fifteen places.
+    let hasGrid: Bool
     /// How far the fan and the chip stand to the right, to be in the middle of a Mac with one fan.
     let shift: CGFloat
     var pipe: CGFloat { base.minY + 21 }
@@ -34,6 +38,8 @@ struct MacPlan: Equatable {
         let top: CGFloat = isLaptop ? 74 : 0
         base = CGRect(x: 1, y: top, width: 342, height: isLaptop ? 252 : 134)
         height = base.maxY + 1
+        tall = isLaptop ? height : 230
+        hasGrid = r.heat[.display]?.spots.count == 15
         let y = { (v: CGFloat) in top + v }
         let dx: CGFloat = r.fans.count == 1 ? 39 : 0
         shift = dx
@@ -77,10 +83,12 @@ struct MacPlan: Equatable {
             cells = [CGRect(x: 25, y: b, width: 39, height: 113), CGRect(x: 67, y: b, width: 39, height: 113),
                      CGRect(x: 111, y: b, width: 59.5, height: 46), CGRect(x: 173.5, y: b, width: 59.5, height: 46),
                      CGRect(x: 238, y: b, width: 39, height: 113), CGRect(x: 280, y: b, width: 39, height: 113)]
-            tiles[.battery] = (0..<3).map { cells[$0 * 2].union(cells[$0 * 2 + 1]) }
+            // A place can be picked only when a sensor is known to answer for it.
+            let pairs = (0..<3).map { cells[$0 * 2].union(cells[$0 * 2 + 1]) }
+            if r.heat[.battery]?.spots.count == 3 { tiles[.battery] = pairs }
             trackpad = CGRect(x: 111, y: y(184), width: 122, height: 62)
-            tiles[.shell] = [CGRect(x: 111, y: y(184), width: 61, height: 62), CGRect(x: 172, y: y(184), width: 61, height: 62)]
-            tiles[.battery]?.forEach { add(.battery, $0) }
+            if r.heat[.shell]?.spots.count == 2 { tiles[.shell] = [CGRect(x: 111, y: y(184), width: 61, height: 62), CGRect(x: 172, y: y(184), width: 61, height: 62)] }
+            pairs.forEach { add(.battery, $0) }
             add(.shell, trackpad)
         }
     }
@@ -116,16 +124,23 @@ struct MacPlan: Equatable {
     // MARK: Close up
 
     struct Camera: Equatable { var x: CGFloat = 0, y: CGFloat = 0, zoom: CGFloat = 1 }
+    /// All of it, in the middle of the room it has.
+    var whole: Camera { Camera(y: (height - tall) / 2) }
     /// How close to go to see a thing well, and where to stand.
     func camera(on spot: SensorSpot, _ tile: Int?) -> Camera {
-        guard spot.hasCloseUp, let f = focus(spot, tile) else { return Camera() }
-        let k = max(min(4.6, Self.width / (f.width + 22), height / (f.height + 22)), 1), w = Self.width / k, h = height / k
-        return Camera(x: min(max(f.midX - w / 2, 0), Self.width - w), y: min(max(f.midY - h / 2, 0), height - h), zoom: k)
+        guard spot.hasCloseUp, let f = focus(spot, tile) else { return whole }
+        let k = max(min(4.6, Self.width / (f.width + 22), tall / (f.height + 22)), 1), w = Self.width / k, h = tall / k
+        return Camera(x: min(max(f.midX - w / 2, 0), Self.width - w), y: h > height ? (height - h) / 2 : min(max(f.midY - h / 2, 0), height - h), zoom: k)
     }
     /// The piece a close-up is of: one pair of battery cells, or the whole of any other part.
     func focus(_ spot: SensorSpot, _ tile: Int?) -> CGRect? {
-        if spot == .part(.battery), let all = tiles[.battery] { return all[min(tile ?? 1, all.count - 1)] }
-        return areas.first { $0.spot == spot }?.rect
+        let all = pieces(spot, tile)
+        return all.dropFirst().reduce(all.first) { $0?.union($1) }
+    }
+    /// The same as it is lit: a battery that answers as one has cells on both sides of the trackpad.
+    func pieces(_ spot: SensorSpot, _ tile: Int?) -> [CGRect] {
+        if spot == .part(.battery), let all = tiles[.battery] { return [all[min(tile ?? 1, all.count - 1)]] }
+        return areas.filter { $0.spot == spot }.map(\.rect)
     }
 
     // MARK: The pointer
@@ -135,7 +150,7 @@ struct MacPlan: Equatable {
         let away = { (r: CGRect) in max(r.minX - p.x, p.x - r.maxX, 0) + max(r.minY - p.y, p.y - r.maxY, 0) }
         guard let a = areas.first(where: { $0.rect.contains(p) }) ?? areas.filter({ $0.rect.insetBy(dx: -4, dy: -4).contains(p) }).min(by: { away($0.rect) < away($1.rect) }) else { return nil }
         guard case .part(let part) = a.spot else { return (a.spot, nil) }
-        if part == .display { return Self.cell(at: p).map { (a.spot, $0) } }
+        if part == .display { return Self.cell(at: p).map { (a.spot, hasGrid ? $0 : nil) } }
         return (a.spot, tiles[part]?.firstIndex { $0.insetBy(dx: -0.5, dy: -0.5).contains(p) })
     }
     /// A part with a few large places is picked by the place. One with a sheet of small
@@ -170,7 +185,7 @@ struct MacDrawing: View, Animatable {
 
     /// 0 from afar, 1 close enough to read the small print.
     private var near: Double { focus == nil ? 0 : min(max((camera.zoom - 1) / 0.6, 0), 1) }
-    private var view: CGRect { CGRect(x: camera.x, y: camera.y, width: MacPlan.width / camera.zoom, height: plan.height / camera.zoom) }
+    private var view: CGRect { CGRect(x: camera.x, y: camera.y, width: MacPlan.width / camera.zoom, height: plan.tall / camera.zoom) }
     private func stand(_ c: inout GraphicsContext, _ width: CGFloat) {
         c.scaleBy(x: width / MacPlan.width * camera.zoom, y: width / MacPlan.width * camera.zoom)
         c.translateBy(x: -camera.x, y: -camera.y)
@@ -205,8 +220,8 @@ struct MacDrawing: View, Animatable {
             Canvas { c, size in
                 stand(&c, size.width)
                 for (i, f) in plan.fans.enumerated() { hub(c, f, reading.fans[i]) }
-                if near > 0, let focus {
-                    veil(c, focus)
+                if near > 0 {
+                    veil(c)
                     smallPrint(c)
                 }
                 light(c)
@@ -229,7 +244,19 @@ struct MacDrawing: View, Animatable {
     private func box(_ r: CGRect, _ radius: CGFloat) -> Path { Path(roundedRect: r, cornerRadius: radius, style: .continuous) }
 
     private func say(_ c: GraphicsContext, _ text: String, at p: CGPoint, size: CGFloat, weight: Font.Weight = .semibold, faint: Bool = false, anchor: UnitPoint = .center) {
-        c.draw(Text(text).font(.system(size: size, weight: weight, design: .rounded).monospacedDigit()).foregroundColor(faint ? ink(0.68) : ink(0.95)), at: p, anchor: anchor)
+        put(c, Text(text).font(.system(size: size, weight: weight, design: .rounded).monospacedDigit()).foregroundColor(faint ? ink(0.68) : ink(0.95)), at: p, anchor: anchor)
+    }
+    /// Lettering that the edge of a close-up would cut fades out as it gets there.
+    private func put(_ c: GraphicsContext, _ text: Text, at p: CGPoint, anchor: UnitPoint = .center) {
+        guard near > 0 else { return c.draw(text, at: p, anchor: anchor) }
+        let t = c.resolve(text), s = t.measure(in: CGSize(width: 200, height: 50)), v = view
+        let x = p.x - s.width * anchor.x, y = p.y - s.height * anchor.y
+        let room = min(x - v.minX, v.maxX - x - s.width, y - v.minY, v.maxY - y - s.height)
+        let shown = 1 - near * (1 - min(max((room - 2) / 2, 0), 1))
+        guard shown > 0.01 else { return }
+        var c = c
+        c.opacity *= shown
+        c.draw(t, at: p, anchor: anchor)
     }
     private func degrees(_ p: SensorReading.Part, _ i: Int? = nil) -> String { SensorsView.degrees(i.map { reading.heat[p]?.one($0) } ?? reading.heat[p]?.average) }
 
@@ -239,7 +266,7 @@ struct MacDrawing: View, Animatable {
         c.fill(MacPlan.pane(0, 1, 0, 1, inset: 0), with: .color(isDark ? Color(white: 0.09) : Color(white: 0.24)))
         c.stroke(MacPlan.pane(0, 1, 0, 1, inset: 0), with: .color(ink(0.30)), style: .init(lineWidth: 1, lineJoin: .round))
         guard let h = reading.heat[.display] else { return }
-        let isGrid = h.spots.count == 15
+        let isGrid = plan.hasGrid
         if let flat = h.average {
             // Fifteen readings, blended from one to the next. Laid on in one coat, so no seam shows.
             var coat = c
@@ -257,7 +284,7 @@ struct MacDrawing: View, Animatable {
                 }
             }
         }
-        func number(_ t: String, _ p: CGPoint) { c.draw(Text(t).font(.system(size: 10, weight: .semibold, design: .rounded).monospacedDigit()).foregroundColor(.white.opacity(0.95)), at: p) }
+        func number(_ t: String, _ p: CGPoint) { put(c, Text(t).font(.system(size: 10, weight: .semibold, design: .rounded).monospacedDigit()).foregroundColor(.white.opacity(0.95)), at: p) }
         if isGrid {
             for i in 0..<15 {
                 c.stroke(MacPlan.cell(i), with: .color(.white.opacity(0.10)), lineWidth: 0.5)
@@ -330,7 +357,7 @@ struct MacDrawing: View, Animatable {
 
     /// The hub with its speed, and the ring that says how much of full speed that is.
     private func hub(_ c: GraphicsContext, _ p: CGPoint, _ f: SensorReading.Fan) {
-        let ring = { (share: Double) in Path { $0.addArc(center: p, radius: 31.5, startAngle: .degrees(135), endAngle: .degrees(135 + 270 * share), clockwise: false) } }
+        let ring = { (share: Double) in Path { $0.addArc(center: p, radius: 30.5, startAngle: .degrees(135), endAngle: .degrees(135 + 270 * share), clockwise: false) } }
         c.stroke(ring(1), with: .color(ink(0.13)), style: .init(lineWidth: 2.6, lineCap: .round))
         if f.isTurning { c.stroke(ring(max(f.share, 0.02)), with: .color(ink(0.80)), style: .init(lineWidth: 2.6, lineCap: .round)) }
         let disc = Path(ellipseIn: CGRect(x: p.x - 15.5, y: p.y - 15.5, width: 31, height: 31))
@@ -369,6 +396,7 @@ struct MacDrawing: View, Animatable {
         for (i, r) in tiles.enumerated() where i < h.spots.count {
             if let tint = warm(p, h.one(i)) { c.fill(box(r, 1), with: .color(tint)) } else {
                 c.fill(box(r, 1), with: .color(ink(0.07)))
+                if reading.isUnread { continue }
                 c.stroke(Path { $0.move(to: CGPoint(x: r.minX + 1, y: r.maxY - 1)); $0.addLine(to: CGPoint(x: r.maxX - 1, y: r.minY + 1)) }, with: .color(ink(0.25)), lineWidth: 0.5)
             }
         }
@@ -413,11 +441,11 @@ struct MacDrawing: View, Animatable {
             case .power, .board:
                 part(r, nil, 0)
                 squares(c, p)
-                say(c, p == .power ? "Power" : "Board", at: CGPoint(x: r.minX + 3, y: r.minY + 7), size: 8.5, faint: true, anchor: .leading)
+                say(c, p == .power ? "Power" : "Board", at: CGPoint(x: r.minX + 3, y: r.minY + 7), size: 9, faint: true, anchor: .leading)
                 say(c, degrees(p), at: CGPoint(x: r.maxX - 2.5, y: r.minY + 7), size: 10, weight: .bold, anchor: .trailing)
             case .charger, .wifi:
                 part(r, warm(p), 0.45)
-                c.draw(Text(Image(systemName: p == .charger ? "bolt.fill" : "wifi")).font(.system(size: 8.5, weight: .semibold)).foregroundColor(ink(0.7)), at: CGPoint(x: r.midX, y: r.minY + 8))
+                put(c, Text(Image(systemName: p == .charger ? "bolt.fill" : "wifi")).font(.system(size: 8.5, weight: .semibold)).foregroundColor(ink(0.7)), at: CGPoint(x: r.midX, y: r.minY + 8))
                 say(c, degrees(p), at: CGPoint(x: r.midX, y: r.maxY - 7.5), size: 10.5, weight: .bold)
             default: break
             }
@@ -442,9 +470,9 @@ struct MacDrawing: View, Animatable {
     private func battery(_ c: GraphicsContext) {
         guard plan.cells.count == 6, let h = reading.heat[.battery] else { return }
         for (i, r) in plan.cells.enumerated() {
-            let tint = warm(.battery, h.spots.count == 3 ? h.one(i / 2) : h.average)
+            let tint = warm(.battery, plan.tiles[.battery] == nil ? h.average : h.one(i / 2)), isKnown = reading.levels.charge != nil
             c.fill(box(r, 4), with: .color(well))
-            if let tint { c.fill(box(r, 4), with: .linearGradient(Gradient(colors: [tint.opacity(0.42), tint.opacity(0.24)]), startPoint: CGPoint(x: 0, y: r.minY), endPoint: CGPoint(x: 0, y: r.maxY))) }
+            if let tint { c.fill(box(r, 4), with: .linearGradient(Gradient(colors: isKnown ? [tint.opacity(0.42), tint.opacity(0.24)] : [tint.opacity(0.12), tint.opacity(0.12)]), startPoint: CGPoint(x: 0, y: r.minY), endPoint: CGPoint(x: 0, y: r.maxY))) }
             // Dark above the charge that is left.
             if let charge = reading.levels.charge, charge < 100 {
                 let gone = CGRect(x: r.minX, y: r.minY, width: r.width, height: r.height * (1 - CGFloat(charge) / 100))
@@ -454,17 +482,18 @@ struct MacDrawing: View, Animatable {
                     l.fill(Path(CGRect(x: r.minX, y: gone.maxY - 0.5, width: r.width, height: 1)), with: .color(ink(0.45)))
                 }
             }
-            c.stroke(box(r, 4), with: .color(tint?.opacity(0.65) ?? ink(0.22)), lineWidth: 0.7)
+            c.stroke(box(r, 4), with: .color(tint?.opacity(isKnown ? 0.65 : 0.3) ?? ink(0.22)), lineWidth: 0.7)
         }
         for i in 0..<3 {
             // The small board that joins a pair, which carries its figure.
-            let r = plan.cells[i * 2].union(plan.cells[i * 2 + 1]), charge = i == 1 ? reading.levels.charge : nil
+            let r = plan.cells[i * 2].union(plan.cells[i * 2 + 1]), isMiddle = i == 1
             c.fill(box(CGRect(x: r.midX - 5, y: r.minY - 2.2, width: 10, height: 4.4), 1.4), with: .color(Self.gold.opacity(0.40)))
-            let plate = CGRect(x: r.midX - (charge == nil ? 19 : 32), y: r.midY - (charge == nil ? 10 : 15), width: charge == nil ? 38 : 64, height: charge == nil ? 20 : 30)
+            guard isMiddle || plan.tiles[.battery] != nil else { continue }
+            let plate = isMiddle ? CGRect(x: r.midX - 35, y: r.midY - 15, width: 70, height: 30) : CGRect(x: r.midX - 19, y: r.midY - 10, width: 38, height: 20)
             c.fill(box(plate, 4), with: .color(isDark ? Color(white: 0.12) : Color(white: 0.95)))
             c.stroke(box(plate, 4), with: .color(ink(0.22)), lineWidth: 0.6)
-            say(c, h.spots.count == 3 ? degrees(.battery, i) : degrees(.battery), at: CGPoint(x: r.midX, y: r.midY - (charge == nil ? 0 : 5)), size: 13, weight: .bold)
-            if let charge { say(c, "\(charge)% charged", at: CGPoint(x: r.midX, y: r.midY + 7.5), size: 8, faint: true) }
+            say(c, plan.tiles[.battery] == nil ? degrees(.battery) : degrees(.battery, i), at: CGPoint(x: r.midX, y: r.midY - (isMiddle ? 5 : 0)), size: 13, weight: .bold)
+            if isMiddle { say(c, reading.levels.charge.map { "\($0)% charged" } ?? "Charge \u{2013}", at: CGPoint(x: r.midX, y: r.midY + 7.5), size: 8.5, faint: true) }
         }
     }
 
@@ -476,10 +505,10 @@ struct MacDrawing: View, Animatable {
         let t = plan.trackpad
         c.fill(box(t, 5), with: .color(isDark ? Color(white: 0.20) : Color(white: 0.94)))
         if let s = reading.heat[.shell] {
-            let ends = [s.one(0), s.one(s.spots.count - 1)].map { (warm(.shell, $0) ?? .clear).opacity(0.32) }
+            let ends = (plan.tiles[.shell] == nil ? [s.average, s.average] : [s.one(0), s.one(1)]).map { (warm(.shell, $0) ?? .clear).opacity(0.32) }
             c.fill(box(t, 5), with: .linearGradient(Gradient(colors: ends), startPoint: CGPoint(x: t.minX, y: 0), endPoint: CGPoint(x: t.maxX, y: 0)))
             say(c, "Case", at: CGPoint(x: t.midX, y: t.midY - 11), size: 8.5, faint: true)
-            if s.spots.count == 1 { say(c, degrees(.shell), at: CGPoint(x: t.midX, y: t.midY + 4), size: 12, weight: .bold) }
+            if plan.tiles[.shell] == nil { say(c, degrees(.shell), at: CGPoint(x: t.midX, y: t.midY + 4), size: 12, weight: .bold) }
             else { for (i, x) in [t.minX + 30.5, t.maxX - 30.5].enumerated() { say(c, degrees(.shell, i), at: CGPoint(x: x, y: t.midY + 4), size: 12, weight: .bold) } }
         }
         c.stroke(box(t, 5), with: .color(ink(0.26)), lineWidth: 0.7)
@@ -489,17 +518,17 @@ struct MacDrawing: View, Animatable {
 
     private func outline(_ r: CGRect, by gap: CGFloat, _ radius: CGFloat = 3.5) -> Path {
         if case .fan(let i) = spot, plan.fans.indices.contains(i) {
-            let p = plan.fans[i], q = MacPlan.fanRadius - 1 + gap
+            // Around its ring, and short of the pipes that pass over it.
+            let p = plan.fans[i], q = MacPlan.fanRadius - 3
             return Path(ellipseIn: CGRect(x: p.x - q, y: p.y - q, width: q * 2, height: q * 2))
         }
         return box(r.insetBy(dx: -gap, dy: -gap), radius)
     }
 
     /// Everything but the piece looked at gives way.
-    private func veil(_ c: GraphicsContext, _ focus: CGRect) {
+    private func veil(_ c: GraphicsContext) {
         var p = Path(view.insetBy(dx: -4, dy: -4))
-        // A fan's light stops short of the pipes that pass over it.
-        p.addPath(outline(focus, by: { if case .fan = spot { return -2 }; return 3 }()))
+        for r in plan.pieces(spot, tile) { p.addPath(outline(r, by: 1.8)) }
         c.fill(p, with: .color(metal.opacity(0.74 * near)), style: FillStyle(eoFill: true))
     }
 
@@ -536,8 +565,8 @@ struct MacDrawing: View, Animatable {
                 if !small { return }
             }
         }
-        guard near < 1, let r = plan.focus(spot, tile) else { return }
-        c.stroke(outline(r, by: 1.5), with: .color(ink(0.95 * (1 - near))), lineWidth: 1.2)
+        guard near < 1 else { return }
+        for r in plan.pieces(spot, tile) { c.stroke(outline(r, by: 1.5), with: .color(ink(0.95 * (1 - near))), lineWidth: 1.2) }
     }
 }
 

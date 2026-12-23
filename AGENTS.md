@@ -89,7 +89,8 @@ the self-test fails on one that does not.
 
 ## Constraints
 
-- Listing processes runs only while the panel is open, and once a minute for the history.
+- Listing processes runs only while the panel is open, once a minute for the history, and once
+  for a notice about to be sent, which names the app behind it.
 - Process arguments can hold passwords and whole prompts. Only a script's file name, a
   project folder or a session's label may be shown, stored or printed.
 - `--json` is a contract with other tools: `docs/19-phone-contract.md`. So is

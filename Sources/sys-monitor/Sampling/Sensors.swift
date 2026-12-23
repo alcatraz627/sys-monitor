@@ -48,6 +48,14 @@ struct SensorReading: Equatable, Sendable {
         var free = "", read = "", written = ""
     }
     var levels = Levels()
+    /// Nothing was read at that moment: the Mac is drawn without a figure on it.
+    private(set) var isUnread = false
+    /// The same Mac with nothing known about it.
+    var unread: SensorReading {
+        var r = SensorReading(heat: heat.mapValues { .init(spots: $0.spots.map { _ in 0 }) }, fans: fans.map { .init(rpm: nil, most: $0.most) })
+        r.isUnread = true
+        return r
+    }
 
     /// The part a sensor sits on, from the first letters of its name.
     static func part(of key: String) -> Part? {
@@ -112,7 +120,9 @@ final class SensorReader: @unchecked Sendable {
     private var parts: [SensorReading.Part: [Sensor]] = [:]
     private var fans: [(now: Sensor, most: Double)] = []
     /// It answered, and has nothing to say.
-    var isEmpty: Bool { parts.isEmpty && fans.isEmpty }
+    var isEmpty: Bool { isWhole && parts.isEmpty && fans.isEmpty }
+    /// Every question of the first look was answered. If not, the list may be short.
+    private(set) var isWhole = true
     /// Whether this Mac has the controller at all.
     static var isThere: Bool {
         let s = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSMC"))
@@ -127,12 +137,12 @@ final class SensorReader: @unchecked Sendable {
         guard service != 0, MemoryLayout<Message>.stride == 80 else { return nil }
         defer { IOObjectRelease(service) }
         guard IOServiceOpen(service, mach_task_self_, 0, &port) == KERN_SUCCESS else { return nil }
-        var i: UInt32 = 0, highest: Sensor?
-        while i < 8_000 {
+        guard let count = count() else { IOServiceClose(port); port = 0; return nil }
+        var highest: Sensor?
+        for i in 0..<count {
             var ask = Message()
             (ask.command, ask.index) = (8, i)
-            guard let answer = send(&ask) else { break }
-            i += 1
+            guard let answer = send(&ask) ?? send(&ask) else { isWhole = false; continue }
             let name = Self.name(answer.key)
             guard let part = SensorReading.part(of: name), let s = sensor(name), !s.isByte else { continue }
             // Storage ends in an x that is the higher of the others.
@@ -140,7 +150,7 @@ final class SensorReader: @unchecked Sendable {
         }
         if parts[.ssd] == nil, let highest { parts[.ssd] = [highest] }
         for n in 0..<Int(sensor("FNum").flatMap(value) ?? 0) {
-            guard let now = sensor("F\(n)Ac"), let most = sensor("F\(n)Mx").flatMap(value) else { continue }
+            guard let now = sensor("F\(n)Ac"), let most = sensor("F\(n)Mx").flatMap(value) else { isWhole = false; continue }
             fans.append((now, most))
         }
         (draw, input) = (sensor("PSTR"), sensor("PDTR"))
@@ -174,6 +184,12 @@ final class SensorReader: @unchecked Sendable {
         var out = Message(), size = MemoryLayout<Message>.stride
         guard IOConnectCallStructMethod(port, 2, &m, size, &out, &size) == KERN_SUCCESS, out.result == 0 else { return nil }
         return out
+    }
+    /// How many names the controller has. Written the other way round from its figures.
+    private func count() -> UInt32? {
+        var ask = Message()
+        (ask.key, ask.info.size, ask.command) = (0x234B4559, 4, 5)   // "#KEY"
+        return send(&ask).map { $0.bytes.0.byteSwapped }.flatMap { (1..<20_000).contains($0) ? $0 : nil }
     }
     private func sensor(_ name: String) -> Sensor? {
         var ask = Message()
@@ -211,12 +227,18 @@ final class SensorModel: ObservableObject {
     static let window: TimeInterval = 600
     /// Longer than this between two readings, and nothing was read in between.
     static let gap: TimeInterval = 7
+    /// How far from a reading a moment may be and still be that reading.
+    static let reach: TimeInterval = 6
     static let pause = 2
 
     /// What the caption and the graph are about, and which of its sensors, if one.
     @Published var pinned = SensorSpot.part(.cpu)
     @Published var pinnedTile: Int?
     @Published var isClose = false
+    /// Counts the picks made with the keyboard, which the pointer gives way to.
+    @Published private(set) var keyed = 0
+    /// What the pointer is on, so that Return goes close to what is shown.
+    var pointed: SensorSpot?
     /// Set by the panel, and kept with each reading.
     var levels = SensorReading.Levels()
 
@@ -233,6 +255,21 @@ final class SensorModel: ObservableObject {
         let all = spots
         guard !all.isEmpty else { return }
         pick(all[((all.firstIndex(of: pinned) ?? 0) + by + all.count) % all.count], close: isClose)
+        keyed += 1
+    }
+    /// From one sensor of a part to the next, and past the last one back to the whole part.
+    func stepSensor(_ by: Int) {
+        guard case .part(let p) = pinned, let n = now?.heat[p]?.spots.count, n > 1 else { return }
+        let next = ((pinnedTile ?? -1) + 1 + by + n + 1) % (n + 1) - 1
+        pinnedTile = next < 0 ? nil : next
+        keyed += 1
+    }
+    /// Return: close to what is shown, or back from it. A followed sensor stays followed.
+    func toggleClose() {
+        if isClose { isClose = false; return }
+        if let p = pointed, p != pinned { pick(p) }
+        isClose = pinned.hasCloseUp
+        keyed += 1
     }
 
     /// One figure of one thing, in a reading.
@@ -257,12 +294,14 @@ final class SensorModel: ObservableObject {
     func moment(ago: Double) -> TimeInterval? {
         guard let last = past.last else { return nil }
         let t = last.at - ago
-        return past.min { abs($0.at - t) < abs($1.at - t) }.flatMap { abs($0.at - t) <= Self.gap ? $0.at : nil }
+        return past.min { abs($0.at - t) < abs($1.at - t) }.flatMap { abs($0.at - t) <= Self.reach ? $0.at : nil }
     }
     func reading(at t: TimeInterval) -> SensorReading? { past.first { $0.at == t }?.reading }
     static var fixture: SensorReading?
 
     private var reader: SensorReader?
+    /// Looks still to be made for a list that may be short.
+    private var looksLeft = 3
     private var task: Task<Void, Never>?
 
     func start() {
@@ -271,7 +310,8 @@ final class SensorModel: ObservableObject {
         task = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
-                let had = self.reader
+                let had = self.reader?.isWhole == false && self.looksLeft > 0 ? nil : self.reader
+                if had == nil, self.reader != nil { self.looksLeft -= 1 }
                 let (reader, reading) = await Task.detached(priority: .utility) { () -> (SensorReader?, SensorReading?) in
                     let r = had ?? SensorReader()
                     return (r, r?.read())
@@ -280,8 +320,9 @@ final class SensorModel: ObservableObject {
                 self.reader = reader
                 if reader?.isEmpty ?? !SensorReader.isThere { self.isAbsent = true; self.task = nil; return }
                 if self.isSilent != (reading == nil) { self.isSilent = reading == nil }
-                if let reading { self.take(reading, at: monoSeconds()) }
-                try? await Task.sleep(nanoseconds: UInt64(reading == nil ? 10 : Self.pause) * 1_000_000_000)
+                if let reading, !reading.heat.isEmpty || !reading.fans.isEmpty { self.take(reading, at: monoSeconds()) }
+                let again = reading == nil || reader?.isWhole == false && self.looksLeft > 0
+                try? await Task.sleep(nanoseconds: UInt64(again ? 10 : Self.pause) * 1_000_000_000)
             }
         }
     }

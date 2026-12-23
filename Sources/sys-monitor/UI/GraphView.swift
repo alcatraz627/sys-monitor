@@ -43,6 +43,8 @@ struct GraphView: View {
     let rangeLabel: (Double) -> String
     /// Readings further apart than this are not joined.
     let gap: Double?
+    /// When now is. Nil for the newest reading, which is the same unless what is drawn has stopped answering.
+    let end: Double?
     /// Drawn this way whatever the setting, for the pictures that offer it.
     var fixed: GraphLook?
     private var look: GraphLook { fixed ?? looks.graph }
@@ -56,9 +58,10 @@ struct GraphView: View {
         readout: ((Double) -> String)? = nil,
         rangeLabel: @escaping (Double) -> String = { String(format: "%.0f%%", $0 * 100) },
         gap: Double? = nil,
+        end: Double? = nil,
         fixed: GraphLook? = nil
     ) {
-        (self.rangeLabel, self.gap) = (rangeLabel, gap)
+        (self.rangeLabel, self.gap, self.end) = (rangeLabel, gap, end)
         self.fixed = fixed
         self.readout = readout
         self.tint = tint
@@ -77,7 +80,7 @@ struct GraphView: View {
             // yet — that's why a freshly-started graph "grows in from the
             // right" rather than spanning the whole width with a tiny
             // wavy line in the middle.
-            let windowEnd = pts.last!.timestamp
+            let windowEnd = end ?? pts.last!.timestamp
             let span = max(buffer.windowSeconds, 0.001)
             let valueRange = self.resolvedRange(points: pts)
             let valSpan = max(valueRange.upperBound - valueRange.lowerBound, 0.001)
@@ -107,7 +110,7 @@ struct GraphView: View {
         .clipShape(RoundedRectangle(cornerRadius: 3.pt))
         .overlay {
             if let cursor, let readout {
-                GraphMark(cursor: cursor, buffer: buffer, range: resolvedRange(points: buffer.points),
+                GraphMark(cursor: cursor, buffer: buffer, end: end, range: resolvedRange(points: buffer.points),
                           tint: tint, readout: readout)
             }
         }
@@ -131,7 +134,7 @@ struct GraphView: View {
             let low  = max(0, center - span / 2 - pad)
             let top = center + span / 2 + pad
             // A share stops at the whole. Degrees and watts do not.
-            let high = hi <= 1 ? min(1, top) : top
+            let high = hi <= 1 && minSpan <= 1 ? min(1, top) : top
             return low...high
         }
     }

@@ -2166,8 +2166,28 @@ func runSelfTest() -> Int32 {
         check("a laptop stays one while its battery sensors sleep", MacPlan(sleepy).cells.count == 6 && MacPlan(PanelFixture.desktopSensors).cells.isEmpty)
         check("a thing gone close to is whole in view", (plan.areas + MacPlan(PanelFixture.desktopSensors).areas).allSatisfy { a in
             let m = plan.areas.contains(a) ? plan : MacPlan(PanelFixture.desktopSensors), k = m.camera(on: a.spot, nil), f = m.focus(a.spot, nil) ?? .zero
-            return !a.spot.hasCloseUp || k.zoom > 1.2 && CGRect(x: k.x - 0.5, y: k.y - 0.5, width: MacPlan.width / k.zoom + 1, height: m.height / k.zoom + 1).contains(f)
+            return !a.spot.hasCloseUp || k.zoom > 1.2 && CGRect(x: k.x - 0.5, y: k.y - 0.5, width: MacPlan.width / k.zoom + 1, height: m.tall / k.zoom + 1).contains(f)
         })
+        let odd = MacPlan(PanelFixture.oddSensors)
+        check("a place is offered only for a sensor that is there", [CGPoint(x: 210, y: 290), CGPoint(x: 40, y: 260), CGPoint(x: 170, y: 40)].allSatisfy { odd.spot(at: $0).map { $0.tile == nil } == true } && odd.pieces(.part(.battery), nil).count == 3)
+        let none = busy.unread
+        check("a moment nobody read has no figure at all", none.heat.count == busy.heat.count && none.heat.values.allSatisfy { $0.average == nil } && none.fans.allSatisfy { $0.rpm == nil } && none.draw == nil && none.levels == .init() && MacPlan(none) == plan)
+        do {
+            let m = SensorModel(), late = GraphCursor.reading(in: [.init(timestamp: 0, value: 1), .init(timestamp: 2, value: 1)], ago: 0, end: 40)
+            check("a sensor that went to sleep keeps its last figure where it was", late == nil)
+            SensorModel.fixture = busy
+            m.start()
+            SensorModel.fixture = nil
+            m.pick(.part(.battery), tile: 2, close: true)
+            m.stepSensor(1)
+            let whole = m.pinnedTile
+            m.stepSensor(1)
+            m.toggleClose()
+            check("the keys go from sensor to sensor, and stepping back keeps the one followed", whole == nil && m.pinnedTile == 0 && !m.isClose)
+            m.pointed = .fan(0)
+            m.toggleClose()
+            check("Return goes close to what is shown", m.pinned == .fan(0) && m.isClose)
+        }
         check("a graph stops where nothing was read", Trace(points: [(0, 0), (2, 0), (20, 0), (22, 0)], end: 22, window: 30, gap: 7).runs.map(\.count) == [2, 2] && GraphCursor.age(400) == "6m 40s ago" && GraphCursor.age(120) == "2 min ago")
         check("degrees follow the Mac's own region", SensorsView.degrees(100, fahrenheit: true) == "212\u{00B0}" && SensorsView.degrees(33.6, fahrenheit: false) == "34\u{00B0}")
         check("a warm battery is as warm as a hot chip", SensorsView.warmth(.battery, 46) == 1 && SensorsView.warmth(.cpu, 46) < 0.2)

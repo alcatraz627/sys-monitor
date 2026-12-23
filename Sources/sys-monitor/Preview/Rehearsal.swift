@@ -39,7 +39,7 @@ enum Rehearsal {
         play.onKey = { other == nil && controller.handle($0) }
         play.state = {
             let s = controller.panelState
-            return "\(controller.window?.isVisible == true ? "open" : "CLOSED"), \(settings.listView.rawValue), by \(settings.defaultSort.rawValue), search \"\(s.search)\", row \(s.selected.map(String.init) ?? "none")" + (settings.listView == .sensors ? ", \(SensorModel.shared.past.count) sensor readings, at \(SensorModel.shared.pinned.name)\(SensorModel.shared.isClose ? ", close" : "")" : "")
+            return "\(controller.window?.isVisible == true ? "open" : "CLOSED"), \(settings.listView.rawValue), by \(settings.defaultSort.rawValue), search \"\(s.search)\", row \(s.selected.map(String.init) ?? "none")" + (settings.listView == .sensors ? ", \(SensorModel.shared.past.count) sensor readings, at \(SensorModel.shared.pinned.name)\(SensorModel.shared.pinnedTile.map { " \($0 + 1)" } ?? "")\(SensorModel.shared.isClose ? ", close" : "")" : "")
         }
         play.own = [
             "blank": { _ in },
@@ -49,9 +49,9 @@ enum Rehearsal {
                 other = KitRehearsal.stage(SettingsView().environmentObject(settings).environmentObject(store), NSSize(width: 780, height: 620))
                 wait(1)
             },
-            "room": { (controller.window as? DropPanel)?.room = Double($0).map { CGFloat($0) }; controller.close(); controller.show(); wait(1.5) },
+            "room": { (controller.window as? DropPanel)?.room = Double($0).map { CGFloat($0) }; controller.close(); wait(0.3); controller.show(); wait(1.5) },
             "rows": { settings.processCount = Int($0) ?? 10 },
-            "textsize": { settings.uiSize = UISize(rawValue: $0) ?? .medium; controller.close(); controller.show(); wait(1) },
+            "textsize": { settings.uiSize = UISize(rawValue: $0) ?? .medium; controller.close(); wait(0.3); controller.show(); wait(1) },
             // The Mac's own zrecover, in place of the made-up answer.
             "realmine": { _ in MineModel.fixture = nil; MineModel.shared.look(now: Date().addingTimeInterval(60)); wait(2) },
             "tab": { settings.listView = ListView(rawValue: $0) ?? .processes; wait(1) },

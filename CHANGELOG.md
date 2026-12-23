@@ -14,6 +14,27 @@ Newest first. The version is in `VERSION`. `RELEASING.md` has the release steps.
 
 ### Fixed
 - The guide in Settings describes the panel's edge, the five sizes and the search keys.
+- A process is never named by the code it was started with, or by what a script was given.
+- Quit ends only what the process started, and one that ignores it can be ended with a second try.
+- Pausing a command that runs in the background leaves its terminal working.
+- A night asleep no longer counts as one long minute in the day view.
+- Large apps that sit idle are in the history, so their peaks and suggested limits are right.
+- History older than two weeks goes without a restart, and a full disk costs at most one minute.
+- The heat rows say the right moment from the first second.
+- A reading you switch off leaves the notched display as well.
+- The key opens the panel straight after a click elsewhere.
+- Your apps: the total no longer counts apps that took turns as if they ran together, and a new
+  build of an app is measured under its own name.
+- The storage forecast starts from the room there is now.
+- A limit you change while others are being applied is kept, and Settings no longer opens on an
+  empty page after zrecover is removed.
+- Widgets: a click opens its place even when it has to start the app first. They say when sys-monitor
+  is not running. Memory keeps its list with the history off, Storage only shows the last list, and
+  the week opens on seven days.
+
+### Changed
+- A notice names the app, such as "CPU: node", and a click opens the panel on it.
+- The Safeguard list can start zrecover when it is not running, and says what failed in two words.
 
 ## 1.8.0 (2026-12-23)
 

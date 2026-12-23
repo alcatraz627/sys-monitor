@@ -32,9 +32,9 @@ final class GraphCursor: ObservableObject {
     }
 
     /// The reading nearest a moment, or nil where there was none.
-    nonisolated static func reading(in points: [HistoryPoint], ago: Double) -> HistoryPoint? {
+    nonisolated static func reading(in points: [HistoryPoint], ago: Double, end: Double? = nil) -> HistoryPoint? {
         guard let last = points.last else { return nil }
-        let t = last.timestamp - ago
+        let t = (end ?? last.timestamp) - ago
         guard let near = points.min(by: { abs($0.timestamp - t) < abs($1.timestamp - t) }) else { return nil }
         // The closed panel reads every five seconds at most.
         return abs(near.timestamp - t) <= 6 ? near : nil
@@ -58,6 +58,8 @@ extension EnvironmentValues {
 struct GraphMark: View {
     @ObservedObject var cursor: GraphCursor
     let buffer: RingBuffer
+    /// When now is, if the newest reading is older than that.
+    let end: Double?
     let range: ClosedRange<Double>
     let tint: Color
     let readout: (Double) -> String
@@ -89,7 +91,7 @@ struct GraphMark: View {
 
     @ViewBuilder private func mark(_ ago: Double, in size: CGSize) -> some View {
         let x = (1 - ago / max(buffer.windowSeconds, 1)) * size.width
-        let near = GraphCursor.reading(in: buffer.points, ago: ago)
+        let near = GraphCursor.reading(in: buffer.points, ago: ago, end: end)
         Rectangle().fill(Color.primary.opacity(0.45)).frame(width: Self.hairline, height: size.height).offset(x: x)
         if let near {
             let span = max(range.upperBound - range.lowerBound, 0.001)

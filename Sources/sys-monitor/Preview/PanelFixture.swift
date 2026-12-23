@@ -56,6 +56,14 @@ enum PanelFixture {
                              fans: hot ? [.init(rpm: 6_340, most: 7_826), .init(rpm: 6_890, most: 7_826)] : [.init(rpm: 0, most: 7_826), .init(rpm: 0, most: 7_826)],
                              draw: hot ? 64.5 : 7.4, input: hot ? 71 : nil, pack: .init(volts: hot ? 12.9 : 11.8, cycles: 31, health: 89))
     }
+    /// A laptop with other counts than the drawing has places for, and a charge nobody knows.
+    static let oddSensors: SensorReading = {
+        var r = sensors(hot: true)
+        r.heat[.battery] = .init(spots: [33, 35])
+        r.heat[.shell] = .init(spots: [31])
+        r.heat[.display] = .init(spots: [32])
+        return r
+    }()
     /// One fan and no battery.
     static let desktopSensors: SensorReading = {
         var r = sensors(hot: false)
