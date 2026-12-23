@@ -49,6 +49,12 @@ final class DropPanel: NSPanel {
     /// Fills the panel, with the edge round it.
     func hold<V: View>(_ host: NSHostingController<V>) {
         let edge = ResizeEdge(host.view, parts: .bottom)
+        // The list would rather show every row; the window's height wins.
+        host.view.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
+        shortest = { [weak host, weak self] in
+            guard let host, let self else { return 0 }
+            return host.sizeThatFits(in: CGSize(width: self.frame.width, height: 1)).height + self.foot
+        }
         let holder = NSViewController()
         holder.view = edge
         holder.addChild(host)
@@ -56,6 +62,15 @@ final class DropPanel: NSPanel {
         self.edge = edge
         measureEdge()
     }
+    /// The least the content can be drawn in: every section, and a few rows of
+    /// a list that scrolls.
+    private var shortest: () -> CGFloat = { 0 }
+    /// Someone set the height. The list then scrolls inside it, where it would
+    /// otherwise have all its rows in sight.
+    var heightIsChosen = false
+    /// The height that shows everything, or the least one when it was chosen.
+    var needed: CGFloat { heightIsChosen ? shortest() : contentViewController?.view.fittingSize.height ?? 0 }
+
     func measureEdge() {
         edge?.cornerRadius = 10.pt
         edge?.reach = Self.gripHeight
@@ -99,8 +114,7 @@ final class DropPanel: NSPanel {
     /// check asserts content >= window, which an oversized content satisfies.
     ///
     /// Growing only. A section that closes leaves the room behind rather than
-    /// snapping the window shut under the pointer, and the footer grip can still
-    /// drag the panel taller than its content.
+    /// snapping the window shut under the pointer.
     var fitsContentHeight = false
 
     private var isFittingContent = false
@@ -129,14 +143,13 @@ final class DropPanel: NSPanel {
     var onTooTall: (() -> Void)?
 
     func fitToContentHeight() {
-        guard fitsContentHeight, !inLiveResize, !isFittingContent,
-              let content = contentViewController?.view else { return }
+        guard fitsContentHeight, !inLiveResize, !isFittingContent else { return }
         // The ceiling is the screen, not `maxSize`. AppKit does not apply
         // maxSize to a programmatic setFrame, so the window already grows past
         // 900 on a tall display and the constant was describing nothing. What
         // it must never do is grow past what the display can show, which only
         // moves the clip from the window to the screen edge.
-        let natural = content.fittingSize.height
+        let natural = needed
         if natural > ceiling + 0.5 { onTooTall?() }
         let need = min(natural, ceiling)
         guard need > frame.height + 0.5 else { return }

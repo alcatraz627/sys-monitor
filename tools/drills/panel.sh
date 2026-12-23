@@ -32,13 +32,21 @@ expect "a pinned panel stays when Settings is clicked" "$(state clickwindow 1)" 
 expect "one that is not pinned closes" "$(state clickwindow 2)" 'CLOSED*'
 
 # The foot drags from its very edge, from below it and from the grip.
-"$BIN" --rehearse "$out" "wait 3; size; drag 180,-1,0,40; size; drag 180,-18,0,40; size; drag 180,-30,0,40; size; drag 180,-8,0,900; size; drag 180,905,0,-40; size" > "$out/log" 2>&1
+"$BIN" --rehearse "$out" "wait 3; size; drag 180,-1,0,40; size; drag 180,-18,0,40; size; drag 180,-30,0,40; size; wait 1; size; drag 180,-8,0,-900; size; double; size" > "$out/log" 2>&1
 tall() { sed -nE 's/^ +-> [0-9]+ x ([0-9]+)$/\1/p' "$out/log" | sed -n "${1}p"; }
 grew() { echo $(( $(tall "$2") - $(tall "$1") )); }
 expect "a press on the very edge drags" "$(grew 1 2)" 40
 expect "so does one on the grip" "$(grew 2 3)" 40
 expect "one on the buttons above does not" "$(grew 3 4)" 0
-expect "it stops at the tallest" "$(tall 5)" 900
-expect "and drags from just below what is seen" "$(grew 5 6)" -40
+short=$(tall 6); whole=$(tall 7)
+expect "a double click shows the whole list again" "$(( whole > short ))" 1
+
+# Large text and twenty rows: the list is taller than the owner may want, and has to give way.
+"$BIN" --rehearse "$out" "rows 20; textsize large; wait 3; size; drag 200,-3,0,-150; size; wait 3; size; drag 200,-3,0,60; size; close; open; size; room 1000; drag 200,-3,0,900; size" > "$out/log" 2>&1
+expect "a panel full of rows can be made shorter" "$(grew 1 2)" -150
+expect "and stays so when readings arrive" "$(grew 2 3)" 0
+expect "and taller again" "$(grew 3 4)" 60
+expect "it opens at the height it was left at" "$(grew 4 5)" 0
+expect "the screen is the only limit" "$(tall 6)" 1000
 
 [ "$fails" -eq 0 ] && echo "PASS" || { echo "$fails FAILED"; exit 1; }

@@ -167,10 +167,12 @@ public final class SettingsStore: ObservableObject {
 
     /// Panel height in points, set by dragging the panel's bottom edge
     /// (not exposed in the settings UI — the resize itself is the
-    /// control). Clamped to the panel's min/max on load.
-    @Published public var panelHeight: Double {
+    /// control). Nil until then, and again after a double click there: the
+    /// panel is as tall as its list. The panel keeps it to what fits.
+    @Published public var panelHeight: Double? {
         didSet { defaults.set(panelHeight, forKey: Self.kPanelHeight) }
     }
+    static let usualPanelHeight = 480.0
 
     /// Whether the panel pin is engaged. A pin the user set survives
     /// close, reopen, and relaunch — it un-sets only when the user
@@ -356,8 +358,7 @@ public final class SettingsStore: ObservableObject {
         // Default ON — the brightness step is free (no perf cost) and
         // makes the NET / DISK arrows feel "live."
         self.arrowActivityIndicator = (defaults.object(forKey: Self.kArrowActivity) as? Bool) ?? true
-        let storedHeight = (defaults.object(forKey: Self.kPanelHeight) as? Double) ?? 480
-        self.panelHeight = min(max(storedHeight, 320), 900)
+        self.panelHeight = (defaults.object(forKey: Self.kPanelHeight) as? Double).map { max($0, 320) }
         self.panelPinned = defaults.bool(forKey: Self.kPanelPinned)
         self.throughputUnit = ThroughputUnit(rawValue: defaults.string(forKey: Self.kThroughputUnit) ?? "")
             ?? .bytesPerSec

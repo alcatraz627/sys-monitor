@@ -121,7 +121,7 @@ enum PanelHints {
     static let copySnapshot = "Copy a diagnosis: what is wrong, and what is behind it"
     static let openActivityMonitor = "Open Activity Monitor"
     static let quit = "Quit sys-monitor"
-    static let grip = "Drag to change the panel height"
+    static let grip = "Drag for height, double-click to fit"
     static func load(cores: Int) -> String { "Load over 1, 5 and 15 minutes (\(cores) cores), and uptime" }
     static func storage(used: String, total: String) -> String {
         // One unit is said once; two different ones are both said.

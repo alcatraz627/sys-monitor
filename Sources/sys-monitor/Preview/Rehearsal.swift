@@ -86,6 +86,10 @@ enum Rehearsal {
                     let foot = (w as? DropPanel)?.foot ?? 0
                     drag(controller, from: (n[0], n[1] < 0 ? w.frame.height - foot + n[1] : n[1]), by: (n[2], n[3]))
                 }
+            case "double":   // on the foot
+                if let w = controller.window as? DropPanel,
+                   let e = NSEvent.mouseEvent(with: .leftMouseDown, location: NSPoint(x: w.frame.width / 2, y: w.foot + 4), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                              windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 2, pressure: 1) { w.sendEvent(e) }
             case "glow":
                 (controller.window as? DropPanel)?.edge?.light(rest == "foot" ? .bottom : [], over: rest != "off")
             case "size":

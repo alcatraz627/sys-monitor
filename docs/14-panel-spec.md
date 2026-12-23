@@ -258,7 +258,7 @@ State changes move where they used to replace.
 |---|---|
 | Click outside, Esc, Space switch | Closes, unless pinned |
 | Pin | Holds the panel open against all three |
-| Drag bottom edge | Caught from 10 pt below the panel to the top of the grip, and lit there. Sets the height it opens at, 320 to 900 pt. Content that needs more gets it until the next open. Width is locked at 360. |
+| Drag bottom edge | Caught from 10 pt below the panel to the top of the grip, and lit there. Sets the height it opens at, from every section with a few rows of the list up to the screen; the list scrolls in what it is given. Until someone drags it, and again after a double click on the edge, the panel is as tall as its list. Width is locked at 360. |
 | Double click anywhere | Nothing. The window is not resizable by AppKit, which is what re-framed it. |
 | Global hotkey | ⌥⌘M, changed in Settings > Keyboard, which says so when another app holds it |
 | Keys | ↑ ↓ ↩ on the rows, ⌘F or ⌘K, ⌘G, ⌘1 to ⌘5, ⌘[ ⌘], ⌘D, ⌘C, ⌘+ ⌘− ⌘0, ⌘/, ⌘W. `PanelKeys` is the table |

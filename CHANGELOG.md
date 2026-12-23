@@ -5,11 +5,14 @@ Newest first. The version is in `VERSION`. `RELEASING.md` has the release steps.
 ## Unreleased
 
 ### Fixed
-- The panel's height is easy to drag. A press on the very edge did nothing before; now it counts
-  there, a little below it and on the grip.
+- The panel's height can be dragged whatever it shows. With many rows or large text it was stuck
+  at the height of the whole list; now the list scrolls in the height you give it, up to the screen.
+- A press on the very edge of the panel did nothing. It counts there now, a little below it and on
+  the grip.
 
 ### Changed
 - The panel's border glows softly under the pointer, and its foot lights up where a press would drag.
+- A double click on that edge makes the panel as tall as its list again.
 
 ## 1.7.3 (2026-12-23)
 
