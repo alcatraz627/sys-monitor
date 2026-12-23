@@ -1463,6 +1463,20 @@ func runSelfTest() -> Int32 {
         check("an agent's helper is named for what it reaches", mcp.title == "playwright tools", mcp.title)
         let secret = id("python3", "/usr/bin/python3", ["python3", "-c", "login(password='hunter2')"])
         check("inline code is never shown", !"\(secret)".contains("hunter2"), "\(secret)")
+        // Each has the word somewhere a file or a module could stand.
+        let hidden: [(String, [String])] = [
+            ("python3", ["-c", "x.hunter2"]), ("python3", ["-uc", "x.hunter2"]), ("python3", ["-m", "x('hunter2')"]), ("python3", ["worker.py", "-m", "hunter2"]),
+            ("node", ["-e", "setInterval(()=>Buffer.from(\"hunter2.x\"),1)"]), ("node", ["--eval=a.hunter2"]), ("node", ["-pe", "a.hunter2"]), ("node", ["-r", "./env.js", "-e", "a.hunter2"]),
+            ("node", ["https://x.test/api?key=hunter2"]), ("node", ["server.js", "hunter2.txt"]), ("bun", ["run", "dev", "hunter2.txt"]), ("deno", ["eval", "a.hunter2"]),
+            ("perl", ["-lane", "a.hunter2"]), ("ruby", ["-rjson", "-e", "a.hunter2"]), ("bash", ["-lc", "KEY.hunter2"]), ("git", ["-c", "user.password=hunter2", "fetch"])]
+        let leaks = hidden.filter { "\(id($0.0, "/x/bin/\($0.0)", [$0.0] + $0.1))".contains("hunter2") }
+        check("nor in any of the ways to write it, nor what a script was given", leaks.isEmpty, "\(leaks)")
+        let named: [(String, [String], String)] = [
+            ("python3", ["-m", "http.server"], "http.server"), ("python3", ["-um", "pytest", "-c", "x"], "pytest"), ("python3", ["-W", "ignore", "/x/a.py"], "a.py"),
+            ("node", ["-r", "ts-node/register", "/x/web/server.ts"], "server.ts"), ("node", ["--inspect", "app.js"], "app.js"), ("bun", ["run", "./build.ts"], "build.ts"),
+            ("perl", ["-Ilib", "-w", "/x/job.pl"], "job.pl"), ("bash", ["-e", "/x/deploy.sh"], "deploy.sh"), ("git", ["-C", "/x", "fetch"], "git fetch"), ("python3", [], "python")]
+        let wrong = named.filter { id($0.0, "/x/bin/\($0.0)", [$0.0] + $0.1).title != $0.2 }
+        check("and what is a script or a module still has its name", wrong.isEmpty, "\(wrong.map { ($0.2, id($0.0, "/x/bin/\($0.0)", [$0.0] + $0.1).title) })")
         let clone = "/private/var/folders/x/X/com.google.Chrome.code_sign_clone/c.Y1/Google Chrome.app.bundle/Contents/MacOS/Google Chrome"
         let app = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
         check("an app that runs from a hidden copy of itself is still that app",

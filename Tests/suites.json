@@ -127,8 +127,8 @@
   {
    "name": "inline code, which can hold a password, is never shown",
    "file": "Sources/sys-monitor/Sampling/ProcessNaming.swift",
-   "find": "&& $0 != \"run\" && looksLikeFile($0) }) else",
-   "replace": "&& $0 != \"run\" }) else",
+   "find": "case (\"python\", \"c\"): return .code",
+   "replace": "case (\"python\", \"c\"): return .alone",
    "suite": "self-test"
   },
   {

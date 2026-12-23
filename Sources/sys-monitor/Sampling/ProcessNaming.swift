@@ -142,7 +142,9 @@ public enum ProcessNaming {
         guard let title = compilers[program] else { return nil }
         var detail = f.project
         if program == "rustc", let crate = value(after: ["--crate-name"], in: f.args) { detail = crate }
-        if program == "git", let verb = f.args.dropFirst().first(where: { !$0.hasPrefix("-") && !$0.contains("/") }) {
+        // "-c name=value" and "-C folder" come before the verb, and a value can be a password.
+        let given = zip(f.args, f.args.dropFirst()).filter { !["-c", "-C"].contains($0.0) }.map(\.1)
+        if program == "git", let verb = given.first(where: { !$0.hasPrefix("-") }), verb.allSatisfy({ $0.isLetter || $0 == "-" }) {
             return ProcessIdentity("git \(verb.prefix(16))", detail: f.project, owner: "git", symbol: "arrow.triangle.branch")
         }
         return ProcessIdentity(title, detail: detail, symbol: "hammer")
@@ -171,14 +173,67 @@ public enum ProcessNaming {
         case lower == "osascript":       return ProcessIdentity("AppleScript", detail: f.project, symbol: "applescript")
         default: return nil
         }
-        if let i = f.args.firstIndex(of: "-m"), i + 1 < f.args.count {
-            return ProcessIdentity(f.args[i + 1], detail: place(language, f.project), symbol: "curlybraces")
-        }
-        guard let script = f.args.dropFirst().first(where: { !$0.hasPrefix("-") && $0 != "run" && looksLikeFile($0) }) else {
+        switch asked(language, f.args) {
+        case .code:
             return ProcessIdentity(language, detail: f.project ?? "inline code", symbol: "curlybraces")
+        case .module(let name):
+            return ProcessIdentity(name, detail: place(language, f.project), symbol: "curlybraces")
+        case .script(let script):
+            if base(script) == "next" { return ProcessIdentity("Next.js server", detail: f.project, symbol: "server.rack") }
+            return tool(base(script), runner: language, f)
         }
-        if base(script) == "next" { return ProcessIdentity("Next.js server", detail: f.project, symbol: "server.rack") }
-        return tool(base(script), runner: language, f)
+    }
+
+    /// What an interpreter was told to run. Code stands for everything that is
+    /// not a file or a module: it is never named, because it can hold anything.
+    enum Asked: Equatable { case script(String), module(String), code }
+
+    /// Reads as far as the first thing to run. Whatever follows belongs to the
+    /// script, a password or a message included, and is not looked at.
+    static func asked(_ language: String, _ args: [String]) -> Asked {
+        var rest = args.dropFirst(), mayHaveVerb = language == "bun" || language == "deno"
+        while let a = rest.popFirst() {
+            guard a.hasPrefix("-"), a.count > 1 else {
+                if mayHaveVerb, ["run", "x", "test", "serve"].contains(a) { mayHaveVerb = false; continue }
+                return looksLikeFile(a) ? .script(a) : .code
+            }
+            switch option(a, language) {
+            case .code: return .code
+            case .takesValue: _ = rest.popFirst()
+            case .alone: break
+            case .module(let attached):
+                let name = attached.isEmpty ? rest.popFirst() ?? "" : attached
+                return !name.isEmpty && name.allSatisfy { $0.isLetter || $0.isNumber || "._-".contains($0) } ? .module(name) : .code
+            }
+        }
+        return .code
+    }
+
+    private enum Option { case code, module(String), takesValue, alone }
+
+    /// One option of an interpreter. The short ones can be run together, as in
+    /// "-lane", and the last of them may take what follows.
+    private static func option(_ a: String, _ language: String) -> Option {
+        guard ["python", "ruby", "perl"].contains(language) else {
+            if ["-e", "-p", "-pe", "--eval", "--print"].contains(a) || a.hasPrefix("--eval=") || a.hasPrefix("--print=") { return .code }
+            let values = ["-r", "--require", "--import", "--loader", "--experimental-loader", "-C", "--conditions", "--env-file", "--preload", "--cwd", "--config"]
+            return values.contains(a) || (a == "-c" && language != "node") ? .takesValue : .alone
+        }
+        guard !a.hasPrefix("--") else { return .alone }
+        var letters = a.dropFirst()
+        while let letter = letters.popFirst() {
+            switch (language, letter) {
+            case ("python", "c"): return .code
+            case ("python", "m"): return .module(String(letters))
+            case ("python", "W"), ("python", "X"): return letters.isEmpty ? .takesValue : .alone
+            case ("python", _): break
+            case (_, "e"), (_, "E"): return .code
+            case (_, "I"), (_, "C"), (_, "r"), (_, "M"), (_, "m"): return letters.isEmpty ? .takesValue : .alone
+            case (_, "i"), (_, "F"), (_, "x"): return .alone
+            default: break
+            }
+        }
+        return .alone
     }
 
     /// Helper servers that coding agents start are named for what they reach.
@@ -203,11 +258,12 @@ public enum ProcessNaming {
         if program == "sleep" || program == "login" {
             return ProcessIdentity(program, detail: "waiting", owner: "Shells", symbol: "terminal")
         }
-        if let script = f.args.dropFirst().first(where: { !$0.hasPrefix("-") }), looksLikeFile(script),
-           !f.args.contains("-c") {
+        // "-lc" is "-c" as well.
+        let inline = f.args.contains("-c") || f.args.dropFirst().prefix { $0.hasPrefix("-") }.contains { !$0.hasPrefix("--") && $0.contains("c") }
+        if let script = f.args.dropFirst().first(where: { !$0.hasPrefix("-") }), looksLikeFile(script), !inline {
             return ProcessIdentity(base(script), detail: place(program, f.project), symbol: "terminal")
         }
-        return ProcessIdentity(program, detail: f.args.contains("-c") ? "running a command" : (f.project ?? "terminal"),
+        return ProcessIdentity(program, detail: inline ? "running a command" : (f.project ?? "terminal"),
                                owner: "Shells", symbol: "terminal")
     }
 
@@ -272,8 +328,9 @@ public enum ProcessNaming {
         project.map { "\(runner) in \($0)" } ?? runner
     }
 
+    /// A path, and not code or an address: those have quotes, brackets or a query.
     private static func looksLikeFile(_ s: String) -> Bool {
-        s.count < 400 && !s.contains("\n") && !s.contains(" ") && (s.contains("/") || s.contains("."))
+        s.count < 400 && (s.contains("/") || s.contains(".")) && !s.contains { $0.isWhitespace || "?=&'\"`;(){}<>$".contains($0) }
     }
 
     private static func base(_ path: String) -> String {
