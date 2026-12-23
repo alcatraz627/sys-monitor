@@ -1547,6 +1547,9 @@ func runSelfTest() -> Int32 {
             book.add([.init(path: place.path + "/MacOS/B", seconds: 6, bytes: 1 << 20)], span: 60, now: at, home: dir.path)
         }
         check("another app put in the same place has its own line", Set(book.apps.keys) == ["first", "second"] && book.apps["first"]?.mem == 0, "\(book.apps.keys)")
+        check("only the real app writes the history and the costs",
+              !SingleInstance.trial(id: "dev.sys-monitor.menubar", arguments: ["x"]) && SingleInstance.trial(id: "dev.sys-monitor.menubar.dev", arguments: ["x"])
+              && SingleInstance.trial(id: nil, arguments: ["x"]))
         check("an app from a company is not one of the owner's", CostBook.isPublished("/Applications/Google Chrome.app") || !FileManager.default.fileExists(atPath: "/Applications/Google Chrome.app"))
         check("the widget's reading knows who started a process",
               HistoryKeeper.family((try? ProcessSampler().readUsage()) ?? []) { _ in 0 }.first { $0.pid == getpid() }?.ppid == getppid())

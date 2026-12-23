@@ -190,7 +190,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // One reading a minute serves the history and the limits on apps.
         settings.$recordHistory.combineLatest(settings.$appLimits, settings.$alertConfig.map(\.cooldownSeconds).removeDuplicates())
             .sink { [historyKeeper] on, limits, quiet in
-                historyKeeper.set(records: on, limits: limits, quiet: quiet) { hits in
+                historyKeeper.set(records: on && !SingleInstance.isTrial, limits: limits, quiet: quiet) { hits in
                     let events = hits.map { h in
                         AlertEvent(kind: .limit, title: "\(h.limit.name) passed \(SizeText.limit(h.limit.gb))",
                                    body: String(format: "It holds %.1f GB of memory.", h.gb), tag: "." + h.limit.id)
@@ -253,7 +253,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         AppMenu.install(appName: "sys-monitor", settings: (self, #selector(openSettings)))
 
         coordinator.startIdleTier()
-        if !CommandLine.arguments.contains("--dev-autoquit") { startWidgets() }
+        if !SingleInstance.isTrial { startWidgets() }
         followLink(tries: 40)
 
         // Being asked to quit from outside (an install, a shutdown) ends the

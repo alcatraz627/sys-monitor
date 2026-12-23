@@ -17,6 +17,13 @@ enum SingleInstance {
         return true
     }
 
+    /// A copy made to try something out, which may run beside the real app. It can
+    /// read what that one keeps, and writes none of it.
+    static let isTrial = trial(id: Bundle.main.bundleIdentifier, arguments: CommandLine.arguments)
+    static func trial(id: String?, arguments: [String]) -> Bool {
+        id != "dev.sys-monitor.menubar" || arguments.contains("--dev-autoquit")
+    }
+
     /// A check or a render started with a flag is not a copy of the app.
     static func isHeadless(_ pid: Int32) -> Bool {
         ProcessNamer.arguments(of: pid).dropFirst().contains { $0.hasPrefix("--") && $0 != "--dev-autoquit" }
