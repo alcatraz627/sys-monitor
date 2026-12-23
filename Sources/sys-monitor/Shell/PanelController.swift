@@ -192,7 +192,7 @@ final class PanelController {
         // The height the owner chose. A section opened last time may have grown
         // the window past it.
         panel.hangsOn = screenToUse()
-        panel.setContentSize(NSSize(width: PanelRootView.width, height: min(settings.panelHeight.pt, panel.ceiling)))
+        panel.setContentSize(NSSize(width: PanelRootView.width, height: min(settings.panelHeight.pt + panel.foot, panel.ceiling)))
         anchor(panel: panel)
         // Fades in where it hangs. The window itself never moves, so nothing
         // is laid out for the sake of the effect.
@@ -294,8 +294,6 @@ final class PanelController {
         let root = PanelRootView(
             history: history,
             onShowSettings: { [weak self] in self?.onShowSettings?() },
-            onResizeDrag: { [weak self] dy in self?.resize(byDragging: dy) },
-            onResizeEnd: { [weak self] in self?.commitDraggedHeight() },
             onShowSafeguard: { [weak self] in
                 SettingsPage.safeguard.choose()
                 self?.onShowSettings?()
@@ -304,19 +302,18 @@ final class PanelController {
         .environmentObject(panelStore)
         .environmentObject(settings)
         .environmentObject(panelState)
-        panel.contentViewController = NSHostingController(rootView: root)
+        panel.hold(NSHostingController(rootView: root))
+        panel.edge?.began = { [weak self] in self?.dragBegins() }
+        panel.edge?.ended = { [weak self] in self?.commitDraggedHeight() }
+        panel.setContentSize(NSSize(width: PanelRootView.width, height: settings.panelHeight.pt + panel.foot))
         panel.onCancel = { [weak self] in
             guard let self, !self.isPinned else { return }
             self.close()
         }
 
-        // Height is user-resizable (borderless windows resize from their
-        // edges once .resizable is in the style mask); width stays
-        // locked to the design's width via min == max. The chosen height
-        // persists through settings.
-        // `.resizable` is deliberately NOT set. It was there for the height
-        // drag and it brought AppKit's zoom with it. The grip in the panel's
-        // own footer does the drag now, on a 12 pt target.
+        // The height is dragged by `edge` and kept in settings; the width is
+        // the design's. `.resizable` is deliberately NOT set: it brings
+        // AppKit's zoom with it.
         limit(panel)
         // The persisted height is where the panel OPENS, not a cap. Content
         // taller than it grows the window instead of being clipped by it.
@@ -326,8 +323,9 @@ final class PanelController {
     }
 
     private func limit(_ panel: DropPanel) {
-        panel.minSize = NSSize(width: PanelRootView.width, height: 320.pt)
-        panel.maxSize = NSSize(width: PanelRootView.width, height: 900.pt)
+        panel.minSize = NSSize(width: PanelRootView.width, height: 320.pt + panel.foot)
+        panel.maxSize = NSSize(width: PanelRootView.width, height: 900.pt + panel.foot)
+        panel.measureEdge()
     }
 
     /// The size was changed in Settings. The window takes its new measurements
@@ -336,32 +334,25 @@ final class PanelController {
         guard let panel else { return }
         limit(panel)
         panel.keepsTopEdge = false
-        panel.setContentSize(NSSize(width: PanelRootView.width, height: min(settings.panelHeight.pt, panel.ceiling)))
+        panel.setContentSize(NSSize(width: PanelRootView.width, height: min(settings.panelHeight.pt + panel.foot, panel.ceiling)))
         if isVisible { anchor(panel: panel) }
         panel.contentMayHaveChanged(settling: true)
     }
 
     // MARK: - Height drag
 
-    /// Height at the moment the grip was grabbed. The gesture reports total
-    /// translation from the start, not a per-frame delta, so the drag has to be
-    /// applied against this rather than against the current height.
     private var dragStartHeight: CGFloat?
 
-    private func resize(byDragging translationY: CGFloat) {
-        guard let panel else { return }
-        let start = dragStartHeight ?? panel.frame.height
-        dragStartHeight = start
+    /// Asked once a drag, because the content's height costs a full layout.
+    private func dragBegins() {
+        guard let panel, let edge = panel.edge else { return }
+        dragStartHeight = panel.frame.height
         // The floor is whichever is taller, the window minimum or the content.
         // Dragging below the content clips it exactly the way opening short did.
-        let contentFloor = panel.contentViewController?.view.fittingSize.height ?? 0
         let most = min(panel.maxSize.height, panel.ceiling)
-        let floor = max(panel.minSize.height, min(contentFloor, most))
-        let target = min(max(start + translationY, floor), most)
-        var r = panel.frame
-        r.origin.y = r.maxY - target      // top edge stays under the menu bar
-        r.size.height = target
-        panel.setFrame(r, display: true)
+        let least = max(panel.minSize.height, min(edge.fittingSize.height, most))
+        edge.minimum = NSSize(width: PanelRootView.width, height: least - panel.foot)
+        edge.maximum = NSSize(width: PanelRootView.width, height: most - panel.foot)
     }
 
     private func commitDraggedHeight() {
@@ -369,7 +360,7 @@ final class PanelController {
         dragStartHeight = nil
         // A click on the grip is not a choice of height.
         guard abs(panel.frame.height - start) > 1 else { return }
-        settings.panelHeight = Double(min(panel.frame.height, panel.maxSize.height) / UISize.current)
+        settings.panelHeight = Double((min(panel.frame.height, panel.maxSize.height) - panel.foot) / UISize.current)
     }
 
     // MARK: - Positioning

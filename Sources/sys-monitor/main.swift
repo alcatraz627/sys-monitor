@@ -223,7 +223,9 @@ MainActor.assumeIsolated {
             .environmentObject(store)
             .environmentObject(settings)
             .environmentObject(PanelState())
-        panel.contentViewController = NSHostingController(rootView: root)
+        panel.hold(NSHostingController(rootView: root))
+        // --glow keeps the edge lit, as with the pointer resting on it.
+        if CommandLine.arguments.contains("--glow") { panel.edge?.light(.bottom, over: true) }
         panel.fitsContentHeight = true
         panel.setFrame(NSRect(x: -20000, y: -20000, width: 360, height: 720), display: true)
         panel.orderFront(nil)
@@ -1014,8 +1016,7 @@ MainActor.assumeIsolated {
             contentRect: NSRect(x: -20000, y: -20000, width: 360, height: chosenHeight),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered, defer: false)
-        panel.contentViewController = host
-        panel.styleMask.insert(.resizable)
+        panel.hold(host)
         panel.minSize = NSSize(width: 360, height: 320)
         panel.maxSize = NSSize(width: 360, height: 900)
         panel.backgroundColor = .clear
@@ -1045,7 +1046,7 @@ MainActor.assumeIsolated {
         // height perfectly and stopped the content laying out, so the panel
         // opened blank; the probe passed and the app was broken. Measure that
         // the content actually occupies the window too.
-        let contentH = panel.contentView?.frame.height ?? 0
+        let contentH = host.view.frame.height
         let fitting = host.view.fittingSize
         let topAfter = panel.frame.maxY
         print(String(format: "topEdge %@  height %.0f -> %.0f (data) -> %.0f (expand)  top %.0f -> %.0f  content %.0f  fitting %.0fx%.0f",
@@ -1084,7 +1085,7 @@ MainActor.assumeIsolated {
                 Data("probe-resize: the top edge moved; AppKit will re-seat the panel\n".utf8))
             failed = true
         }
-        if contentH < min(after, chosenHeight) - 1 || fitting.width < 100 || fitting.height < 100 {
+        if contentH < min(after - panel.foot, chosenHeight) - 1 || fitting.width < 100 || fitting.height < 100 {
             FileHandle.standardError.write(
                 Data("probe-resize: the content did not lay out to fill the window\n".utf8))
             failed = true
@@ -1095,10 +1096,10 @@ MainActor.assumeIsolated {
         // the probe existed while the panel clipped its header off the top. Both
         // directions or neither: this is the assertion that fails when the window
         // stops following the content.
-        if after < fitting.height - 1 {
+        if after - panel.foot < fitting.height - 1 {
             FileHandle.standardError.write(
                 Data(String(format: "probe-resize: window %.0f is shorter than content %.0f; the panel clips\n",
-                            after, fitting.height).utf8))
+                            after - panel.foot, fitting.height).utf8))
             failed = true
         }
         exit(failed ? 1 : 0)

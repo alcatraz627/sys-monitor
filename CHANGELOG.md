@@ -2,6 +2,15 @@
 
 Newest first. The version is in `VERSION`. `RELEASING.md` has the release steps.
 
+## Unreleased
+
+### Fixed
+- The panel's height is easy to drag. A press on the very edge did nothing before; now it counts
+  there, a little below it and on the grip.
+
+### Changed
+- The panel's border glows softly under the pointer, and its foot lights up where a press would drag.
+
 ## 1.7.3 (2026-12-23)
 
 ### Fixed

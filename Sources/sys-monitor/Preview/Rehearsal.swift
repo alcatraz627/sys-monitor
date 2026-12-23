@@ -81,10 +81,16 @@ enum Rehearsal {
                 }
             case "drag":
                 let n = rest.split(separator: ",").compactMap { Double($0) }
-                // A height below zero is counted from the foot, where the grip is.
-                if n.count == 4, let w = target(controller) { drag(controller, from: (n[0], n[1] < 0 ? w.frame.height + n[1] : n[1]), by: (n[2], n[3])) }
+                // A height below zero is counted from the foot as it is seen, where the grip is.
+                if n.count == 4, let w = target(controller) {
+                    let foot = (w as? DropPanel)?.foot ?? 0
+                    drag(controller, from: (n[0], n[1] < 0 ? w.frame.height - foot + n[1] : n[1]), by: (n[2], n[3]))
+                }
+            case "glow":
+                (controller.window as? DropPanel)?.edge?.light(rest == "foot" ? .bottom : [], over: rest != "off")
             case "size":
-                print("  -> \(target(controller).map { "\(Int($0.frame.width)) x \(Int($0.frame.height))" } ?? "none")")
+                // What is seen: the clear room under the panel is left out.
+                print("  -> \(target(controller).map { "\(Int($0.frame.width)) x \(Int($0.frame.height - (($0 as? DropPanel)?.foot ?? 0)))" } ?? "none")")
             case "shot":
                 if let w = target(controller) { shoot(w, "\(dir)/\(rest).png") }
             default: print("unknown step: \(step)"); return 1
@@ -156,9 +162,12 @@ enum Rehearsal {
     private static func drag(_ c: PanelController, from: (Double, Double), by: (Double, Double)) {
         guard let w = target(c) else { return }
         // Measured from the top on the screen, because the window itself may grow.
-        let top = w.frame.maxY
+        let top = w.frame.maxY, edge = (w as? DropPanel)?.edge
+        defer { edge?.pointer = { NSEvent.mouseLocation } }
         func send(_ kind: NSEvent.EventType, _ part: Double) {
             let y = top - (from.1 + by.1 * part) - w.frame.minY
+            let at = w.convertPoint(toScreen: NSPoint(x: from.0 + by.0 * part, y: y))
+            edge?.pointer = { at }
             guard let e = NSEvent.mouseEvent(with: kind, location: NSPoint(x: from.0 + by.0 * part, y: y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                                              windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return }
             w.sendEvent(e)

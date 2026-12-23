@@ -42,9 +42,8 @@ extension PanelRootView {
         }
     }
 
-    /// The height-drag target. 12 pt tall, three times AppKit's own resize
-    /// edge, with a visible bar so it reads as a control rather than as an
-    /// invisible strip a person has to discover.
+    /// The mark that says the panel's foot can be dragged. The window's edge
+    /// takes the press (`DropPanel.edge`), here and in the room under it.
     var resizeGrip: some View {
         ZStack {
             Color.primary.opacity(gripHover ? 0.06 : 0.001)
@@ -54,15 +53,7 @@ extension PanelRootView {
         }
         .frame(height: 12.pt)
         .contentShape(Rectangle())
-        .onHover { h in
-            gripHover = h
-            if h { NSCursor.resizeUpDown.push() } else { NSCursor.pop() }
-        }
-        .gesture(
-            DragGesture(minimumDistance: 0, coordinateSpace: .global)
-                .onChanged { v in onResizeDrag?(v.translation.height) }
-                .onEnded { _ in onResizeEnd?() }
-        )
+        .onHover { gripHover = $0 }
         .explain(PanelHints.grip)
         .accessibilityLabel(PanelHints.grip)
     }

@@ -1,4 +1,6 @@
 import AppKit
+import ClaudeMacKit
+import SwiftUI
 
 /// Borderless, status-bar-level dropdown panel.
 ///
@@ -37,8 +39,33 @@ final class DropPanel: NSPanel {
         onCancel?()
     }
 
-    /// `.resizable` is in the style mask so the height can be dragged, and it
-    /// brings AppKit's double-click-to-zoom with it. On a dropdown anchored to
+    /// The edge its foot is dragged by. It hangs below what is seen, so the
+    /// window is that much taller than the panel looks.
+    private(set) var edge: ResizeEdge?
+    var foot: CGFloat { edge == nil ? 0 : ResizeEdge.outside }
+    /// Everything below the rows of buttons drags: the grip and the room under it.
+    static var gripHeight: CGFloat { 12.pt + DesignTokens.Space.s }
+
+    /// Fills the panel, with the edge round it.
+    func hold<V: View>(_ host: NSHostingController<V>) {
+        let edge = ResizeEdge(host.view, parts: .bottom)
+        let holder = NSViewController()
+        holder.view = edge
+        holder.addChild(host)
+        contentViewController = holder
+        self.edge = edge
+        measureEdge()
+    }
+    func measureEdge() {
+        edge?.cornerRadius = 10.pt
+        edge?.reach = Self.gripHeight
+    }
+    override func orderOut(_ sender: Any?) {
+        super.orderOut(sender)
+        edge?.light([], over: false)   // a panel that goes from under the pointer is not told it left
+    }
+
+    /// `.resizable` would bring AppKit's double-click-to-zoom with it. On a dropdown anchored to
     /// a status item that is never wanted: a double click anywhere in the
     /// panel re-framed it against min/max and dropped it in the screen centre.
     /// A dropdown hangs from the menu bar, so its top edge is the fixed one.
@@ -95,7 +122,7 @@ final class DropPanel: NSPanel {
     /// `screen` still names the one it was last on.
     var hangsOn: NSScreen?
     /// The tallest it may be, a little clear of the menu bar and the edge.
-    var ceiling: CGFloat { room ?? (hangsOn ?? screen).map { $0.visibleFrame.height - 12 } ?? maxSize.height }
+    var ceiling: CGFloat { (room ?? (hangsOn ?? screen).map { $0.visibleFrame.height - 12 }).map { $0 + foot } ?? maxSize.height }
     /// A screen this tall, for `Rehearsal`.
     var room: CGFloat?
     /// The content does not fit the screen at any size of window.

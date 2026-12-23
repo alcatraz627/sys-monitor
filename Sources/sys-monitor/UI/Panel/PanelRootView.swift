@@ -36,13 +36,6 @@ struct PanelRootView: View {
     @ObservedObject var history = HistoryModel()
     let onShowSettings: () -> Void
 
-    /// Live height drag from the grip. AppKit's own resize edge is a couple of
-    /// points and an AppKit grip laid over the hosting view never receives a
-    /// mouse, because NSHostingView owns hit-testing for its whole area. So the
-    /// grab target is a SwiftUI view and the window work happens in the caller.
-    var onResizeDrag: ((CGFloat) -> Void)? = nil
-
-    var onResizeEnd: (() -> Void)? = nil
     var sortBy: SettingsStore.ProcSort { settings.defaultSort }
     func setSortBy(_ s: SettingsStore.ProcSort) { settings.defaultSort = s }
     typealias ProcSort = SettingsStore.ProcSort
