@@ -1681,10 +1681,38 @@ func runSelfTest() -> Int32 {
         let stranger = Leftover(pid: a.processIdentifier, title: "sh", detail: nil, symbol: "",
                                 started: started.addingTimeInterval(-500), bytes: 0, members: item.members)
         check("a number that passed to another process is left alone", !Leftovers.quit(stranger) && a.isRunning)
-        check("quitting one ends it", { Leftovers.quit(item); a.waitUntilExit(); return !a.isRunning }())
+        // Its list still has the number of a helper that ended, and the number is b's now.
+        let reused = Leftover(pid: a.processIdentifier, title: "sh", detail: nil, symbol: "", started: started, bytes: 0,
+                              members: [a.processIdentifier, helper, b.processIdentifier])
+        check("quitting one ends it", { Leftovers.quit(reused); a.waitUntilExit(); return !a.isRunning }())
         usleep(200_000)
         check("and what it started", helper > 1 && kill(helper, 0) != 0)
         check("and nothing else", b.isRunning)
+
+        // A real one that shuts its ears, with no parent, as the panel would list it.
+        let note = FileManager.default.temporaryDirectory.appendingPathComponent("selftest-deaf-\(getpid())").path
+        let starter = Process()
+        starter.executableURL = URL(fileURLWithPath: "/bin/bash")
+        starter.arguments = ["-c", "/bin/bash -c \"trap '' TERM; echo \\$\\$ > \(note); for i in {1..150}; do sleep 0.2; done\" </dev/null >/dev/null 2>&1 &"]
+        try? starter.run()
+        starter.waitUntilExit()
+        usleep(500_000)
+        if let deaf = (try? String(contentsOfFile: note, encoding: .utf8)).flatMap({ Int32($0.trimmingCharacters(in: .whitespacesAndNewlines)) }), let b = Leftovers.basics(deaf) {
+            let row = Leftover(pid: deaf, title: "sh", detail: nil, symbol: "", started: b.started, bytes: 0, members: [deaf])
+            let model = LeftoverModel(), asked = Date()
+            model.quit(row, now: asked)
+            model.settle([deaf], now: asked.addingTimeInterval(5))
+            let waits = model.leaving[deaf] != nil && model.stayed.isEmpty
+            model.settle([deaf], now: asked.addingTimeInterval(11))
+            check("one that ignores the question is not left at Quitting", waits && model.leaving.isEmpty && model.stayed == [deaf] && kill(deaf, 0) == 0)
+            model.quit(row)
+            usleep(300_000)
+            // Its number may be another's the moment it has gone.
+            let gone = Leftovers.basics(deaf)?.started != b.started
+            check("and the next press ends it", gone)
+            if !gone { kill(deaf, SIGKILL) }
+        } else { check("a process that ignores a quit was started", false) }
+        try? FileManager.default.removeItem(atPath: note)
         b.terminate()
         _ = ((try? ProcessSampler().read()) ?? []).filter { $0.ppid == b.processIdentifier }.map { kill($0.pid, SIGTERM) }
     }
@@ -1966,6 +1994,23 @@ func runSelfTest() -> Int32 {
         func plan(_ row: ProcSample, me: Int32 = 1, path: String = "/opt/homebrew/bin/node") -> [Int32]? { Pauser.plan(for: row, in: tree, me: me, pathOf: { _ in path }) }
         check("whatever started a process stops first", plan(tree[2]) == [503, 502])
         check("a terminal cannot be paused, nor anything this app runs under", plan(tree[0]) == nil && plan(tree[1], me: 502) == nil)
+        // A real shell in a terminal of its own, with one command behind and one in front.
+        let term = Process()
+        term.executableURL = URL(fileURLWithPath: "/usr/bin/script")
+        term.arguments = ["-q", "/dev/null", "/bin/bash", "-c", "set -m; sleep 31 & sleep 32; :"]
+        term.standardInput = FileHandle.nullDevice; term.standardOutput = FileHandle.nullDevice
+        try? term.run()
+        usleep(700_000)
+        let now = samples()
+        if let sh = now.first(where: { $0.ppid == term.processIdentifier }) {
+            let two = now.filter { $0.ppid == sh.pid }.sorted { $0.pid < $1.pid }
+            var shell = sh; shell.identity = ProcessIdentity("bash", owner: "Shells")
+            let plans = two.map { Pauser.plan(for: $0, in: two + [shell], pathOf: { _ in "/bin/sleep" }) }
+            check("pausing a command in the background leaves its shell alone", plans.first == [two[0].pid], "\(plans)")
+            check("and one in front takes its shell first", plans.last == [sh.pid, two[two.count - 1].pid] && two.count == 2, "\(plans)")
+            two.forEach { kill($0.pid, SIGKILL) }
+        } else { check("a shell in a terminal was started", false) }
+        term.terminate()
         check("macOS cannot be paused", plan(tree[2], path: "/System/Library/CoreServices/Dock.app/Contents/MacOS/Dock") == nil)
     }
 

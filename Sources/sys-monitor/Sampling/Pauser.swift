@@ -42,9 +42,10 @@ enum Pauser {
         }
         // A shell that sees its command stop takes the terminal back, and the
         // command could not read from it again. Stopped first, it sees nothing.
+        // A command in the background never had the terminal, so its shell runs on.
         for pid in out {
             if let up = byPid[pid]?.ppid, let shell = byPid[up], shell.owner == "Shells", !shell.isRestricted,
-               Leftovers.basics(up)?.terminal == true, seen.insert(up).inserted { out.append(up) }
+               Leftovers.basics(up)?.terminal == true, hasTheTerminal(pid), seen.insert(up).inserted { out.append(up) }
         }
         // For the same reason, whatever started a process stops before it.
         func depth(_ pid: Int32) -> Int {
@@ -53,6 +54,13 @@ enum Pauser {
             return n
         }
         return out.map { ($0, depth($0)) }.sorted { ($0.1, $0.0) < ($1.1, $1.0) }.map(\.0)
+    }
+
+    /// Whether what is typed in its terminal goes to it.
+    private static func hasTheTerminal(_ pid: Int32) -> Bool {
+        var b = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+        return proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &b, size) == size && b.pbi_pgid == b.e_tpgid
     }
 
     /// Whether a process is stopped now, by anyone.

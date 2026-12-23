@@ -135,13 +135,27 @@ enum Leftovers {
 
     /// Ask one to quit, with everything it started. Its start time is checked
     /// first: a number can pass to another process between looking and clicking.
-    /// Returns false when there was nothing left to ask.
+    /// Returns false when there was nothing left to ask. `force` ends them
+    /// without asking.
     @discardableResult
-    static func quit(_ l: Leftover) -> Bool {
+    static func quit(_ l: Leftover, force: Bool = false) -> Bool {
         guard let b = basics(l.pid), abs(b.started.timeIntervalSince(l.started)) < 1 else { return false }
+        // A helper's number passes on in the same way, so only what still hangs
+        // under it goes. Settled first, because the first to go sets the rest loose.
+        let own = l.members.filter { $0 > 1 && ($0 == l.pid || isUnder($0, l.pid)) }
         // The first one first, so it does not start its helpers again.
-        for pid in l.members where pid > 1 { kill(pid, SIGTERM) }
+        for pid in own { kill(pid, force ? SIGKILL : SIGTERM) }
         return true
+    }
+
+    private static func isUnder(_ pid: Int32, _ root: Int32) -> Bool {
+        var at = pid
+        for _ in 0..<64 {
+            guard let up = ProcessIntrospection.parent(of: at), up > 1 else { return false }
+            if up == root { return true }
+            at = up
+        }
+        return false
     }
 }
 
@@ -149,8 +163,11 @@ enum Leftovers {
 @MainActor
 final class LeftoverModel: ObservableObject {
     @Published private(set) var found: [Leftover] = []
-    /// Asked to quit and not yet gone.
-    @Published private(set) var leaving: Set<Int32> = []
+    /// Asked to quit and not yet gone, and when it was asked.
+    @Published private(set) var leaving: [Int32: Date] = [:]
+    /// Still there long after it was asked. Asking again will not help.
+    @Published private(set) var stayed: Set<Int32> = []
+    static let patience: TimeInterval = 10
     /// Set by a render, which must not read this Mac's processes.
     static var fixture: [Leftover]?
 
@@ -168,12 +185,22 @@ final class LeftoverModel: ObservableObject {
             await MainActor.run {
                 self.looking = false
                 if next != self.found { self.found = next }
-                self.leaving.formIntersection(next.map(\.pid))
+                self.settle(Set(next.map(\.pid)), now: now)
             }
         }
     }
 
-    func quit(_ l: Leftover) {
-        if Leftovers.quit(l) { leaving.insert(l.pid) } else { found.removeAll { $0.pid == l.pid } }
+    /// Forgets the ones that went, and gives up waiting for the ones that did not.
+    func settle(_ there: Set<Int32>, now: Date) {
+        let late = leaving.filter { there.contains($0.key) && now.timeIntervalSince($0.value) >= Self.patience }
+        let left = leaving.filter { there.contains($0.key) && late[$0.key] == nil }, still = stayed.intersection(there).union(late.keys)
+        if left != leaving { leaving = left }
+        if still != stayed { stayed = still }
+    }
+
+    /// Asks it to quit. One that has already ignored that is ended.
+    func quit(_ l: Leftover, now: Date = Date()) {
+        if Leftovers.quit(l, force: stayed.contains(l.pid)) { leaving[l.pid] = now } else { found.removeAll { $0.pid == l.pid } }
+        stayed.remove(l.pid)
     }
 }
