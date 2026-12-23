@@ -63,6 +63,7 @@ A bare `swift build` fails on `@State` with the command line tools' newest SDK.
 | 1.4.1 and 1.6.1 side by side, two rounds; closed | 9.4%, 10.1% then 11.8%, 11.3%; 0.30% |
 | 1.4.1 and 1.6.2 side by side, two rounds under a load of 50 | 14.3%, 14.1% then 14.0%, 13.1% |
 | Panel open on Processes, Mine and Sensors side by side, two rounds under a load of 60 | 12.0%, 5.5%, 6.2% then 12.5%, 5.2%, 5.8% |
+| 1.9.0: panel open on Processes and Sensors side by side; closed | 9.0%, 3.3%; 0.28% |
 | Memory with the panel closed | 68 MB |
 | Settings open, 1.3.0 | 1.2%, 146 MB |
 | Safeguard list open, on top of the panel | about 1.7%, in zrecover's own process |
