@@ -226,7 +226,8 @@ struct MacLabels: View {
     var body: some View {
         Canvas { c, size in
             var used = taken
-            let limit = zoom < 2.4 ? 6 : 12
+            // Names are few. Close up, every core that has room says its load.
+            let limit = zoom < 2.4 ? 6 : zoom < 3 ? 12 : 60
             for l in labels(size) {
                 if used.count - taken.count >= limit { break }
                 let t = c.resolve(l.text), s = t.measure(in: size), r = CGRect(x: l.at.x - s.width / 2 - 4, y: l.at.y - s.height / 2 - 1.5, width: s.width + 8, height: s.height + 3)
@@ -266,10 +267,10 @@ struct MacLabels: View {
             out.append(.init(text: Text(SensorsView.name(s, in: reading)).font(.system(size: 9.pt, weight: .semibold)) + Text(figure.isEmpty ? "" : "  " + figure).font(DesignTokens.numericFont(size: 9, weight: .bold)), at: p, isLit: s == spot))
         }
         // Closest of all, each core and each sensor says its own.
-        if zoom >= 6 {
+        if zoom >= 3 {
             for t in model.things {
                 let p = MacModel.anchor(t, lid: MacStage.lid), wide = CGFloat(t.size.x) * camera.scale(at: p, in: size)
-                if case .core(let i) = t.spot, wide > 30, reading.levels.cores.indices.contains(i), let q = camera.point(p, in: size) {
+                if case .core(let i) = t.spot, wide > 20, reading.levels.cores.indices.contains(i), let q = camera.point(p, in: size) {
                     out.append(.init(text: Text("\(Int((reading.levels.cores[i] * 100).rounded()))%").font(DesignTokens.numericFont(size: 8, weight: .semibold)), at: q, isLit: t.spot == spot))
                 } else if case .part(let part) = t.spot, let n = t.place, wide > 20, let v = reading.heat[part]?.one(n), part != .battery, part != .ssd, let q = camera.point(p, in: size) {
                     out.append(.init(text: Text(SensorsView.degrees(v)).font(DesignTokens.numericFont(size: 8, weight: .semibold)), at: q, isLit: false))

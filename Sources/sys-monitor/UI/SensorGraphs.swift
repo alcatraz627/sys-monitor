@@ -409,7 +409,8 @@ struct HeatLanes: View {
     private func warmest(_ r: Row) -> Int? {
         var best: (Int, Double)?
         for (k, v) in r.heat.enumerated() {
-            if let v, parts[k].warmth(v) > best?.1 ?? -1 { best = (k, parts[k].warmth(v)) }
+            // By its degrees, which are what stands beside the word.
+            if let v, v > best?.1 ?? -1 { best = (k, v) }
         }
         return best?.0
     }
