@@ -2,19 +2,25 @@ import SwiftUI
 
 /// The hint line's neighbours: load, buttons, own cost and the grip.
 extension PanelRootView {
-    /// htop-style load + uptime footer line. Load is threads, not a
+    /// What this Mac carries, and what of it is this app: htop-style load and
+    /// uptime at one end, our own cost at the other. Load is threads, not a
     /// percentage; near the core count means saturated.
-    @ViewBuilder
     var loadLine: some View {
-        if let l = store.snapshot.loadAverage {
-            Text(String(format: "load %.2f %.2f %.2f · up %@",
-                        l.one, l.five, l.fifteen, Self.uptimeShort(l.uptimeSeconds)))
-                .font(DesignTokens.numericFont(size: 10))
-                .foregroundStyle(Color.secondary.opacity(0.85))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .explain(PanelHints.load(cores: ProcessInfo.processInfo.activeProcessorCount))
+        HStack(spacing: DesignTokens.Space.s) {
+            if let l = store.snapshot.loadAverage {
+                Text("load \([l.one, l.five, l.fifteen].map(Self.loadShort).joined(separator: " ")) · up \(Self.uptimeShort(l.uptimeSeconds))")
+                    .font(DesignTokens.numericFont(size: 10))
+                    .foregroundStyle(Color.secondary.opacity(0.85))
+                    .lineLimit(1)
+                    .explain(PanelHints.load(cores: ProcessInfo.processInfo.activeProcessorCount))
+            }
+            Spacer(minLength: 0)
+            selfCostReadout.fixedSize()
         }
     }
+
+    /// Two decimals say nothing once the figure has two digits before them.
+    static func loadShort(_ load: Double) -> String { String(format: load < 9.995 ? "%.2f" : load < 99.95 ? "%.1f" : "%.0f", load) }
 
     /// Seconds → a compact "3d 4h" / "5h 12m" / "8m" uptime string.
     static func uptimeShort(_ seconds: TimeInterval) -> String {
@@ -26,20 +32,18 @@ extension PanelRootView {
     }
 
     var footer: some View {
-        HStack(spacing: DesignTokens.Space.s) {
-            footerButton("gearshape", help: PanelHints.openSettings) { onShowSettings() }
-            footerButton(diagnosis.symbol, tint: diagnosis == .copied ? .green : .secondary, help: diagnosis.says) {
-                copyDiagnosis()
-            }
-            .disabled(diagnosis == .reading)
-            footerButton("waveform.path.ecg", help: PanelHints.openActivityMonitor) {
-                openActivityMonitor()
-            }
-            Spacer()
-            selfCostReadout
-            Spacer()
-            footerButton("power", tint: .red, help: PanelHints.quit) { NSApp.terminate(nil) }
+        HStack(spacing: 4.pt) {
+            FootAction("gearshape", PanelHints.openSettings, .turn, [.blue, .indigo]) { onShowSettings() }
+            // The colours its heat is drawn in, cool to hot.
+            FootAction(SettingsPage.mac.kit.symbol, PanelHints.openMac, .tilt, [.cyan, .yellow, .orange, .red]) { (onShowMac ?? onShowSettings)() }
+            FootAction(diagnosis.symbol, diagnosis.says, .lift, [.purple, .pink], tint: diagnosis == .copied ? .green : nil) { copyDiagnosis() }
+                .disabled(diagnosis == .reading)
+            FootAction("waveform.path.ecg", PanelHints.openActivityMonitor, .beat, [.green, .mint]) { openActivityMonitor() }
+            Spacer(minLength: 0)
+            FootAction("power", PanelHints.quit, .ring, [.red, .orange]) { NSApp.terminate(nil) }
         }
+        // The first icon stands under the first letter of the lines above it.
+        .padding(.horizontal, -5.pt)
     }
 
     /// The mark that says the panel's foot can be dragged. The window's edge
@@ -128,18 +132,70 @@ extension PanelRootView {
         let me = ProcessInfo.processInfo.processIdentifier
         return procs.first { $0.pid == me }
     }
+}
 
-    func footerButton(_ icon: String, tint: Color = .secondary,
-                              help: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: 13.pt, weight: .medium))
-                .foregroundStyle(tint)
-                .frame(width: 26.pt, height: 22.pt)
-                .background(RoundedRectangle(cornerRadius: 5.pt).fill(tint.opacity(0.10)))
+/// One thing to press at the panel's foot: a plain icon that comes alive under
+/// the pointer, in its own colours and with a movement of its own.
+struct FootAction: View {
+    /// A gear turns, the Mac tilts as the 3D one does, a sheet lifts off, a
+    /// heartbeat runs through, and a ring leaves the power sign.
+    enum Flair { case turn, tilt, lift, beat, ring }
+
+    /// The button drawn as if the pointer were on it, for the render probe, which has none.
+    final class Pose: ObservableObject { @MainActor static let shared = Pose(); @Published var symbol: String? }
+
+    let symbol: String, hint: String, flair: Flair, hues: [Color], tint: Color?, run: () -> Void
+    @State private var over = false
+    @ObservedObject private var pose = Pose.shared
+    init(_ symbol: String, _ hint: String, _ flair: Flair, _ hues: [Color], tint: Color? = nil, _ run: @escaping () -> Void) {
+        self.symbol = symbol; self.hint = hint; self.flair = flair; self.hues = hues; self.tint = tint; self.run = run
+    }
+
+    private var on: Bool { over || pose.symbol == symbol }
+    private var glow: LinearGradient { LinearGradient(colors: hues, startPoint: .leading, endPoint: .trailing) }
+    private var icon: some View { Image(systemName: symbol).font(.system(size: 13.pt, weight: .medium)) }
+
+    var body: some View {
+        Button(action: run) {
+            face
+                .frame(width: 27.pt, height: 23.pt)
+                .background(
+                    RoundedRectangle(cornerRadius: 7.pt).fill(glow).opacity(on ? 0.18 : 0)
+                        .overlay(RoundedRectangle(cornerRadius: 7.pt).strokeBorder(glow, lineWidth: 0.75).opacity(on ? 0.55 : 0))
+                        .scaleEffect(on ? 1 : 0.72)
+                )
+                .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
-        .accessibilityLabel(help)
-        .explain(help)
+        .onHover { over = $0 }
+        .animation(Motion.flourish, value: on)
+        .accessibilityLabel(hint)
+        .explain(hint)
+    }
+
+    /// Plain and coloured lie over each other, so one fades into the other.
+    private var face: some View {
+        ZStack {
+            icon.foregroundStyle(tint ?? .secondary).opacity(on && tint == nil ? (flair == .beat ? 0.35 : 0) : 1)
+            if tint == nil {
+                icon.foregroundStyle(glow)
+                    .mask(alignment: .leading) {
+                        // The heartbeat is drawn from left to right; the others are there at once.
+                        Rectangle().scaleEffect(x: on || flair != .beat ? 1 : 0, anchor: .leading)
+                            .animation(on ? Motion.pulse : nil, value: on)
+                    }
+                    .opacity(on ? 1 : 0)
+                    .shadow(color: (hues.last ?? .clear).opacity(on ? 0.7 : 0), radius: 5.pt)
+            }
+            if flair == .ring {
+                Circle().stroke(glow, lineWidth: 1).frame(width: 15.pt, height: 15.pt)
+                    .scaleEffect(on ? 1.75 : 0.8).opacity(on ? 0 : 0.9).opacity(on ? 1 : 0)
+                    .animation(on ? Motion.ripple : nil, value: on)
+            }
+        }
+        .rotationEffect(.degrees(!on ? 0 : flair == .turn ? 60 : flair == .lift ? -7 : 0))
+        .rotation3DEffect(.degrees(on && flair == .tilt ? -32 : 0), axis: (x: 0.35, y: 1, z: 0), perspective: 0.7)
+        .offset(y: on && flair == .lift ? -1.5.pt : 0)
+        .scaleEffect(on ? 1.14 : 1)
     }
 }

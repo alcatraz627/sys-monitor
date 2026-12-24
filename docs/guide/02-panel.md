@@ -15,6 +15,7 @@ symbol: rectangle.split.1x2
 | STORAGE | Room left on the startup disk | Your largest folders |
 | Power | What the chip draws, and the battery | |
 | Left behind | Tools a closed session left running | Which ones, and what they hold |
+| The foot | The load on the Mac, how long it has been on, and what sys-monitor itself costs | Settings, your Mac in 3D, a copy of what is wrong, Activity Monitor, or quitting |
 | The tabs | Processes, Apps, Projects and Safeguard are lists. Mine and Sensors have parts of their own below | A row's details and actions |
 
 A part with nothing to say is not shown.

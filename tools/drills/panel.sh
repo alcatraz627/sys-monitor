@@ -31,6 +31,10 @@ idle "nor one closed before its first reading"
 expect "a pinned panel stays when Settings is clicked" "$(state clickwindow 1)" 'open*'
 expect "one that is not pinned closes" "$(state clickwindow 2)" 'CLOSED*'
 
+# The buttons at the foot, pressed where they stand.
+"$BIN" --rehearse "$out" "page general; click 16,-30; click 50,-30" > "$out/log" 2>&1
+expect "Settings opens where it was left, and This Mac on the 3D Mac" "$(sed -nE 's/^ +-> Settings opens on //p' "$out/log" | tr '\n' ' ')" "general mac "
+
 # The foot drags from its very edge, from below it and from the grip.
 "$BIN" --rehearse "$out" "wait 3; size; drag 180,-1,0,40; size; drag 180,-18,0,40; size; drag 180,-30,0,40; size; wait 1; size; drag 180,-8,0,-900; size; double; size" > "$out/log" 2>&1
 tall() { sed -nE 's/^ +-> [0-9]+ x ([0-9]+)$/\1/p' "$out/log" | sed -n "${1}p"; }

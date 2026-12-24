@@ -26,7 +26,7 @@ enum Rehearsal {
         sampler.startIdleTier()
         let controller = PanelController(store: store, settings: settings, coordinator: sampler)
         controller.rehearsing = true
-        controller.onShowSettings = { print("  -> Settings opens") }
+        controller.onShowSettings = { print("  -> Settings opens on \(UserDefaults.standard.string(forKey: "settings.page") ?? "")") }
         controller.onShowKeys = { print("  -> the list of keys opens") }
         controller.show()
         // `blank` first: open with the first reading still to come, as on a loaded Mac.
@@ -71,6 +71,9 @@ enum Rehearsal {
             "hide": { _ in other?.orderOut(nil); wait(1) },
             "drawn": { _ in print("  -> \(MacSceneNSView.drawn) pictures of the Mac, window \(other?.occlusionState.contains(.visible) == true ? "seen" : "not seen")") },
             "room": { (controller.window as? DropPanel)?.room = Double($0).map { CGFloat($0) }; controller.close(); wait(0.3); controller.show(); wait(1.5) },
+            // As if the pointer were on this button at the foot, by its symbol.
+            "light": { NSApplication.shared.appearance = NSAppearance(named: $0 == "off" ? .darkAqua : .aqua); wait(1) },
+            "foot": { FootAction.Pose.shared.symbol = $0 == "off" ? nil : $0; wait(1.6) },
             "rows": { settings.processCount = Int($0) ?? 10 },
             "textsize": { settings.uiSize = UISize(rawValue: $0) ?? .medium; wait(1.5) },   // as from Settings, with the panel open
             // The Mac's own zrecover, in place of the made-up answer.

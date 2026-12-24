@@ -17,6 +17,12 @@ extension KitMotion {
     /// thing meant to be caught from the corner of an eye.
     static var ripple: Animation? { still ? nil : .timingCurve(0.2, 0, 0, 1, duration: 0.7) }
 
+    /// A button at the panel's foot coming alive under the pointer: a little past
+    /// where it stops, and back.
+    static var flourish: Animation? { still ? nil : .spring(response: 0.38, dampingFraction: 0.58) }
+    /// The heartbeat drawn through the Activity Monitor button.
+    static var pulse: Animation? { still ? nil : .timingCurve(0.3, 0, 0.3, 1, duration: 0.55) }
+
     /// One pass of the slow wave behind the app's name in Settings, and of the
     /// marker that crosses the speed preview. Both are drawn by the window
     /// server and stop while the window cannot be seen.

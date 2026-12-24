@@ -2,6 +2,15 @@
 
 Newest first. The version is in `VERSION`. `RELEASING.md` has the release steps.
 
+## 1.14.1 (2026-12-24)
+
+### New
+- **This Mac at the panel's foot** opens the 3D Mac in Settings.
+
+### Changed
+- The panel's foot is calmer: load, uptime and what sys-monitor itself costs share one line, and the buttons
+  under it are plain icons. Each comes alive under the pointer in its own way, and stays still with Reduce motion on.
+
 ## 1.14.0 (2026-12-24)
 
 ### New

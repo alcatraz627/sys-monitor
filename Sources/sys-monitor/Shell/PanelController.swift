@@ -319,6 +319,10 @@ final class PanelController {
             onShowSafeguard: { [weak self] in
                 SettingsPage.safeguard.choose()
                 self?.onShowSettings?()
+            },
+            onShowMac: { [weak self] in
+                SettingsPage.mac.choose()
+                self?.onShowSettings?()
             }
         )
         .environmentObject(panelStore)

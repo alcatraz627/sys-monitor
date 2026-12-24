@@ -172,6 +172,7 @@ Top→bottom, fixed order:
 - **⚙ Settings** — opens the settings window. Because the app is `.accessory`, this performs
   the activation dance (R8): bring the app forward, show + order-front the window, return to
   `.accessory` on close. **Opening Settings dismisses the panel.**
+- **This Mac** opens Settings on the 3D Mac. **Copy** copies a diagnosis. **Activity** opens Activity Monitor.
 - **⏻ Quit** — terminates the app. On quit, **all timers and the open-tier sampler are torn
   down cleanly** (no orphaned timers — a gotchas.md theme).
 

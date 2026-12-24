@@ -55,6 +55,7 @@ struct PanelRootView: View {
     let sensors = SensorModel.shared
     @State var diagnosis = DiagnosisState.idle
     var onShowSafeguard: (() -> Void)? = nil
+    var onShowMac: (() -> Void)? = nil
 
     /// Rest the graphs' pointer here, for the render probe.
     var previewCursor: Double? = nil

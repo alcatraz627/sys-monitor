@@ -17,7 +17,7 @@ Mark a row failed → it's a one-line bug report back to me.
       left side shows the `POWER` label instead of a battery.
 - [ ] **NET/DISK sparklines** — a small log-scaled trace under each throughput
       cell; rises during a download / `dd`, flat when idle.
-- [ ] **self-cost** — footer, between the gear and power icons:
+- [ ] **self-cost** — at the end of the load line, above the footer's buttons:
       `self 0.X% · NN MB`. Should read well under 1% at rest.
 - [ ] **coverage row** — dim line at the list bottom: `top 15 of ~900 processes`
       (or `N of M matching` when filtering).
@@ -88,7 +88,7 @@ Mark a row failed → it's a one-line bug report back to me.
 - [ ] **load + uptime (7.2)** — a dim line below the coverage count:
       `load N.NN N.NN N.NN · up Xd Yh`. The three numbers match `uptime`; the
       uptime matches roughly. Updates while the panel is open.
-- [ ] **copy snapshot (8.3)** — the doc-on-doc footer button (next to the gear).
+- [ ] **copy snapshot (8.3)** — the footer's Copy button.
       Click it, paste into an editor → a text block with CPU/MEM/NET/DISK/STORAGE/
       POWER/BATTERY/LOAD lines + top-5 processes, using the on-screen formatted
       values at the current throughput unit (bytes vs bits).

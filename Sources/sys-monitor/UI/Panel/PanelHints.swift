@@ -147,6 +147,7 @@ enum PanelHints {
 
     static let selfCost = "sys-monitor's own CPU and memory use"
     static let openSettings = "Open Settings"
+    static let openMac = "Open this Mac in 3D"
     static let copySnapshot = "Copy a diagnosis: what is wrong, and what is behind it"
     static let openActivityMonitor = "Open Activity Monitor"
     static let quit = "Quit sys-monitor"
@@ -171,7 +172,7 @@ enum PanelHints {
          cpuColumn, diskColumn, netColumn, powerColumn, memColumn, pidColumn,
          restrictedColumn, netPending, groupBadge(99), pinRow, unpinRow, bringToFront,
          terminate, terminateArmed, forceQuit, forceQuitArmed, copyPath, reveal,
-         selfCost, openSettings, copySnapshot, openActivityMonitor, quit, grip,
+         selfCost, openSettings, openMac, copySnapshot, openActivityMonitor, quit, grip,
          load(cores: 24), storage(used: "994.00 GB", total: "994.00 GB"),
          leftHeader(open: true), leftHeader(open: false), keepLeftover, quitLeftover, quitLeftoverArmed,
          core(23, kind: "Performance", load: 1)]
