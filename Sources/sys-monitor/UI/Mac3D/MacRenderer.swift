@@ -56,9 +56,38 @@ final class MacRenderer: @unchecked Sendable {
     private let slabs: MTLRenderPipelineState, tubes: MTLRenderPipelineState
     private let writes: MTLDepthStencilState, reads: MTLDepthStencilState
     private var buffers: [String: MTLBuffer] = [:]
+    // One fixed mesh per level of detail. All instances reuse the same vertices at triangle seams.
+    private var meshes: [Int: MTLBuffer] = [:]
+    private func mesh(_ steps: Int, tube: Bool) -> MTLBuffer? {
+        let key = tube ? -steps : steps
+        if let old = meshes[key] { return old }
+        var indices: [UInt16] = []
+        func quad(_ a: Int, _ b: Int, _ c: Int, _ d: Int) {
+            indices += [a,b,c,a,c,d].map(UInt16.init)
+        }
+        if tube {
+            for t in 0..<steps {
+                for side in 0..<6 {
+                    let a = t * 6 + side, b = t * 6 + (side + 1) % 6
+                    quad(a, a + 6, b + 6, b)
+                }
+            }
+        } else {
+            let n = 4 * (steps + 1)
+            for k in 0..<n {
+                let a = 2 + k, b = 2 + (k + 1) % n
+                indices += [0, a, b, 1, a + n, b + n].map(UInt16.init)
+                quad(a + 3*n, b + 3*n, b + 2*n, a + 2*n)
+            }
+        }
+        let buffer = indices.withUnsafeBytes { device.makeBuffer(bytes: $0.baseAddress!, length: $0.count, options: .storageModeShared) }
+        meshes[key] = buffer
+        return buffer
+    }
     private var shapes = MacShapes()
     /// Two views share it for a moment while one takes the other's place, each on a thread of its own.
     private let turn = NSLock()
+    private let pass = MTLRenderPassDescriptor()
     private var colors: MTLTexture?, depths: MTLTexture?
 
     /// Nil on a Mac without Metal, or when the instructions do not compile.
@@ -124,17 +153,20 @@ final class MacRenderer: @unchecked Sendable {
             return device.makeTexture(descriptor: d)
         }
         (colors, depths) = (make(Self.format), make(.depth32Float))
-        return colors != nil && depths != nil
+        guard colors != nil, depths != nil else { colors = nil; return false }
+        let c = pass.colorAttachments[0]!
+        (c.texture, c.loadAction, c.storeAction) = (colors, .clear, .multisampleResolve)
+        c.clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+        (pass.depthAttachment.texture, pass.depthAttachment.loadAction, pass.depthAttachment.storeAction, pass.depthAttachment.clearDepth) = (depths, .clear, .dontCare, 1)
+        return true
     }
 
     /// One picture into a texture. The buffer comes back so the caller can show it or wait for it.
     private func draw(_ m: MacMoment, into out: MTLTexture) -> MTLCommandBuffer? {
         guard targets(out.width, out.height), let work = queue.makeCommandBuffer() else { return nil }
-        let pass = MTLRenderPassDescriptor()
         let c = pass.colorAttachments[0]!
-        (c.texture, c.resolveTexture, c.loadAction, c.storeAction) = (colors, out, .clear, .multisampleResolve)
-        c.clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
-        (pass.depthAttachment.texture, pass.depthAttachment.loadAction, pass.depthAttachment.storeAction, pass.depthAttachment.clearDepth) = (depths, .clear, .dontCare, 1)
+        c.resolveTexture = out
+        defer { c.resolveTexture = nil } // Never retain a drawable between frames.
         guard let e = work.makeRenderCommandEncoder(descriptor: pass) else { return nil }
         let eye = m.camera.eye
         var world = World(view: m.camera.matrix(Float(out.width) / Float(max(out.height, 1))), lid: Self.lid(m.lid), eye: SIMD4(eye, 1),
@@ -144,11 +176,11 @@ final class MacRenderer: @unchecked Sendable {
         e.setFragmentBytes(&world, length: MemoryLayout<World>.stride, index: 1)
         e.setFragmentBytes(shapes.display, length: MemoryLayout<Float>.stride * shapes.display.count, index: 3)
         func put(_ name: String, _ n: Int, corners: Int32) {
-            guard n > 0, let b = buffers[name] else { return }
+            guard n > 0, let b = buffers[name], let mesh = mesh(Int(corners), tube: name == "tubes") else { return }
             var s = corners
             e.setVertexBuffer(b, offset: 0, index: 0)
             e.setVertexBytes(&s, length: 4, index: 2)
-            e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: name == "tubes" ? Int(corners) * 36 : 4 * (Int(corners) + 1) * 12, instanceCount: n)
+            e.drawIndexedPrimitives(type: .triangle, indexCount: mesh.length / 2, indexType: .uint16, indexBuffer: mesh, indexBufferOffset: 0, instanceCount: n)
         }
         e.setDepthStencilState(writes)
         e.setRenderPipelineState(slabs)

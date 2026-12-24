@@ -57,6 +57,7 @@ struct SensorFacts: Equatable {
         let l = r.levels, k = l.links, h: SensorReading.Heat? = { if case .part(let p) = s { return r.heat[p] }; return nil }()
         title = SensorsView.name(s, in: r)
         figure = Self.figure(s, place, r)
+        let m5Pro = MacDrawing.chipName == "Apple M5 Pro"
         let count = h?.spots.count ?? 0
         if let place, count > 1 { title += s == .part(.ssd) ? " \(place + 1)" : ", sensor \(place + 1) of \(count)" }
         /// Where the figure stands among the others of its part.
@@ -70,7 +71,7 @@ struct SensorFacts: Equatable {
                 let use = g.cores.reduce(0) { $0 + l.cores[$1] } / Double(max(g.cores.count, 1))
                 bars.append(.init(name: g.name, share: use, word: Self.percent(use), tint: g.name == CoreCluster.kinds.first?.name ? .cpu : .even))
             }
-            lines = [among, MacDrawing.chipName].compactMap { $0 }
+            lines = [among, MacDrawing.chipName + " · Illustrated layout"].compactMap { $0 }
         case .core(let i):
             if CoreCluster.fits(l.cores), let g = CoreCluster.all.first(where: { $0.cores.contains(i) }) {
                 let all = g.cores.compactMap { l.cores.indices.contains($0) ? l.cores[$0] : nil }, mean = all.reduce(0, +) / Double(max(all.count, 1))
@@ -84,11 +85,13 @@ struct SensorFacts: Equatable {
                 if let t = g.tiling { bars.append(.init(name: "Tiling", share: t, word: Self.percent(t), tint: .wired)) }
             }
             lines = [among].compactMap { $0 }
+            if m5Pro && l.cores.count == 18 { lines.append("20 cores · Shared load") }
         case .memory:
             if let p = l.pools {
                 bars = [("Apps", p.app, RGBTint.memory), ("System", p.wired, .wired), ("Squeezed", p.squeezed, .squeezed)].map { .init(name: $0.0, share: $0.1 / p.all, word: Self.gb($0.1), tint: $0.2) }
                 lines = ["\(Self.gb(p.app + p.wired + p.squeezed)) of \(Int((p.all / 1_073_741_824).rounded())) GB"]
             }
+            if m5Pro { lines.append("LPDDR5X · 307 GB/s rated") }
         case .part(.ssd):
             if let u = l.storage { bars = [.init(name: "Full", share: u, word: l.free.isEmpty ? Self.percent(u) : l.free + " free", tint: .disk)] }
             lines = [l.read.isEmpty ? nil : "Read \(l.read), write \(l.written)", among].compactMap { $0 }
@@ -117,7 +120,7 @@ struct SensorFacts: Equatable {
         case .fan(let i):
             guard r.fans.indices.contains(i) else { break }
             let f = r.fans[i]
-            bars = [.init(name: "Speed", share: f.share, word: Self.percent(f.share), tint: .plain)]
+            if f.rpm != nil { bars = [.init(name: "Speed", share: f.share, word: Self.percent(f.share), tint: .plain)] }
             lines = ["Full speed \(Int(f.most)) rpm"]
             if let a = r.heat[i == 0 ? .airLeft : .airRight]?.average { lines.append("Air at \(SensorsView.degrees(a))") }
         case .power:
@@ -126,11 +129,11 @@ struct SensorFacts: Equatable {
         case .cooling:
             lines = [("CPU", SensorReading.Part.cpu), ("graphics", .gpu), ("air", .airLeft)].compactMap { n in r.heat[n.1]?.average.map { "\(n.0) \(SensorsView.degrees($0))" } }
             lines = lines.isEmpty ? [] : [lines.joined(separator: ", ")]
-        case .neural:        lines = ["Runs machine learning"]
-        case .media:         lines = ["Encodes and decodes video", "No reading of its own"]
-        case .displayEngine: lines = ["Draws every screen"]
-        case .thunderbolt:   lines = ["One controller a port"]
-        case .headphones:    lines = ["What is in it is not known"]
+        case .neural:        lines = m5Pro ? ["16 cores"] : []
+        case .media:         lines = m5Pro ? ["ProRes · AV1 decode"] : ["No reading"]
+        case .displayEngine: lines = []
+        case .thunderbolt:   lines = m5Pro ? ["4 controllers · 3 USB-C ports"] : []
+        case .headphones:    lines = ["Connection unknown"]
         case .part:          lines = [among ?? (count == 1 ? "1 sensor" : nil)].compactMap { $0 }
         }
     }
@@ -152,7 +155,7 @@ struct SensorCard: View {
                 Spacer(minLength: 0)
                 Text(facts.figure).font(DesignTokens.numericFont(size: 13, weight: .bold)).foregroundStyle(tint).fixedSize()
             }
-            if !isShort, line.count > 1 {
+            if !isShort, let first = line.points.first, let last = line.points.last, last.timestamp - first.timestamp > line.windowSeconds * 0.04 {
                 Canvas { c, size in
                     let p = line.points, low = p.map(\.value).min() ?? 0, high = max(p.map(\.value).max() ?? 1, low + 1e-6)
                     (scheme == .dark ? GraphLook.neon : .area).draw(Trace(points: p.map { ($0.timestamp, ($0.value - low) / (high - low) * 0.8 + 0.1) }, end: p.last!.timestamp, window: line.windowSeconds, breaks: breaks), in: &c, size: size, tint: tint)
@@ -170,7 +173,7 @@ struct SensorCard: View {
                 }
                 .font(DesignTokens.numericFont(size: 9))
             }
-            ForEach(facts.lines, id: \.self) { Text($0).font(DesignTokens.numericFont(size: 9)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) } }
+            ForEach(Array(facts.lines.enumerated()), id: \.offset) { Text($0.element).font(DesignTokens.numericFont(size: 9)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) } }
         }
         .padding(8.pt)
         .frame(width: Self.width.pt, alignment: .leading)
@@ -223,7 +226,9 @@ struct MacLabels: View {
     var body: some View {
         Canvas { c, size in
             var used = taken
+            let limit = zoom < 2.4 ? 6 : 12
             for l in labels(size) {
+                if used.count - taken.count >= limit { break }
                 let t = c.resolve(l.text), s = t.measure(in: size), r = CGRect(x: l.at.x - s.width / 2 - 4, y: l.at.y - s.height / 2 - 1.5, width: s.width + 8, height: s.height + 3)
                 guard CGRect(origin: .zero, size: size).insetBy(dx: 3, dy: 3).contains(r), !used.contains(where: { $0.insetBy(dx: -4, dy: -3).intersects(r) }) else { continue }
                 used.append(r)
@@ -235,6 +240,11 @@ struct MacLabels: View {
         .allowsHitTesting(false).accessibilityHidden(true)
     }
 
+    private func isSocket(_ spot: SensorSpot) -> Bool {
+        if case .socket = spot { return true }
+        return false
+    }
+
     private func labels(_ size: CGSize) -> [Label] {
         guard zoom >= 1.35 else { return [] }
         var out: [Label] = []
@@ -243,7 +253,7 @@ struct MacLabels: View {
         var seen = Set<SensorSpot>()
         for s in names where seen.insert(s).inserted {
             if case .core = s { continue }
-            if hasCard, s == spot { continue }
+            if hasCard, s == spot || (zoom > 3 && !isSocket(s)) { continue }
             // A part of many pieces is named on the piece nearest the middle of the picture.
             let places = model.things.filter { $0.spot == s && $0.place.map { $0 < 0 } ?? true || $0.spot == s && [.part(.battery), .part(.ssd)].contains(s) }
                 .compactMap { t -> CGPoint? in
@@ -256,10 +266,10 @@ struct MacLabels: View {
             out.append(.init(text: Text(SensorsView.name(s, in: reading)).font(.system(size: 9.pt, weight: .semibold)) + Text(figure.isEmpty ? "" : "  " + figure).font(DesignTokens.numericFont(size: 9, weight: .bold)), at: p, isLit: s == spot))
         }
         // Closest of all, each core and each sensor says its own.
-        if zoom >= 3 {
+        if zoom >= 6 {
             for t in model.things {
                 let p = MacModel.anchor(t, lid: MacStage.lid), wide = CGFloat(t.size.x) * camera.scale(at: p, in: size)
-                if case .core(let i) = t.spot, wide > 20, reading.levels.cores.indices.contains(i), let q = camera.point(p, in: size) {
+                if case .core(let i) = t.spot, wide > 30, reading.levels.cores.indices.contains(i), let q = camera.point(p, in: size) {
                     out.append(.init(text: Text("\(Int((reading.levels.cores[i] * 100).rounded()))%").font(DesignTokens.numericFont(size: 8, weight: .semibold)), at: q, isLit: t.spot == spot))
                 } else if case .part(let part) = t.spot, let n = t.place, wide > 20, let v = reading.heat[part]?.one(n), part != .battery, part != .ssd, let q = camera.point(p, in: size) {
                     out.append(.init(text: Text(SensorsView.degrees(v)).font(DesignTokens.numericFont(size: 8, weight: .semibold)), at: q, isLit: false))

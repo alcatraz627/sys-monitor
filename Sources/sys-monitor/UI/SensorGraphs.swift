@@ -16,6 +16,7 @@ struct SensorGraphs: View, Equatable {
         let size: CGFloat
     }
     let model: SensorModel, day: [SensorMinute], now: Int, cost: String, key: Key
+    let hold: (Double) -> Void
     let pick: (SensorSpot) -> Void
     @Environment(\.graphCursor) private var cursor
     /// The cost has a time of its own, so a moment pointed at there is not one of the Mac's.
@@ -33,7 +34,7 @@ struct SensorGraphs: View, Equatable {
                 StackGraph(title: "Power", data: s.power, word: SensorsView.watts, hint: PanelHints.sensorPower, pick: pick)
             }
             StackGraph(title: "Sensors by warmth", data: s.warmth, height: 36.pt, word: { "\(Int($0.rounded()))%" }, hint: PanelHints.sensorBands)
-            StackGraph(title: "Background reading", data: s.cost, height: 28.pt, word: { String(format: "%.1f ms", $0) }, sum: { _ in cost }, hint: PanelHints.sensorCost)
+            StackGraph(title: key.span == .day ? "Background · 24 h" : "Background · 1 h", data: s.cost, height: 28.pt, word: { String(format: "%.1f ms", $0) }, sum: { _ in cost }, hint: PanelHints.sensorCost)
                 .environment(\.graphCursor, key.span == .day ? cursor : hour)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -57,12 +58,20 @@ struct SensorGraphs: View, Equatable {
             if case .fan(let i) = spot, let f = model.now?.fans, f.indices.contains(i), line.points.allSatisfy({ $0.value < 1 }) { return .fixed(0...max(f[i].most, 1)) }
             return .auto(minSpan: least)
         }()
-        let empty = isDay && key.place != nil ? "Kept for the whole part only" : spot.hasLine ? "No history yet" : "Nothing measured over time"
+        let empty = isDay && key.place != nil ? "Part averages only" : spot.hasLine ? "No history yet" : "No time series"
         return VStack(spacing: 2.pt) {
-            GraphView(buffer: line, height: 46, scaleMode: scale, showRangeLabels: line.count > 1, tint: tint, readout: word, rangeLabel: word, end: isDay ? Double(now) : model.past.last?.at, reach: isDay ? 195 : SensorModel.wideReach,
+            GeometryReader { g in
+                GraphView(buffer: line, height: 46, scaleMode: scale, showRangeLabels: line.count > 1, tint: tint, readout: word, rangeLabel: word, end: isDay ? Double(now) : model.past.last?.at, reach: isDay ? 195 : SensorModel.wideReach,
                       breaks: breaks, exact: isDay ? model.exact(spot, day: day) : nil, highs: isDay ? model.highs(spot, day: day) : [])
+                .contentShape(Rectangle())
+                .onTapGesture { p in
+                    let fraction = min(max(p.x / max(g.size.width, 1), 0), 1)
+                    hold((1 - fraction) * key.span.seconds)
+                }
+                .accessibilityAction(named: "Hold reading") { hold(cursor?.ago ?? 0) }
                 .explain(PanelHints.sensorMoment)
                 .overlay { if line.count < 1 { Text(empty).font(.system(size: 10.pt)).foregroundStyle(.secondary).allowsHitTesting(false) } }
+            }.frame(height: 46.pt)
             HStack(spacing: 5.pt) {
                 Text(isDay ? "24 h ago" : "10 min ago")
                 Spacer(minLength: 0)
@@ -83,7 +92,8 @@ struct SensorGraphs: View, Equatable {
 @MainActor struct SensorSeries {
     let parts: [SensorReading.Part]
     let heat: [(ago: Double, heat: [Double?], fans: Double?)]
-    let cores: StackData, power: StackData, cost: StackData
+    let cores: StackData, cost: StackData
+    private(set) var power: StackData
     private(set) var warmth: StackData
     /// For each reading, whether the line goes on to it from the one before, and how far from it a moment may be.
     let joined: [Bool], reach: [Double]
@@ -136,14 +146,17 @@ struct SensorGraphs: View, Equatable {
                            .init(name: "Rest", tint: DesignTokens.powerTint, values: split.map { $0?.rest }, spot: .power)]
                           + (whole.contains { $0 != nil } ? [.init(name: "Whole Mac", tint: DesignTokens.powerTint.opacity(0.75), values: whole, spot: .power)] : []), lines: charger)
         }
+        power.hasTotals = power.bands.count > 3
         let bands: [(String, Color)] = [("Cool", SensorsView.color(0.05)), ("Warm", SensorsView.color(0.5)), ("Hot", SensorsView.color(1)), ("Asleep", .secondary)]
         warmth = stack(bands.enumerated().map { k, n in .init(name: n.0, tint: n.1, values: rows.map { $0.bands?[k] }) }, whole: 100)
         warmth.loud = rows.map { $0.bands?[2] ?? 0 }
 
         // What it cost is known only by the minute, so the short span shows the last hour of it.
-        let hour = isDay ? 86_400.0 : 3_600, some = zip(day, day.dropFirst()).map { m, next in (ago: max(Double(now - m.at), 0), cost: next.number == m.number + 1 && !next.isFirst ? next.cost : nil, pace: Double(m.pace), isFirst: m.isFirst) }.filter { $0.ago <= hour }
+        let hour = isDay ? 86_400.0 : 3_600
+        let recent = day.suffix(isDay ? day.count : 80)
+        let some = zip(recent, recent.dropFirst()).map { m, next in (ago: max(Double(now - m.at), 0), cost: next.number == m.number + 1 && !next.isFirst ? next.cost : nil, pace: Double(m.pace), isFirst: m.isFirst) }.filter { $0.ago <= hour }
         // A minute carries what the one before it cost, so each is put back where it was spent.
-        cost = .init(ago: some.map { $0.ago / hour * span.seconds }, bands: [.init(name: isDay ? "A minute" : "A minute, last hour", tint: .cyan, values: some.map(\.cost))],
+        cost = .init(ago: some.map { $0.ago / hour * span.seconds }, bands: [.init(name: "CPU", tint: .cyan, values: some.map(\.cost))],
                      lines: [.init(name: "Limit", tint: .red.opacity(0.7), values: some.map { _ in SensorKeeper.limit })], whole: SensorKeeper.limit * 1.25, span: span,
                      joined: some.indices.map { i in i > 0 && !some[i].isFirst && some[i - 1].ago - some[i].ago <= 1.25 * max(some[i].pace, some[i - 1].pace) }, reach: some.map { ($0.pace / 2 + 45) / hour * span.seconds })
     }
@@ -165,6 +178,8 @@ struct StackData {
     var reach: [Double]
     /// What makes a reading worth keeping when a column has several. Nil takes the largest sum.
     var loud: [Double]?
+    /// A change in attribution ends the coloured area, but total power and charger input continue.
+    var hasTotals = false
 
     var top: Double {
         if let whole { return whole }
@@ -183,14 +198,23 @@ struct StackData {
         return best.values.map(\.i).sorted()
     }
     /// The places of readings that follow one another without a gap, and have a figure in some band.
-    func runs(_ all: [Int]) -> [[Int]] {
+    func runs(_ all: [Int], split: Bool = true) -> [[Int]] {
         // Counted over every reading: two columns side by side can be further apart than a gap.
         var holes = 0
-        let before = ago.indices.map { i in if !joined[i] { holes += 1 }; return holes }
+        let before = ago.indices.map { i -> Int in
+            guard bands.contains(where: { $0.values[i] != nil }) else {
+                holes += 1
+                return -1
+            }
+            // A total without attribution has its own run. Interpolating across the change
+            // would draw a fall to zero in each component and a phantom rebound.
+            if !joined[i] || i == 0 || split && hasTotals && bands.contains(where: { ($0.values[i] == nil) != ($0.values[i - 1] == nil) }) { holes += 1 }
+            return holes
+        }
         return all.reduce(into: []) { r, i in
-            guard bands.contains(where: { $0.values[i] != nil }) else { return r.append([]) }
+            guard before[i] >= 0 else { return }
             if let last = r.last?.last, before[last] == before[i] { r[r.count - 1].append(i) } else { r.append([i]) }
-        }.filter { !$0.isEmpty }
+        }
     }
     /// The reading nearest to a moment, if there is one near it.
     func nearest(_ seconds: Double) -> Int? {
@@ -199,7 +223,8 @@ struct StackData {
     /// The band at a height of the plot, 0 at its foot, in one reading.
     func band(at height: Double, _ i: Int) -> Int? {
         var sum = 0.0
-        for (k, b) in bands.enumerated() { sum += b.values[i] ?? 0; if height * top <= sum { return k } }
+        let at = height * top
+        for (k, b) in bands.enumerated() { guard let v = b.values[i], v > 0 else { continue }; sum += v; if at <= sum { return k } }
         return nil
     }
 }
@@ -231,16 +256,16 @@ struct StackGraph: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
-        .accessibilityValue(data.ago.indices.last.map { i in data.bands.map { "\($0.name) \(word($0.values[i] ?? 0))" }.joined(separator: ", ") } ?? "No reading yet")
+        .accessibilityValue(data.ago.indices.last.map { i in data.bands.compactMap { band in band.values[i].map { band.name + " " + word($0) } }.joined(separator: ", ") } ?? "No reading yet")
     }
 
     private var plot: some View {
         Canvas { c, size in
-            let runs = data.runs(data.columns(Int(size.width / 1.5))), top = max(data.top, 0.001)
+            let columns = data.columns(Int(size.width / 1.5)), runs = data.runs(columns), top = max(data.top, 0.001)
             let x = { (i: Int) in (1 - data.ago[i] / data.span.seconds) * size.width }, y = { (v: Double) in size.height - min(v / top, 1) * (size.height - 1.5) }
             for run in runs {
                 var floor = run.map { _ in 0.0 }
-                for (k, b) in data.bands.enumerated() {
+                for (k, b) in data.bands.enumerated() where b.values[run[0]] != nil {
                     let ceiling = zip(floor, run).map { $0 + (b.values[$1] ?? 0) }, faint = lit == nil || lit == k ? 1.0 : 0.4
                     defer { floor = ceiling }
                     if run.count == 1 {
@@ -254,6 +279,18 @@ struct StackGraph: View {
                     c.fill(area, with: .linearGradient(Gradient(colors: [b.tint.opacity(0.50 * faint), b.tint.opacity(0.18 * faint)]), startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)))
                     glow(c, edge, b.tint, faint)
                 }
+            }
+            for run in data.hasTotals ? data.runs(columns, split: false) : runs {
+                if data.hasTotals {
+                    let outline = Path { p in
+                        for (index, i) in run.enumerated() {
+                            let total = data.bands.reduce(0.0) { $0 + ($1.values[i] ?? 0) }
+                            let q = CGPoint(x: x(i), y: y(total))
+                            if index == 0 { p.move(to: q) } else { p.addLine(to: q) }
+                        }
+                    }
+                    c.stroke(outline, with: .color(DesignTokens.powerTint), lineWidth: 1.pt)
+                }
                 for l in data.lines {
                     let p = Path { p in
                         var isOn = false
@@ -263,7 +300,7 @@ struct StackGraph: View {
                 }
             }
             if runs.isEmpty {
-                c.draw(Text(data.span == .day ? "The day fills in, a minute at a time" : "Reading").font(.system(size: 10.pt)).foregroundColor(.secondary), at: CGPoint(x: size.width / 2, y: size.height / 2))
+                c.draw(Text(data.span == .day ? "No minute readings" : "Reading").font(.system(size: 10.pt)).foregroundColor(.secondary), at: CGPoint(x: size.width / 2, y: size.height / 2))
             }
         }
     }
@@ -303,25 +340,32 @@ private struct StackHead: View {
     let cursor: GraphCursor?
     @State private var ago: Double?
 
+    /// One text run for the legend, so each mark and figure does not need a separate layout.
+    private func legend(_ i: Int?) -> Text {
+        let all = data.bands + data.lines
+        guard let i else { return Text("Not read").foregroundColor(.secondary) }
+        var label = Text(""), any = false
+        for (k, b) in all.enumerated() {
+            guard let v = b.values[i] else { continue }
+            let alpha = lit == nil || lit == k ? 1.0 : 0.45
+            let dot = k < data.bands.count ? "■ " : "━ "
+            label = label + Text((any ? "  " : "") + dot).foregroundColor(b.tint.opacity(alpha))
+                + Text(b.name + " ").foregroundColor(.secondary.opacity(alpha))
+                + Text(word(v)).foregroundColor(.primary.opacity(alpha))
+            any = true
+        }
+        return any ? label : Text("No reading").foregroundColor(.secondary)
+    }
+
     var body: some View {
         let i = ago.map { data.nearest($0) } ?? data.ago.indices.last
-        HStack(spacing: 7.pt) {
+        HStack(spacing: 6.pt) {
             Text(title).font(.system(size: 10.pt, weight: .semibold)).layoutPriority(2)
-            // One that is not known just then is left out where the rest say what is.
-            let all = data.bands + data.lines, known = all.indices.filter { k in i.map { all[k].values[$0] != nil } ?? true }
-            ForEach(known.isEmpty ? Array(all.indices) : known, id: \.self) { k in
-                let b = all[k]
-                HStack(spacing: 3.pt) {
-                    RoundedRectangle(cornerRadius: 1.5.pt).fill(b.tint).frame(width: 6.pt, height: k < data.bands.count ? 6.pt : 1.5.pt)
-                    Text(b.name).foregroundStyle(.secondary)
-                    Text(i.flatMap { b.values[$0] }.map(word) ?? "\u{2013}")
-                }
-                .opacity(lit == nil || lit == k ? 1 : 0.45)
-            }
+            legend(i)
             Spacer(minLength: 0)
             if let sum, let i { Text(sum(i)).fontWeight(.semibold) }
         }
-        .font(DesignTokens.numericFont(size: 9)).lineLimit(1).minimumScaleFactor(0.8).frame(height: 13.pt)
+        .font(DesignTokens.numericFont(size: 9)).lineLimit(1).minimumScaleFactor(0.82).frame(height: 13.pt)
         .onReceive(cursor?.$ago.eraseToAnyPublisher() ?? .init(Just(nil))) { ago = $0.flatMap { $0 <= data.span.seconds ? $0 : nil } }
     }
 }
@@ -364,7 +408,9 @@ struct HeatLanes: View {
     }
     private func warmest(_ r: Row) -> Int? {
         var best: (Int, Double)?
-        for (k, v) in r.heat.enumerated() { if let v, v > best?.1 ?? -1 { best = (k, v) } }
+        for (k, v) in r.heat.enumerated() {
+            if let v, parts[k].warmth(v) > best?.1 ?? -1 { best = (k, parts[k].warmth(v)) }
+        }
         return best?.0
     }
     var body: some View {
@@ -387,7 +433,7 @@ struct HeatLanes: View {
             }
             .font(DesignTokens.numericFont(size: 9)).lineLimit(1).frame(height: 13.pt)
             Canvas { c, size in paint(c, size) }
-            .overlay { if rows.isEmpty { Text(span == .day ? "The day fills in, a minute at a time" : "Reading").font(.system(size: 10.pt)).foregroundStyle(.secondary) } }
+            .overlay { if rows.isEmpty { Text(span == .day ? "No minute readings" : "Reading").font(.system(size: 10.pt)).foregroundStyle(.secondary) } }
             .frame(height: (CGFloat(parts.count) * 5).pt)
             .background(RoundedRectangle(cornerRadius: 4.pt).fill(Color.secondary.opacity(0.06)))
             .clipShape(RoundedRectangle(cornerRadius: 4.pt))
@@ -430,7 +476,7 @@ struct HeatLanes: View {
         for (n, r) in rows.enumerated() {
             guard let f = r.fans else { put(); isOn = false; continue }
             if !joined[n] { put(); isOn = false }
-            let at = Int((1 - r.ago / span.seconds) * size.width / 2)
+            let at = min(Int((1 - r.ago / span.seconds) * size.width / 2), max(Int(size.width / 2) - 1, 0))
             if let w = wide, w.at == at { wide = (at, w.sum + f, w.count + 1) } else { put(); wide = (at, f, 1) }
         }
         put()
@@ -443,8 +489,9 @@ struct HeatLanes: View {
         let w = Self.across, h = parts.count
         guard h > 0 else { return nil }
         var px = [UInt8](repeating: 0, count: w * h * 4)
+        var peak = [Double](repeating: -.infinity, count: w * h)
         for (n, r) in rows.enumerated() {
-            let from = Int((1 - r.ago / span.seconds) * Double(w)), next = n + 1 < rows.count ? rows[n + 1].ago : r.ago
+            let from = min(Int((1 - r.ago / span.seconds) * Double(w)), w - 1), next = n + 1 < rows.count ? rows[n + 1].ago : r.ago
             let to = n + 1 < rows.count && joined[n + 1] ? Int((1 - next / span.seconds) * Double(w)) : from
             guard from < w, to >= 0 else { continue }
             for (k, v) in r.heat.enumerated() {
@@ -453,7 +500,8 @@ struct HeatLanes: View {
                 for x in max(from, 0)...min(max(to, from), w - 1) {
                     let o = (k * w + x) * 4
                     // The warmest of a column stands for it.
-                    if px[o + 3] != 0, from == x, n > 0, let was = rows[n - 1].heat[k], was > v { continue }
+                    guard v > peak[o / 4] else { continue }
+                    peak[o / 4] = v
                     (px[o], px[o + 1], px[o + 2], px[o + 3]) = (UInt8(c.x), UInt8(c.y), UInt8(c.z), 255)
                 }
             }

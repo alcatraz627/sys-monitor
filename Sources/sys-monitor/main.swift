@@ -635,6 +635,8 @@ MainActor.assumeIsolated {
             sensors("near-\(name)") { ($0.spot, $0.close, $0.near) = (spot, true, true) }
         }
         sensors("held") { ($0.spot, $0.close) = (.part(.gpu), true) }
+        sensors("graphs") { $0.span = .fine }
+        sensors("graphs-day") { $0.span = .day }
         sensors("day") { $0.span = .day }
         sensors("day-ago") { ($0.span, $0.ago) = (.day, 30_000) }
         sensors("flat") { $0.flat = true }
@@ -683,6 +685,7 @@ MainActor.assumeIsolated {
             SensorModel.fixture = c.sensors ?? PanelFixture.sensors(hot: false)
             (SensorsView.previewSpot, SensorsView.previewTile, SensorsView.previewClose, SensorsView.previewAgo) = (c.spot ?? .part(.cpu), c.tile, c.close, c.ago)
             (SensorsView.previewNear, SensorsView.previewSpan, SensorsView.previewFlat) = (c.near, c.span ?? .fine, c.flat)
+            SensorsView.previewCharts = name.hasPrefix("sensors-graphs")
             SensorDay.shared.close()
             SensorDay.fixture = PanelFixture.sensorDay()
             MacStage.shared.reset()
