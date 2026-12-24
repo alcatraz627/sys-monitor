@@ -11,7 +11,7 @@ extension PanelRootView {
             let used = d.totalBytes >= d.freeBytes ? d.totalBytes - d.freeBytes : 0
             let frac = d.totalBytes > 0 ? Double(used) / Double(d.totalBytes) : 0
             let room = d.severity
-            let expanded = settings.expandedSections.contains(.storage)
+            let expanded = settings.openSections.contains(.storage)
             VStack(alignment: .leading, spacing: DesignTokens.Space.xs) {
                 SectionHeader(expanded: expanded,
                               onTap: { panelState.openedByLink = false; settings.toggleSection(.storage) }) {

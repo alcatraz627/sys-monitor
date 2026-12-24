@@ -4,7 +4,7 @@ import SwiftUI
 extension PanelRootView {
     var memorySection: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.xs) {
-            SectionHeader(expanded: settings.expandedSections.contains(.mem),
+            SectionHeader(expanded: settings.openSections.contains(.mem),
                           onTap: { settings.toggleSection(.mem) }) {
                 SectionName("MEM", ProcSort.mem.symbol, DesignTokens.memTint)
                 Spacer()
@@ -15,7 +15,7 @@ extension PanelRootView {
                         : DesignTokens.severityColor(memSeverity))
                     .explain(memValueHint)
             }
-            .explain(PanelHints.memHeader(open: settings.expandedSections.contains(.mem)))
+            .explain(PanelHints.memHeader(open: settings.openSections.contains(.mem)))
             culpritLine(memCulprits, sort: .mem, label: "memory")
             // Auto-scale because memory sits in a narrow band; minSpan
             // keeps the trace from amplifying single-percent jitter.
@@ -28,7 +28,7 @@ extension PanelRootView {
                     .explain(PanelHints.memGraph(window: Int(settings.historyWindowSeconds)))
                     .accessibilityLabel(PanelHints.memGraph(window: Int(settings.historyWindowSeconds)))
             }
-            if settings.expandedSections.contains(.mem) {
+            if settings.openSections.contains(.mem) {
                 memoryPoolsView
                     .padding(.bottom, DesignTokens.Space.s)
                     .transition(Motion.arrive)

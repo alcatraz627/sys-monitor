@@ -124,6 +124,7 @@ public final class SettingsStore: ObservableObject {
     private static let kCpuCrit  = "sevCpuCritical"
     private static let kPinnedPids = "pinnedPids"
     private static let kExpanded   = "expandedSections"
+    private static let kSensorOpen = "sensorSections"
     private static let kHistoryWindow = "historyWindowSeconds"
     private static let kSize       = "uiSize"
     private static let kKept       = "keptLeftovers"
@@ -309,6 +310,18 @@ public final class SettingsStore: ObservableObject {
     /// Which metric sections are showing their detail view. Collapsed is the
     /// default and the state the panel ships in, so an empty set is correct
     /// rather than uninitialised.
+    /// The sections open over the Sensors tab, which starts with none: the Mac needs the
+    /// room, and what they say it shows as well.
+    @Published public var sensorSections: Set<PanelSection> {
+        didSet {
+            guard sensorSections != oldValue else { return }
+            defaults.set(sensorSections.map(\.rawValue).sorted(), forKey: Self.kSensorOpen)
+        }
+    }
+    /// Those open now, for the tab that is shown.
+    public var openSections: Set<PanelSection> { listView == .sensors ? sensorSections : expandedSections }
+    public func openSection(_ s: PanelSection) { if listView == .sensors { sensorSections.insert(s) } else { expandedSections.insert(s) } }
+
     @Published public var expandedSections: Set<PanelSection> {
         didSet {
             defaults.set(expandedSections.map(\.rawValue).sorted(), forKey: Self.kExpanded)
@@ -414,6 +427,7 @@ public final class SettingsStore: ObservableObject {
         // An unknown raw value is dropped rather than defaulted, so a section
         // removed in a later build cannot resurrect itself as a phantom.
         let storedExpanded = (defaults.object(forKey: Self.kExpanded) as? [String]) ?? []
+        self.sensorSections = Set((defaults.stringArray(forKey: Self.kSensorOpen) ?? []).compactMap(PanelSection.init(rawValue:)))
         self.expandedSections = Set(storedExpanded.compactMap(PanelSection.init(rawValue:)))
         let ad = AlertConfig.defaults
         self.alertConfig = AlertConfig(
@@ -483,6 +497,7 @@ public final class SettingsStore: ObservableObject {
         alertConfig = .defaults
         pinnedPids = []
         expandedSections = []
+        sensorSections = []
         historyWindowSeconds = 60
         uiSize = .medium
         keptLeftovers = []
@@ -511,8 +526,7 @@ public final class SettingsStore: ObservableObject {
     }
 
     public func toggleSection(_ s: PanelSection) {
-        if expandedSections.contains(s) { expandedSections.remove(s) }
-        else { expandedSections.insert(s) }
+        if listView == .sensors { sensorSections.formSymmetricDifference([s]) } else { expandedSections.formSymmetricDifference([s]) }
     }
 
     /// Nudge a cell one slot toward the front (`up`) or back of the bar.

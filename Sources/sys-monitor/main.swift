@@ -663,7 +663,7 @@ MainActor.assumeIsolated {
             let defaults = ScratchDefaults.make(suite)
             let settings = SettingsStore(defaults: defaults)
             if !c.storedDefaults {
-                settings.expandedSections = expanded
+                (settings.expandedSections, settings.sensorSections) = (expanded, expanded)
                 settings.defaultSort = sort
             }
             settings.uiSize = c.size

@@ -536,6 +536,13 @@ func runSelfTest() -> Int32 {
         withJunk.resetToDefaults()
         check("reset collapses everything", withJunk.expandedSections.isEmpty,
               "got \(withJunk.expandedSections)")
+        withJunk.expandedSections = [.mem]
+        withJunk.listView = .sensors
+        let atFirst = withJunk.openSections
+        withJunk.toggleSection(.cpu)
+        let there = withJunk.openSections
+        withJunk.listView = .processes
+        check("Sensors opens with its room to itself, and leaves the other tabs as they were", atFirst.isEmpty && there == [.cpu] && withJunk.openSections == [.mem] && SettingsStore(defaults: d).sensorSections == [.cpu], "\(atFirst) \(there) \(withJunk.openSections)")
     }
 
     print("SettingsStore — pinned pids (8.1)")

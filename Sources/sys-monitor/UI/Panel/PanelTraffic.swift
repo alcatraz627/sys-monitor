@@ -113,7 +113,7 @@ struct ThroughputCell: View {
     /// Shown in place of the list when it is empty.
     let emptyNote: String
 
-    private var expanded: Bool { settings.expandedSections.contains(section) }
+    private var expanded: Bool { settings.openSections.contains(section) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3.pt) {
