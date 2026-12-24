@@ -715,6 +715,8 @@ MainActor.assumeIsolated {
                                                       height: (c.view == .sensors ? 1_060 : 720).pt),
                                   styleMask: [.borderless], backing: .buffered, defer: false)
             window.contentViewController = host
+            // Emptied as well as hidden: a panel left behind goes on fitting the one shared Mac to its own size.
+            defer { window.orderOut(nil); window.contentViewController = nil }
             window.backgroundColor = .clear
             if let a = appearanceName { window.appearance = NSAppearance(named: a) }
             window.orderFront(nil)
@@ -768,7 +770,6 @@ MainActor.assumeIsolated {
                   let png = bmp.representation(using: .png, properties: [:]) else {
                 FileHandle.standardError.write(Data("probe-panel: \(name): PNG encode failed\n".utf8))
                 probeFailures += 1
-                window.orderOut(nil)
                 continue
             }
             let path = (dir as NSString).appendingPathComponent("panel-\(name).png")
@@ -778,12 +779,10 @@ MainActor.assumeIsolated {
                 FileHandle.standardError.write(
                     Data("probe-panel: \(name): write failed: \(error.localizedDescription)\n".utf8))
                 probeFailures += 1
-                window.orderOut(nil)
                 continue
             }
             print(String(format: "%-16s %4.0f x %4.0f  %@", (name as NSString).utf8String!,
                          bounds.width, bounds.height, path))
-            window.orderOut(nil)
         }
         // The exit code is the contract: a caller citing these renders as
         // evidence needs one signal that every case actually reached disk.

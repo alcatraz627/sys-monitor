@@ -41,11 +41,11 @@ Sensors does not open on the other tabs.
 | Striped chips at the sides | Memory: blue for the system, teal for apps, violet for what is squeezed |
 | Two chips under the fans | Storage, lit as far as the disk is full |
 | The screen | Fifteen sensors blended into one map, with a line at each step of heat |
-| Battery | Six cells, filled to the charge |
+| Battery | Six cells with a gold gauge for the charge, red when little is left |
 | Fans | They turn while the real ones do. The bright ring is full at full speed |
 | Plugs and cables | What is connected now, with a coloured wire for each thing it carries |
 | Rings at the hinge | Wi-Fi, stronger with a better signal |
-| Beats along a wire | Power, disk or picture flowing there now. A wire that is only lit has no reading |
+| Beats along a wire | Power, disk or Wi-Fi traffic, measured now. A wire that is only lit has no reading |
 
 | Do this | To |
 |---|---|
@@ -54,9 +54,11 @@ Sensors does not open on the other tabs.
 | Point at a part | Open its card |
 | Press a part | Stay with it. Esc or a press beside the Mac lets go |
 | Press twice beside the Mac, or 0 | See the whole Mac again |
-| , and . | Step back and forward in time. Esc is now again |
+| , and . | Step back and forward in time, and stay there. Esc is now again |
 | Point at a graph | See the whole Mac as it was at that moment |
+| Press the first graph | Hold that moment while new readings come in. Press again, press the time, or Esc for now |
 | Press a band or a lane in a graph | Pick the part it is about |
+| The graph key, right of 24 h | Swap the Mac for every part's temperature and all the graphs. The laptop key brings it back |
 | 10 min or 24 h | Look back at this visit, or at the day |
 
 The day is read once a minute while the Mac is awake and unlocked, also with the panel closed.

@@ -68,6 +68,7 @@ A bare `swift build` fails on `@State` with the command line tools' newest SDK.
 | 1.11.0 on Sensors: with nothing moving; turned by hand, 60 pictures a second reaching the screen and none over 17 ms apart | 4.8% then 4.1%; 10.2% |
 | 1.11.0: a background reading of the sensors, once a minute; closed | 2.3 to 3.5 ms, 0.007% of a core; 0.02% |
 | 1.10.3 and 1.11.0, memory open on Sensors; a minute after closing | 171 MB, 172 MB; 53 MB, 55 MB |
+| 1.11.1 and 1.12.0 side by side, open on Sensors, three rounds; turned by hand; memory open, then closed | 4.8%, 5.0% then 6.4%, 6.1% then 7.4%, 7.0%; 8.6%, 9.0%; 175 MB, 171 MB, then 65 MB, 66 MB |
 | `--sensors`, one call | 0.22 s, 35 ms of processor |
 | Memory with the panel closed | 68 MB |
 | Settings open, 1.3.0 | 1.2%, 146 MB |

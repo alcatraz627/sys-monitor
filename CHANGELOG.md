@@ -2,6 +2,26 @@
 
 Newest first. The version is in `VERSION`. `RELEASING.md` has the release steps.
 
+## 1.12.0 (2026-12-24)
+
+### New
+- **The Mac in Sensors is drawn again, in finer detail.** Etched cores, swept fan blades, contacts in the
+  ports, collars on the cables, and the hottest spot of the display marked. It costs what the last one did.
+- **A page of graphs alone.** The key at the end of the line under the Mac swaps it for every part's
+  temperature and all the graphs.
+- **Hold a moment.** Press the first graph and the Mac stays as it was then, while new readings come in. Esc, or
+  a press on the time, is now again.
+
+### Changed
+- Going close to the chip leaves room for its card, and names come up a few at a time.
+- The battery shows its charge as one narrow gauge.
+- Power beats along the charger's wire only when watts were measured, and brighter with more of them.
+
+### Fixed
+- The memory card counts like the Memory section above it. It said 47 GB where the section said 44.1.
+- A reading that was missed leaves a gap in the graphs. When the split of the watts is not known, the total stays.
+- Zooming all the way out no longer moves the zoom keys from under the pointer.
+
 ## 1.11.1 (2026-12-24)
 
 ### Changed
