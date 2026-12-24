@@ -50,9 +50,13 @@ struct SensorFacts: Equatable {
         case .socket(let k): return l.ports[k].map { $0.isConnected ? "Connected" : "Empty" } ?? "Not known"
         case .thunderbolt:   return "\(l.ports.values.filter { $0.carries.contains("Thunderbolt") }.count) in use"
         case .displayEngine: return l.screens.map { $0 == 1 ? "1 screen" : "\($0) screens" } ?? "\u{2013}"
+        case .light:         return l.light.map { "\(Int($0.rounded())) lux" } ?? "\u{2013}"
+        case .lid:           return l.lid.map { $0 > 3 ? "Open \(Int($0))\u{00B0}" : "Closed" } ?? "\u{2013}"
         case .media, .headphones: return ""
         }
     }
+    /// What a room with this much light is like.
+    static func room(_ lux: Double) -> String { lux < 5 ? "Dark" : lux < 80 ? "Dim" : lux < 1_000 ? "Lit room" : lux < 10_000 ? "Bright" : "Daylight" }
 
     init(_ s: SensorSpot, _ place: Int?, _ r: SensorReading) {
         let l = r.levels, k = l.links, h: SensorReading.Heat? = { if case .part(let p) = s { return r.heat[p] }; return nil }()
@@ -135,6 +139,9 @@ struct SensorFacts: Equatable {
         case .displayEngine: lines = []
         case .thunderbolt:   lines = m5Pro ? ["4 controllers · 3 USB-C ports"] : []
         case .headphones:    lines = ["Connection unknown"]
+        case .light, .lid:
+            if s == .light { lines = k.light.map { [Self.room($0)] } ?? [] }
+            if let g = k.glow, k.lid ?? 90 > 3 { bars = [.init(name: "Screen", share: g.share, word: "\(Int(g.nits.rounded())) nits", tint: .wired)] }
         case .part:          lines = [among ?? (count == 1 ? "1 sensor" : nil)].compactMap { $0 }
         }
     }
@@ -216,7 +223,7 @@ struct SensorCard: View {
 
 /// Names and figures on the Mac itself, more of them the closer the eye is. None at rest.
 struct MacLabels: View {
-    let model: MacModel, reading: SensorReading, camera: MacCamera, zoom: Float
+    let model: MacModel, reading: SensorReading, camera: MacCamera, lid: Float, zoom: Float
     let spot: SensorSpot
     /// The card says the picked part's name, so it is not said twice.
     var hasCard = false
@@ -251,7 +258,7 @@ struct MacLabels: View {
         guard zoom >= 1.35 else { return [] }
         var out: [Label] = []
         let names: [SensorSpot] = [spot, .part(.cpu), .part(.gpu), .memory, .part(.ssd), .part(.power), .part(.battery), .part(.wifi)]
-            + (zoom < 2.2 ? [] : [.neural, .media, .displayEngine, .thunderbolt, .part(.board), .part(.charger), .bluetooth, .fan(0), .fan(1)] + MacLinks.Socket.allCases.map(SensorSpot.socket))
+            + (zoom < 2.2 ? [] : [.neural, .media, .displayEngine, .thunderbolt, .part(.board), .part(.charger), .bluetooth, .lid, .light, .fan(0), .fan(1)] + MacLinks.Socket.allCases.map(SensorSpot.socket))
         var seen = Set<SensorSpot>()
         for s in names where seen.insert(s).inserted {
             if case .core = s { continue }
@@ -259,7 +266,7 @@ struct MacLabels: View {
             // A part of many pieces is named on the piece nearest the middle of the picture.
             let places = model.things.filter { $0.spot == s && $0.place.map { $0 < 0 } ?? true || $0.spot == s && [.part(.battery), .part(.ssd)].contains(s) }
                 .compactMap { t -> CGPoint? in
-                    var p = MacModel.anchor(t, lid: MacStage.lid)
+                    var p = MacModel.anchor(t, lid: lid)
                     if !t.isOnLid { p.z += t.size.z * 0.36 }
                     return camera.point(p, in: size)
                 }
@@ -270,7 +277,7 @@ struct MacLabels: View {
         // Closest of all, each core and each sensor says its own.
         if zoom >= 3 {
             for t in model.things {
-                let p = MacModel.anchor(t, lid: MacStage.lid), wide = CGFloat(t.size.x) * camera.scale(at: p, in: size)
+                let p = MacModel.anchor(t, lid: lid), wide = CGFloat(t.size.x) * camera.scale(at: p, in: size)
                 if case .core(let i) = t.spot, wide > 20, reading.levels.cores.indices.contains(i), let q = camera.point(p, in: size) {
                     out.append(.init(text: Text("\(Int((reading.levels.cores[i] * 100).rounded()))%").font(DesignTokens.numericFont(size: 8, weight: .semibold)), at: q, isLit: t.spot == spot))
                 } else if case .part(let part) = t.spot, let n = t.place, wide > 20, let v = reading.heat[part]?.one(n), part != .battery, part != .ssd, let q = camera.point(p, in: size) {

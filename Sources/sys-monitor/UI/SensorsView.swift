@@ -57,6 +57,7 @@ struct SensorsView: View, Equatable {
                 if isSeen || SensorModel.fixture != nil { model.start(for: id); day.open() }
                 stage.ask = asked
                 stage.isInstant = SensorModel.fixture != nil && !MacStage.isStaged
+                if stage.isInstant { stage.tilt(model.now?.levels.links.lid ?? Double(MacStage.usual) * 180 / .pi) }
                 guard let s = Self.previewSpot else { return }
                 charts = Self.previewCharts
                 model.pick(s, tile: Self.previewTile, close: Self.previewClose)
@@ -160,7 +161,7 @@ struct SensorsView: View, Equatable {
                     let road = frame.flatMap { f in look.map { road(from: $0.end, to: f, in: g.size) } } ?? []
                     if !stage.isMoving && !road.isEmpty { leader(road) }
                     if stage.zoom >= 1.35 && !stage.isMoving {
-                        MacLabels(model: mac, reading: r, camera: stage.settled, zoom: stage.zoom, spot: spot, hasCard: frame != nil,
+                        MacLabels(model: mac, reading: r, camera: stage.settled, lid: stage.lid, zoom: stage.zoom, spot: spot, hasCard: frame != nil,
                               taken: (frame.map { [$0] } ?? []) + [CGRect(x: card == .bottomRight ? 0 : g.size.width - 90.pt, y: g.size.height - 28.pt, width: 90.pt, height: 28.pt)] + beside(road))
                     }
                     if let frame, !stage.isMoving {
@@ -221,7 +222,7 @@ struct SensorsView: View, Equatable {
         if stage.zoom > 1.35, let p = middle(s, place, mac) { stage.look(at: p) }
     }
     private func middle(_ s: SensorSpot, _ place: Int?, _ mac: MacModel) -> SIMD3<Float>? {
-        piece(s, place, mac).map { MacModel.anchor($0, lid: MacStage.lid) }
+        piece(s, place, mac).map { MacModel.anchor($0, lid: stage.lid) }
     }
     /// The piece that stands for a part: its largest, and of several as large, such as
     /// the battery's cells, the one nearest to what is being looked at.
@@ -230,11 +231,11 @@ struct SensorsView: View, Equatable {
         let large = all.map { $0.size.x * $0.size.z }.max() ?? 0, met = over?.spot == s ? over?.piece : over == nil ? pressed : nil, target = met ?? stage.settled.target
         // The very piece the pointer met, when it is one of these.
         if let hit = all.first(where: { $0.middle == met }) { return hit }
-        return all.filter { $0.size.x * $0.size.z > large * 0.5 }.min { distance(MacModel.anchor($0, lid: MacStage.lid), target) < distance(MacModel.anchor($1, lid: MacStage.lid), target) }
+        return all.filter { $0.size.x * $0.size.z > large * 0.5 }.min { distance(MacModel.anchor($0, lid: stage.lid), target) < distance(MacModel.anchor($1, lid: stage.lid), target) }
     }
     /// Where a part is in the picture, as a box round its corners, and where a line to it ends.
     private func shown(_ s: SensorSpot, _ place: Int?, _ mac: MacModel, _ size: CGSize) -> (box: CGRect, end: CGPoint)? {
-        let up = MacRenderer.lid(MacStage.lid)
+        let up = MacRenderer.lid(stage.lid)
         guard var t = piece(s, place, mac) else { return nil }
         if let f = t.face, place == nil { (t.middle, t.size) = f }
         if s == .part(.display), t.hasGrid, let place {
@@ -319,7 +320,7 @@ struct SensorsView: View, Equatable {
             model.keyed += 1
             guard let now = model.now else { return }
             guard let t = piece(pinned, model.pinnedTile, MacModel.of(now, isDark: scheme == .dark)) else { return }
-            stage.approach(MacModel.anchor(t, lid: MacStage.lid), size: model.pinnedTile != nil && t.size.x < 5 ? 4 : max(t.size.x, t.size.z, 14))
+            stage.approach(MacModel.anchor(t, lid: stage.lid), size: model.pinnedTile != nil && t.size.x < 5 ? 4 : max(t.size.x, t.size.z, 14))
         }
     }
     /// A sixtieth of the graph back or forward, for a hand on the keys. Past the newest it is now again.
@@ -538,7 +539,7 @@ private struct MacStill: View {
     }
     private func picture() -> CGImage? {
         stage.fit(size, isLaptop: mac.isLaptop)
-        let m = MacMoment(camera: stage.pose, lid: MacStage.lid, seconds: 2, turns: [0.4, 0.9], pulse: 0.3, part: lit.part, place: lit.place, dim: isFocused ? 0.55 : 0, shell: stage.shell, isDark: isDark)
+        let m = MacMoment(camera: stage.pose, lid: stage.lid, seconds: 2, turns: [0.4, 0.9], pulse: 0.3, part: lit.part, place: lit.place, dim: isFocused ? 0.55 : 0, shell: stage.shell, isDark: isDark)
         return Self.renderer?.picture(mac.shapes, m, width: Int(size.width * 2), height: Int(size.height * 2))
     }
 }

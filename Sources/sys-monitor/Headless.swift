@@ -125,7 +125,8 @@ enum Headless {
             "battery": orNull(battery.map { ["pct": $0.percent, "amps": orNull(l.batteryAmps.map { number($0, 2) }), "volts": orNull(r.pack.map { number($0.volts, 2) }), "cycles": orNull(r.pack?.cycles), "health_pct": orNull(r.pack?.health)] as [String: Any] }),
             "ports": MacLinks.Socket.allCases.compactMap { s in l.ports[s].map { ["id": s.rawValue, "name": SensorSpot.socket(s).name, "connected": $0.isConnected, "carries": $0.carries] as [String: Any] } },
             "wifi": orNull(l.wifi.map { ["on": $0.isOn, "signal_dbm": orNull($0.signal), "rate_mbps": orNull($0.rate), "band": $0.band.isEmpty ? NSNull() : $0.band as Any] as [String: Any] }),
-            "bluetooth_devices": orNull(l.inputs?.count), "screens": orNull(l.screens), "points": NSNull()]
+            "bluetooth_devices": orNull(l.inputs?.count), "screens": orNull(l.screens),
+            "lid_deg": orNull(l.lid.map { Int($0) }), "room_lux": orNull(l.light.map { Int($0.rounded()) }), "screen_nits": orNull(l.glow.map { Int($0.nits.rounded()) }), "points": NSNull()]
         if hours > 0 {
             let now = Int(Date().timeIntervalSince1970), ids = SensorReading.Part.allCases
             out["points"] = SensorRing.lastDay(SensorRing().load(), now: now).filter { $0.at > now - Int(hours * 3_600) }.map { m -> [String: Any] in

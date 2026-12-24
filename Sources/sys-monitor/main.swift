@@ -631,10 +631,12 @@ MainActor.assumeIsolated {
             cases.append(c)
         }
         for (name, spot) in [("cpu", SensorSpot.part(.cpu)), ("core", .core(14)), ("graphics", .part(.gpu)), ("memory", .memory), ("battery", .part(.battery)), ("fan", .fan(0)), ("ssd", .part(.ssd)),
-                             ("wifi", .part(.wifi)), ("magsafe", .socket(.magsafe)), ("usb", .socket(.usbLeftBack)), ("display", .part(.display))] {
+                             ("wifi", .part(.wifi)), ("magsafe", .socket(.magsafe)), ("usb", .socket(.usbLeftBack)), ("display", .part(.display)), ("light", .light), ("lid", .lid)] {
             sensors("near-\(name)") { ($0.spot, $0.close, $0.near) = (spot, true, true) }
         }
         sensors("held") { ($0.spot, $0.close) = (.part(.gpu), true) }
+        sensors("shut") { $0.sensors?.levels.links.lid = 0 }
+        sensors("half") { $0.sensors?.levels.links.lid = 65 }
         sensors("graphs") { $0.span = .fine }
         sensors("graphs-day") { $0.span = .day }
         sensors("day") { $0.span = .day }

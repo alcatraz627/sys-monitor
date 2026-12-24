@@ -98,6 +98,8 @@ the self-test fails on one that does not.
 
 - The sensors are read in the background once a minute, on the history's own tick, and never by a timer of
   their own: at most 12 ms of processor or 0.02% of a core, or `SensorKeeper` slows itself down.
+- `LidFollower` reads the hinge 4 times a second while Sensors is on screen, 30 while the lid moves, and never otherwise.
+  The motion sensors beside it are marked as restricted by macOS: leave them alone.
 - The Mac in 3D is drawn by `MacPainter` on its own queue. Nothing in `UI/Mac3D` may publish to SwiftUI for each picture.
 - Listing processes runs only while the panel is open, once a minute for the history, and once
   for a notice about to be sent, which names the app behind it.

@@ -28,6 +28,9 @@ extension KitMotion {
     static func fanTime(pace: Double) -> Double { 5.5 - 3.1 * pace }
     static let fanRate = CAFrameRateRange(minimum: 12, maximum: 24, preferred: 20)
 
+    /// The lid of the 3D Mac: how often the real one is looked at, and how often it is drawn on its way.
+    static let lidLook = 0.25, lidStep = 1.0 / 30
+
     /// One page in the place of another: the old one is gone at once and the new
     /// one fades in, so their words never lie over each other.
     static var swap: AnyTransition { still ? .identity : .asymmetric(insertion: .opacity, removal: .identity) }

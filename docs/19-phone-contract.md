@@ -91,6 +91,7 @@ sensors to read.
 | `gpu_pct`, `memory`, `battery` | `memory`: `apps_gb`, `system_gb`, `compressed_gb`, `total_gb`. `battery`: `pct`, `volts`, `amps` (below 0 while it empties), `cycles`, `health_pct`; null without one |
 | `ports` | `id`, `name`, `connected`, `carries` ("Thunderbolt", "DisplayPort", "USB 3", "USB 2") |
 | `wifi`, `bluetooth_devices`, `screens` | `on`, `signal_dbm`, `rate_mbps`, `band`; never the network's name. Bluetooth is a count of keyboards, mice and pads |
+| `lid_deg`, `room_lux`, `screen_nits` | How far the lid is open (0 is shut), the light that falls on it, and how bright the Mac's own screen is. Null on a Mac that cannot say (1.13) |
 | `points` | Null without `--hours`. Oldest first: `t`, `every_s` (60, or 300 on a low battery), `starts` (nothing before it belongs to it), `c` by part id, `fans_rpm`, `draw_w`, `charger_w`, `cores_fast`, `cores_other`, `gpu_pct` |
 
 Join two points only when they are no further apart than 1.25 times the larger `every_s`

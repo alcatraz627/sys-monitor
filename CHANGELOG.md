@@ -2,6 +2,18 @@
 
 Newest first. The version is in `VERSION`. `RELEASING.md` has the release steps.
 
+## 1.13.0 (2026-12-24)
+
+### New
+- **The lid in the 3D Mac is where yours is.** Open or close the real one and the drawn one goes with it. Point at
+  the hinge for its angle. Shut, with the Mac on another screen, the inside still shows through it.
+- **Room light.** The eye beside the camera glows with the light that falls on it. Its card has the figure, and how
+  bright the screen is.
+- `--sensors` has `lid_deg`, `room_lux` and `screen_nits`.
+
+### Changed
+- Looking back in time, the lid stands as it did then, for the ten minutes read while Sensors was open.
+
 ## 1.12.0 (2026-12-24)
 
 ### New

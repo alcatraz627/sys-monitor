@@ -39,7 +39,7 @@ enum Rehearsal {
         play.onKey = { other == nil && controller.handle($0) }
         play.state = {
             let s = controller.panelState
-            return "\(controller.window?.isVisible == true ? "open" : "CLOSED"), \(settings.listView.rawValue), by \(settings.defaultSort.rawValue), search \"\(s.search)\", row \(s.selected.map(String.init) ?? "none")" + (settings.listView == .sensors ? ", \(SensorModel.shared.past.count) sensor readings, at \(SensorModel.shared.pinned.name)\(SensorModel.shared.pinnedTile.map { " \($0 + 1)" } ?? "")\(SensorModel.shared.isClose ? ", held" : ""), \(String(format: "%.1fx", MacStage.shared.zoom)), \(MacSceneNSView.drawn) pictures, \(SensorDay.shared.minutes.count) minutes" : "")
+            return "\(controller.window?.isVisible == true ? "open" : "CLOSED"), \(settings.listView.rawValue), by \(settings.defaultSort.rawValue), search \"\(s.search)\", row \(s.selected.map(String.init) ?? "none")" + (settings.listView == .sensors ? ", \(SensorModel.shared.past.count) sensor readings, at \(SensorModel.shared.pinned.name)\(SensorModel.shared.pinnedTile.map { " \($0 + 1)" } ?? "")\(SensorModel.shared.isClose ? ", held" : ""), \(String(format: "%.1fx", MacStage.shared.zoom)), lid \(Int((MacStage.shared.lid * 180 / .pi).rounded())), \(MacSceneNSView.drawn) pictures, \(SensorDay.shared.minutes.count) minutes" : "")
         }
         play.own = [
             "blank": { _ in },
@@ -62,6 +62,8 @@ enum Rehearsal {
             "realmine": { _ in MineModel.fixture = nil; MineModel.shared.look(now: Date().addingTimeInterval(60)); wait(2) },
             // Turns the Mac by hand for this many seconds, sixty moves a second, and says what it cost.
             "spin": { spin(Double($0) ?? 5, in: controller.window) },
+            // Opens the lid this far, in place of the real one.
+            "lid": { LidFollower.pretend = Double($0); wait(1.5) },
             // The app's own memory, as Activity Monitor counts it.
             "memory": { _ in print(String(format: "  -> %.1f MB", footprint())) },
             // Points at a place, and turns the wheel there: "wheel 180,560,40".

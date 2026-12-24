@@ -41,6 +41,8 @@ Sensors does not open on the other tabs.
 | Striped chips at the sides | Memory: blue for the system, teal for apps, violet for what is squeezed |
 | Two chips under the fans | Storage, lit as far as the disk is full |
 | The screen | Fifteen sensors blended into one map, with a line at each step of heat |
+| The lid | As far open as yours, and it moves with it. The bar at the hinge has the angle |
+| The eye beside the camera | The light in the room: it glows more the lighter it is |
 | Battery | Six cells with a gold gauge for the charge, red when little is left |
 | Fans | They turn while the real ones do. The bright ring is full at full speed |
 | Plugs and cables | What is connected now, with a coloured wire for each thing it carries |

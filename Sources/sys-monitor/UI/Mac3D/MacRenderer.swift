@@ -28,7 +28,7 @@ struct MacShapes: Equatable {
 struct MacMoment: Equatable {
     var camera = MacCamera()
     /// How far the lid is open, in radians.
-    var lid: Float = 1.885
+    var lid: Float = MacStage.usual
     var seconds: Float = 0
     var turns = SIMD2<Float>(0, 0)
     /// How far the pulses on the wires have come.
@@ -168,10 +168,12 @@ final class MacRenderer: @unchecked Sendable {
         c.resolveTexture = out
         defer { c.resolveTexture = nil } // Never retain a drawable between frames.
         guard let e = work.makeRenderCommandEncoder(descriptor: pass) else { return nil }
-        let eye = m.camera.eye
-        var world = World(view: m.camera.matrix(Float(out.width) / Float(max(out.height, 1))), lid: Self.lid(m.lid), eye: SIMD4(eye, 1),
+        // The lid is behind everything as seen from its display's side, and before everything from its back:
+        // from behind the Mac, and from the front once it is nearly shut.
+        let eye = m.camera.eye, stands = Self.lid(m.lid), isBehind = (stands.inverse * SIMD4(eye, 1)).y < 0
+        var world = World(view: m.camera.matrix(Float(out.width) / Float(max(out.height, 1))), lid: stands, eye: SIMD4(eye, 1),
                           clock: SIMD4(m.seconds, m.turns.x, m.turns.y, m.pulse), pick: SIMD4(m.part, m.place, m.dim, 0),
-                          look: SIMD4(m.isDark ? 1 : 0, m.shell, Float(max(out.width, 1)) > 900 ? 1.5 : 1, eye.z < Self.hinge.z ? 0.25 + 0.45 * m.shell : 1))
+                          look: SIMD4(m.isDark ? 1 : 0, m.shell, Float(max(out.width, 1)) > 900 ? 1.5 : 1, isBehind ? 0.25 + 0.45 * m.shell : 1))
         e.setVertexBytes(&world, length: MemoryLayout<World>.stride, index: 1)
         e.setFragmentBytes(&world, length: MemoryLayout<World>.stride, index: 1)
         e.setFragmentBytes(shapes.display, length: MemoryLayout<Float>.stride * shapes.display.count, index: 3)
@@ -190,12 +192,10 @@ final class MacRenderer: @unchecked Sendable {
         put("tubes", shapes.tubes.count, corners: 22)
         e.setDepthStencilState(reads)
         e.setRenderPipelineState(slabs)
-        // The lid is behind everything from the front and before everything from the back.
-        let fromBehind = eye.z < Self.hinge.z
-        if !fromBehind { put("lid", shapes.lid.count, corners: 6) }
+        if !isBehind { put("lid", shapes.lid.count, corners: 6) }
         put("light", shapes.light.count, corners: 7)
         put("glass", shapes.glass.count, corners: 4)
-        if fromBehind { put("lid", shapes.lid.count, corners: 6) }
+        if isBehind { put("lid", shapes.lid.count, corners: 6) }
         e.endEncoding()
         return work
     }

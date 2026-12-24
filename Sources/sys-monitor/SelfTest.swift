@@ -2229,7 +2229,7 @@ func runSelfTest() -> Int32 {
         if MTLCreateSystemDefaultDevice() == nil { print("  skip the 3D Mac: no graphics to draw it with here") } else {
             let stage = MacStage(), mac = MacModel(busy, isDark: true)
             stage.fit(CGSize(width: 200, height: 190), isLaptop: true)
-            let i = MacRenderer()?.picture(mac.shapes, MacMoment(camera: stage.pose, lid: MacStage.lid, isDark: true), width: 200, height: 190), d = (i?.dataProvider?.data).map { $0 as Data } ?? Data()
+            let i = MacRenderer()?.picture(mac.shapes, MacMoment(camera: stage.pose, lid: MacStage.usual, isDark: true), width: 200, height: 190), d = (i?.dataProvider?.data).map { $0 as Data } ?? Data()
             let drawn = stride(from: 3, to: d.count, by: 4).filter { d[$0] > 40 }.count
             check("the 3D Mac is drawn by this Mac's graphics", drawn > 8_000 && drawn < 34_000, "\(drawn) of 38000 dots")
         }
@@ -2239,7 +2239,7 @@ func runSelfTest() -> Int32 {
             let at = { (s: SensorSpot, n: Int?) in mac.things.filter { $0.spot == s && (n == nil || $0.place == n) } }
             let left = at(.socket(.magsafe), nil).first.flatMap { stage.pose.point($0.middle, in: size) }, right = at(.socket(.hdmi), nil).first.flatMap { stage.pose.point($0.middle, in: size) }
             check("MagSafe is on the left and HDMI on the right", (left?.x ?? 999) < 172 && (right?.x ?? 0) > 172)
-            let corners = MacModel.corners(isLaptop: true, lid: MacStage.lid).compactMap { stage.pose.point($0, in: size) }
+            let corners = MacModel.corners(isLaptop: true, lid: MacStage.usual).compactMap { stage.pose.point($0, in: size) }
             check("the whole Mac is in the picture, cables and lid too", corners.count == 8 && corners.allSatisfy { CGRect(origin: .zero, size: size).insetBy(dx: -1, dy: -1).contains($0) }, "\(corners)")
             check("every sensor has a bead, and every core its place", busy.heat.allSatisfy { p, h in p == .display || p == .shell || p == .battery || p == .airLeft || p == .airRight || at(.part(p), nil).filter { $0.place != nil }.count >= (h.spots.count > 1 ? h.spots.count : 0) }
                   && (0..<18).allSatisfy { at(.core($0), nil).count == 1 })
@@ -2247,8 +2247,8 @@ func runSelfTest() -> Int32 {
             for t in mac.things where t.place != nil || { if case .core = t.spot { return true }; return false }() {
                 let k = MacStage()
                 k.fit(size, isLaptop: true)
-                k.show(MacCamera(yaw: 0, pitch: t.isOnLid ? 0.5 : 1.45, distance: 110, target: MacModel.anchor(t, lid: MacStage.lid)))
-                let f = k.pose.point(MacModel.anchor(t, lid: MacStage.lid), in: size).flatMap { k.find($0, in: mac.things) }
+                k.show(MacCamera(yaw: 0, pitch: t.isOnLid ? 0.5 : 1.45, distance: 110, target: MacModel.anchor(t, lid: MacStage.usual)))
+                let f = k.pose.point(MacModel.anchor(t, lid: MacStage.usual), in: size).flatMap { k.find($0, in: mac.things) }
                 if f?.spot != t.spot || t.place != nil && f?.place != t.place { missed.append("\(t.spot) \(t.place ?? -1) found \(f.map { "\($0)" } ?? "nothing")") }
             }
             check("close up, the pointer finds each of them", missed.isEmpty, "\(missed.count) missed: " + missed.prefix(4).joined(separator: "; "))
@@ -2258,11 +2258,11 @@ func runSelfTest() -> Int32 {
             low.isInstant = true
             check("on a short screen every sensor of the CPU can be picked", beads.count == 61 && beads.allSatisfy { t in
                 low.goHome()
-                low.approach(MacModel.anchor(t, lid: MacStage.lid), size: 4)
-                guard let q = low.pose.point(MacModel.anchor(t, lid: MacStage.lid), in: short), let f = low.find(q, in: mac.things) else { return false }
+                low.approach(MacModel.anchor(t, lid: MacStage.usual), size: 4)
+                guard let q = low.pose.point(MacModel.anchor(t, lid: MacStage.usual), in: short), let f = low.find(q, in: mac.things) else { return false }
                 return f.place == t.place
             })
-            let pane = at(.part(.display), nil)[0], glass = (MacRenderer.lid(MacStage.lid) * SIMD4(pane.middle, 1)).xyz, held = MacStage()
+            let pane = at(.part(.display), nil)[0], glass = (MacRenderer.lid(MacStage.usual) * SIMD4(pane.middle, 1)).xyz, held = MacStage()
             held.fit(size, isLaptop: true)
             let spot = held.pose.point(glass, in: size) ?? .zero
             for _ in 0..<23 { held.zoom(by: 1.05, at: spot, on: mac.things) }
@@ -2287,7 +2287,7 @@ func runSelfTest() -> Int32 {
             var lone = busy
             lone.heat[.display] = R.heat([32])
             check("one sensor in the display is not said to be fifteen", stage.pose.point(glass, in: size).flatMap { stage.find($0, in: MacModel(lone, isDark: true).things) }.map { $0.spot == .part(.display) && $0.place == nil } == true)
-            let screen = at(.part(.display), nil)[0], up = MacRenderer.lid(MacStage.lid)
+            let screen = at(.part(.display), nil)[0], up = MacRenderer.lid(MacStage.usual)
             check("each of the display's fifteen places answers", (0..<15).allSatisfy { i in
                 let q = up * SIMD4(screen.middle + screen.size * SIMD3((Float(i % 5) + 0.5) / 5 - 0.5, 0.5, (Float(i / 5) + 0.5) / 3 - 0.5), 1)
                 return stage.pose.point(q.xyz, in: size).flatMap { stage.find($0, in: [screen]) }?.place == i
@@ -2297,6 +2297,27 @@ func runSelfTest() -> Int32 {
             let near = stage.settled.distance
             stage.zoom(by: 0.01, at: CGPoint(x: 10, y: 10)); stage.letGo()
             check("scrolling goes nearer, and back out keeps the Mac in view", near < before * 0.65 && stage.settled.distance <= before * 1.16)
+            var path = LidPath(108), ends = 0, steps = 0
+            check("one degree of unrest leaves the lid alone", path.step(to: 109) == .rest && path.shown == 108)
+            for _ in 0..<60 { steps += 1; if path.step(to: 60) == .ended { ends += 1; break } }
+            check("the lid goes where the real one is, and comes to rest there", ends == 1 && path.shown == 60 && !path.isMoving && steps < 45, "\(path) after \(steps)")
+            check("the hinge's answer is read as degrees, and nonsense is not", LidSensor.degrees([1, 109, 0]) == 109 && LidSensor.degrees([1, 0, 0]) == 0 && LidSensor.degrees([1, 255, 255]) == nil && LidSensor.degrees([2, 90, 0]) == nil && LidSensor.degrees([1]) == nil)
+            check("every angle of the lid is framed whole", [0.0, 30, 75, 96, 130].allSatisfy { d in
+                let s = MacStage()
+                s.fit(size, isLaptop: true)
+                s.isInstant = true
+                s.tilt(d)
+                let c = MacModel.corners(isLaptop: true, lid: s.lid).compactMap { s.pose.point($0, in: size) }
+                return s.isHome && !s.isMoving && c.count == 8 && c.allSatisfy { CGRect(origin: .zero, size: size).insetBy(dx: -1, dy: -1).contains($0) }
+            })
+            let shut = MacStage()
+            shut.fit(size, isLaptop: true)
+            shut.isInstant = true
+            shut.tilt(0)
+            let core = at(.core(3), nil)[0]
+            check("a shut lid does not stand between the pointer and what is under it", { shut.show(MacCamera(yaw: 0, pitch: 1.45, distance: 110, target: core.middle)); return shut.pose.point(core.middle, in: size).flatMap { shut.find($0, in: mac.things) }?.spot == .core(3) }())
+            check("the lid, the light and the screen say what was measured", SensorFacts.figure(.lid, nil, busy) == "Open 112\u{00B0}" && SensorFacts(.light, nil, busy).bars.first?.word == "460 nits" && SensorFacts.figure(.light, nil, busy) == "420 lux" && SensorFacts(.light, nil, busy).lines == ["Lit room"])
+            check("the screen's light is read from its own account", LinkReader.glow(["brightness": ["value": 32_768, "max": 65_536], "BrightnessMilliNits": ["value": 381_794]]) == .init(share: 0.5, nits: 381.794) && LinkReader.glow([:]) == nil)
             let desk = MacModel(PanelFixture.desktopSensors, isDark: true)
             check("a Mac with no battery has no lid, no ports and no cells", desk.shapes.lid.isEmpty && !desk.things.contains { if case .socket = $0.spot { return true }; return $0.spot == .part(.battery) })
             let room = CGSize(width: 344, height: 327), card = CGSize(width: 178, height: 96)

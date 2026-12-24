@@ -36,6 +36,11 @@ struct MacLinks: Equatable, Sendable {
     var screens: Int?
     /// Volts and amps coming in now, and amps into the battery: below nought while it empties.
     var volts: Double?, amps: Double?, batteryAmps: Double?
+    /// How far the lid is open in degrees, and the light that falls on it in lux.
+    var lid: Double?, light: Double?
+    struct Glow: Equatable, Sendable { var share: Double, nits: Double }
+    /// How bright the Mac's own screen is. Nil while it is off.
+    var glow: Glow?
 }
 
 /// How busy the graphics chip is, by its own account.
@@ -80,6 +85,13 @@ enum Registry {
     static func above(_ s: io_object_t, _ key: String) -> Any? {
         IORegistryEntrySearchCFProperty(s, kIOServicePlane, key as CFString, kCFAllocatorDefault, IOOptionBits(kIORegistryIterateRecursively | kIORegistryIterateParents))
     }
+    /// The one of a kind that also has these figures, or nil. The caller lets it go.
+    static func first(_ kind: String, with these: [String: Int]) -> io_object_t? {
+        let ask = IOServiceMatching(kind) as NSMutableDictionary
+        ask[kIOPropertyMatchKey] = these
+        let s = IOServiceGetMatchingService(kIOMainPortDefault, ask)
+        return s == 0 ? nil : s
+    }
     /// Every one of a kind. The caller lets each go.
     @discardableResult static func all(_ kind: String, _ body: (io_object_t) -> Void) -> Bool {
         var it: io_iterator_t = 0
@@ -94,11 +106,12 @@ enum Registry {
 /// fraction of finding them; the rest is looked for each time. Owned by one queue.
 final class LinkReader: @unchecked Sendable {
     private var sockets: [(socket: MacLinks.Socket, at: io_object_t)] = []
+    private var eye: io_object_t?, lamp: io_object_t?, hinge: LidSensor?
     private var hasLooked = false
     private var last = MacLinks()
     private var count = 0
 
-    deinit { sockets.forEach { IOObjectRelease($0.at) } }
+    deinit { (sockets.map(\.at) + [eye, lamp].compactMap { $0 }).forEach { IOObjectRelease($0) } }
 
     /// The names the Mac gives what a socket carries, and the names people know.
     static func words(_ tokens: [String]) -> [String] {
@@ -127,8 +140,12 @@ final class LinkReader: @unchecked Sendable {
                 let place = (Registry.above(s, "port-location") as? Data).flatMap { String(data: $0.prefix { $0 != 0 }, encoding: .utf8) }
                 if let k = Self.socket(kind: Registry.value(s, "PortDescription") as? String ?? "", location: place), !sockets.contains(where: { $0.socket == k }) { sockets.append((k, s)) } else { IOObjectRelease(s) }
             }
+            (eye, lamp, hinge) = (Registry.first("IOHIDEventService", with: ["PrimaryUsagePage": 0xFF00, "PrimaryUsage": 4]), Registry.first("AppleARMBacklight", with: [:]), LidSensor())
         }
         var l = MacLinks()
+        l.lid = hinge?.read()
+        l.light = eye.flatMap { Registry.value($0, "CurrentLux") as? NSNumber }?.doubleValue
+        l.glow = lamp.flatMap { Registry.value($0, "IODisplayParameters") as? [String: Any] }.flatMap(Self.glow)
         for (k, s) in sockets {
             guard let on = Registry.value(s, "ConnectionActive") as? Bool else { continue }
             l.ports[k] = .init(isConnected: on, carries: on ? Self.words(Registry.value(s, "TransportsActive") as? [String] ?? []) : [])
@@ -155,6 +172,13 @@ final class LinkReader: @unchecked Sendable {
         count += 1
         last = l
         return l
+    }
+
+    /// The screen's own account of its light, in thousandths of a nit. At its least it is off.
+    static func glow(_ d: [String: Any]) -> MacLinks.Glow? {
+        let ask = { (k: String, v: String) in ((d[k] as? [String: Any])?[v] as? NSNumber)?.doubleValue }
+        guard let now = ask("brightness", "value"), let most = ask("brightness", "max"), most > 0, let nits = ask("BrightnessMilliNits", "value"), nits > 0 else { return nil }
+        return .init(share: min(max(now / most, 0), 1), nits: nits / 1_000)
     }
 
     private static func speed(_ v: Int?) -> String { v.flatMap { [1: "12 Mb/s", 2: "1.5 Mb/s", 3: "480 Mb/s", 4: "5 Gb/s", 5: "10 Gb/s", 6: "20 Gb/s"][$0] } ?? "" }

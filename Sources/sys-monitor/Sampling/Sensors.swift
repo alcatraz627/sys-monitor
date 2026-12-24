@@ -130,7 +130,7 @@ struct SensorReading: Equatable, Sendable {
 enum SensorSpot: Hashable, Sendable {
     case part(SensorReading.Part), fan(Int), power
     /// Parts with something to tell and no sensor of their own.
-    case core(Int), memory, neural, media, displayEngine, thunderbolt, cooling, bluetooth, headphones, socket(MacLinks.Socket)
+    case core(Int), memory, neural, media, displayEngine, thunderbolt, cooling, bluetooth, headphones, light, lid, socket(MacLinks.Socket)
     var name: String {
         switch self {
         case .part(let p):    return Self.names[p] ?? ""
@@ -145,6 +145,8 @@ enum SensorSpot: Hashable, Sendable {
         case .cooling:        return "Heat pipe"
         case .bluetooth:      return "Bluetooth"
         case .headphones:     return "Headphones"
+        case .light:          return "Room light"
+        case .lid:            return "Lid"
         case .socket(let s):
             switch s {
             case .magsafe:      return "MagSafe"
@@ -336,7 +338,7 @@ final class SensorModel: ObservableObject {
         let l = r.levels, isLaptop = r.isLaptop
         return SensorReading.Part.allCases.filter { r.heat[$0] != nil }.map(SensorSpot.part) + r.fans.indices.map(SensorSpot.fan) + (r.draw == nil ? [] : [.power])
             + [.memory, .neural, .thunderbolt, .displayEngine, .media] + (r.fans.isEmpty ? [] : [.cooling])
-            + (isLaptop ? [.bluetooth] + MacLinks.Socket.allCases.map(SensorSpot.socket) + [.headphones] : []) + l.cores.indices.map(SensorSpot.core)
+            + (isLaptop ? [.bluetooth] + MacLinks.Socket.allCases.map(SensorSpot.socket) + [.headphones] + (l.links.lid == nil ? [] : [.lid]) + (l.links.light == nil ? [] : [.light]) : []) + l.cores.indices.map(SensorSpot.core)
     }
     func pick(_ s: SensorSpot, tile: Int? = nil, close: Bool = false) {
         (pinned, pinnedTile) = (s, tile)

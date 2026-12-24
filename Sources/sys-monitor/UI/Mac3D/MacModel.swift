@@ -26,6 +26,8 @@ struct MacModel {
     private(set) var shapes = MacShapes()
     private(set) var things: [Thing] = []
     let isLaptop: Bool
+    /// How far the lid was open then, in degrees.
+    let lid: Double?
     /// Something is moving along a wire, or a radio is on.
     var flows: Bool { shapes.tubes.contains { $0.b.w > 0.02 } || shapes.light.contains { $0.size.w == 4 && $0.more.z > 0 } }
 
@@ -47,6 +49,8 @@ struct MacModel {
         case .cooling:       return (35, -1)
         case .bluetooth:     return (36, -1)
         case .headphones:    return (37, -1)
+        case .light:         return (38, -1)
+        case .lid:           return (39, -1)
         case .socket(let k): return (Float(40 + MacLinks.Socket.allCases.firstIndex(of: k)!), -1)
         }
     }
@@ -116,7 +120,7 @@ struct MacModel {
 
     init(_ r: SensorReading, isDark: Bool) {
         self.isDark = isDark
-        isLaptop = r.isLaptop
+        (isLaptop, lid) = (r.isLaptop, r.levels.links.lid)
         board(r)
         chip(r)
         row(r)
@@ -311,12 +315,18 @@ struct MacModel {
     }
 
     private mutating func lid(_ r: SensorReading) {
-        let ink = pick([0.62, 0.80, 1.00], [0.28, 0.40, 0.54]), h = r.heat[.display]
+        let ink = pick([0.62, 0.80, 1.00], [0.28, 0.40, 0.54]), h = r.heat[.display], links = r.levels.links
         slab(.lid, 0, 0, 0, Self.width, Self.depth, 4, ink, r: 10, kind: 9, edge: 0.8)
         slab(.lid, 5.1, 17.6, 4.05, 302.4, 196.4, 0.2, h == nil ? asleep : pick([0.30, 0.42, 0.56], [0.62, 0.70, 0.80]), r: 5, kind: 2, value: h?.spots.count == 15 && !r.isKept ? Float(h?.spots.firstIndex(of: h?.hottest ?? -999) ?? -1) : -1, spot: .part(.display))
         things[things.count - 1].hasGrid = h?.spots.count == 15 && !r.isKept && !r.isUnread
-        slab(.lid, 143.3, 206.6, 4.4, 26, 7.4, 0.5, pick([0.05, 0.06, 0.08], [0.20, 0.22, 0.26]), 1, r: 3, kind: 0, edge: 0.5)
-        slab(.lid, 46, 5, 1, 220.6, 8, 1.6, pick([0.10, 0.28, 0.28], [0.60, 0.76, 0.74]), 0.8, r: 1, edge: 0.4)
+        slab(.lid, 143.3, 206.6, 4.4, 26, 7.4, 0.5, pick([0.05, 0.06, 0.08], [0.20, 0.22, 0.26]), 1, r: 3, kind: 0, edge: 0.5, spot: links.light == nil ? nil : .light)
+        // The eye for the room's light, beside the camera. Brighter, and with a wider ring, the lighter the room.
+        if let lux = links.light {
+            let level = Float(min(log10(max(lux, 0) + 1) / 4, 1)), wide = 16 + 34 * level, gold = pick([1.00, 0.86, 0.52], [0.86, 0.58, 0.06])
+            slab(.lid, 163.8 - wide / 2, 210.3 - wide / 2, 5, wide, wide, 0.05, gold, (0.25 + 0.75 * level) * (isDark ? 0.9 : 0.7), r: wide / 2, kind: 3, edge: 0)
+            slab(.lid, 162, 208.5, 5, 3.6, 3.6, 0.4, gold * (0.35 + 0.65 * level), r: 1.8, glow: level, edge: 0.4, spot: .light, isPicked: false)
+        }
+        slab(.lid, 46, 5, 1, 220.6, 8, 1.6, pick([0.10, 0.28, 0.28], [0.60, 0.76, 0.74]), 0.8, r: 1, edge: 0.4, spot: links.lid == nil ? nil : .lid)
         for x: Float in [64, 242] { slab(.lid, x, 0, 2, 7, 18, 0.5, pick([0.86, 0.60, 0.26], [0.62, 0.40, 0.10]), 0.9, r: 0.5, edge: 0.3) }
         if h?.spots.count == 15, h!.spots.contains(where: { $0 > 0 }) { shapes.display = h!.spots.map { $0 > 0 ? Float(SensorsView.warmth(.display, $0)) : -1 } }
         else if let a = h?.average { shapes.display = .init(repeating: Float(SensorsView.warmth(.display, a)), count: 15) }
@@ -411,7 +421,7 @@ struct MacModel {
     static func corners(isLaptop: Bool, lid: Float) -> [RGB] {
         guard isLaptop else { return [0, width].flatMap { x in [0, 112].flatMap { y in [0, base].map { place(x, y, $0) } } } }
         let up = MacRenderer.lid(lid), top = [-width / 2, width / 2].map { x -> RGB in let p = up * SIMD4(x, 2, -depth, 1); return [p.x, p.y, p.z] }
-        return [-26, width + 26].map { place($0, 50, 4) } + [0, width].flatMap { x in [0, depth].map { place(x, $0, 0) } } + top
+        return [-38, width + 38].map { place($0, 50, 4) } + [0, width].flatMap { x in [0, depth].map { place(x, $0, 0) } } + top
     }
 
     /// Where a thing's top is, with the lid open this far.

@@ -77,6 +77,7 @@ main thread (AppKit + SwiftUI)                 background serial queue
 | `Mine.swift` | zrecover's `mine`: its answer, its commands, when it is asked; whose turn the screen is |
 | `Sensors.swift` | Temperatures, fans and watts from the SMC, every two seconds while the Sensors tab shows |
 | `SensorMinutes.swift` | The same once a minute in the background: the rules for when, the record, the file and what it costs |
+| `LidSensor.swift` | How far the lid is open, from the hinge, and the way the drawn one takes to get there |
 | `SensorLinks.swift` | Ports, charger, radios, graphics use and which core is of which kind, none of which needs a permission |
 | `Safeguard.swift` | zrecover's log, limits and commands: parsing, wording, the model its two screens share |
 | `Ports.swift` | Which ports a process listens on |

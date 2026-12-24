@@ -30,7 +30,11 @@ final class MacStage: ObservableObject {
     private var size = CGSize(width: 344.pt, height: 286.pt)
     private(set) var isLaptop = true
     private var home = MacCamera.rest
-    static let lid: Float = 1.885
+    /// As far open as a lid mostly is, for a Mac that cannot say.
+    nonisolated static let usual: Float = 1.885
+    /// How far it is open in the picture, in radians, once it has come to rest.
+    @Published private(set) var lid = MacStage.usual
+    private var fitted = MacStage.usual, isTilting = false
     /// Asks the view for a picture.
     var wake: () -> Void = {}
     /// What a key asks of the page, which knows where the picked part is.
@@ -46,12 +50,27 @@ final class MacStage: ObservableObject {
     var isHome: Bool { abs(settled.distance / home.distance - 1) < 0.01 && settled == home }
 
     func fit(_ size: CGSize, isLaptop: Bool) {
-        guard size.width > 1, size.height > 1, size != self.size || isLaptop != self.isLaptop || home == .rest else { return }
+        guard size.width > 1, size.height > 1, size != self.size || isLaptop != self.isLaptop || lid != fitted || home == .rest else { return }
         let wasHome = pose == home || home == .rest
         (self.size, self.isLaptop) = (size, isLaptop)
-        home = MacCamera.rest.fitted(MacModel.corners(isLaptop: isLaptop, lid: Self.lid), aspect: Float(size.width / size.height))
+        frame()
         if wasHome { (pose, settled, road) = (home, home, nil) }
         wake()
+    }
+    private func frame() {
+        home = MacCamera.rest.fitted(MacModel.corners(isLaptop: isLaptop, lid: lid), aspect: Float(size.width / size.height))
+        fitted = lid
+    }
+    /// The lid sets off, with nil, or has come to rest. The names wait for it as they do for the eye,
+    /// and the whole Mac is framed again if that is what was being looked at.
+    func tilt(_ degrees: Double?) {
+        guard let degrees else { isTilting = true; if !isMoving { isMoving = true }; return }
+        isTilting = false
+        let open = Float(degrees) * .pi / 180, wasHome = pose == home || road?.to == home
+        guard open != lid else { return settle() }
+        lid = open
+        if size.width > 1 { frame() }
+        if wasHome, !isHeld { travel(to: home) } else { wake(); settle() }
     }
 
     // MARK: Moving
@@ -60,7 +79,7 @@ final class MacStage: ObservableObject {
     func hold() { road = nil; isHeld = true; if !isMoving { isMoving = true } }
     func letGo() { isHeld = false; grip = nil; settle() }
     private func settle() {
-        guard road == nil, !isHeld else { return }
+        guard road == nil, !isHeld, !isTilting else { return }
         if settled != pose { settled = pose }
         if isMoving { isMoving = false }
     }
@@ -159,7 +178,7 @@ final class MacStage: ObservableObject {
     private func surface(_ p: CGPoint, _ things: [MacModel.Thing]) -> SIMD3<Float>? {
         guard let hit = under(p, things) else { return nil }
         let q = hit.from + hit.way * hit.t
-        return hit.thing.isOnLid ? (MacRenderer.lid(Self.lid) * SIMD4(q, 1)).xyz : q
+        return hit.thing.isOnLid ? (MacRenderer.lid(lid) * SIMD4(q, 1)).xyz : q
     }
     /// What is under a point of the picture, and which piece of it was met. A thing too small to hit gives way to the part it belongs to.
     func find(_ p: CGPoint, in things: [MacModel.Thing]) -> (spot: SensorSpot, place: Int?, piece: SIMD3<Float>)? {
@@ -171,7 +190,7 @@ final class MacStage: ObservableObject {
         return (hit.spot, wide >= 6 ? hit.place : nil, hit.middle)
     }
     private func under(_ p: CGPoint, _ things: [MacModel.Thing]) -> (t: Float, thing: MacModel.Thing, from: SIMD3<Float>, way: SIMD3<Float>)? {
-        let from = pose.eye, way = pose.ray(p, in: size), back = MacRenderer.lid(Self.lid).inverse
+        let from = pose.eye, way = pose.ray(p, in: size), back = MacRenderer.lid(lid).inverse
         let lidFrom = (back * SIMD4(from, 1)).xyz, lidWay = (back * SIMD4(way, 0)).xyz
         var best: (t: Float, thing: MacModel.Thing)?
         // From behind, one looks through the lid at what is under it.
@@ -236,7 +255,7 @@ struct MacSceneView: NSViewRepresentable {
 /// Draws the pictures on a thread of its own. Drawn from the main one, each picture
 /// woke the whole panel to look at its layout, which cost several times the picture.
 final class MacPainter: @unchecked Sendable {
-    private struct State { var shapes = MacShapes(), moment = MacMoment(), spin = [0.0, 0.0], isAlive = false }
+    private struct State { var shapes = MacShapes(), moment = MacMoment(), spin = [0.0, 0.0], isAlive = false, lid = MacStage.usual }
     private let queue = DispatchQueue(label: "sys-monitor.mac", qos: .userInitiated), lock = NSLock()
     private var state = State(), isAsked = false, drawn = 0, slowest = 0.0, shown = 0, shownAt = 0.0
     /// Counts what reaches the screen and not what was drawn. Only while a test looks.
@@ -275,6 +294,7 @@ final class MacPainter: @unchecked Sendable {
         paint()
     }
     func resized() { paint() }
+    func tilt(_ degrees: Double) { locked { state.lid = Float(degrees) * .pi / 180 }; paint() }
     /// Starts and stops the clock the fans and the wires go by.
     func run(_ on: Bool) {
         queue.async { [self] in
@@ -308,7 +328,7 @@ final class MacPainter: @unchecked Sendable {
             for i in 0..<2 where s.spin[i] > 0.01 { turns[i] = (turns[i] + gone * 2 * .pi / Motion.fanTime(pace: s.spin[i])).truncatingRemainder(dividingBy: 2 * .pi) }
         }
         var m = s.moment
-        (m.seconds, m.pulse, m.turns) = (Float(seconds), Float(pulse), SIMD2(Float(turns[0]), Float(turns[1])))
+        (m.seconds, m.pulse, m.turns, m.lid) = (Float(seconds), Float(pulse), SIMD2(Float(turns[0]), Float(turns[1])), s.lid)
         autoreleasepool {
             guard let d = layer.nextDrawable(), let work = renderer.picture(s.shapes, m, into: d.texture) else { return }
             if Self.isCounting {
@@ -327,6 +347,7 @@ final class MacPainter: @unchecked Sendable {
 final class MacSceneNSView: NSView {
     private let stage: MacStage
     private var painter: MacPainter?
+    private var follower: LidFollower?, open: Double?
     private var renderer: MacRenderer?
     private var shapes = MacShapes(), things: [MacModel.Thing] = [], moment = MacMoment()
     private var link: AnyObject?, clock: Timer?
@@ -352,7 +373,12 @@ final class MacSceneNSView: NSView {
         layerContentsRedrawPolicy = .never
         Self.current = self
         stage.wake = { [weak self] in self?.moved() }
-        if let metal { painter = MacPainter(metal) }
+        if let metal {
+            let p = MacPainter(metal), open = Double(stage.lid) * 180 / .pi
+            p.tilt(open)
+            painter = p
+            follower = LidFollower(at: open, draw: { [weak p] in p?.tilt($0) }, told: { [weak stage] in stage?.tilt($0) })
+        }
         if let r = Self.shared { attach(r) } else {
             // Making it ready takes a tenth of a second or more, so not here.
             Task.detached(priority: .userInitiated) { [weak self] in
@@ -390,13 +416,14 @@ final class MacSceneNSView: NSView {
     func close() {
         isClosed = true
         rest()
+        follower?.follow(.nothing, jumps: true)
         painter?.end()
         (painter, renderer) = (nil, nil)
     }
 
     func show(_ m: MacModel, isDark: Bool, lit: (part: Float, place: Float), isFocused: Bool, fans: [Double]) {
-        (shapes, things, flows) = (m.shapes, m.things, m.flows)
-        (moment.isDark, moment.part, moment.place, moment.dim, moment.lid) = (isDark, lit.part, lit.place, isFocused ? 0.55 : 0, MacStage.lid)
+        (shapes, things, flows, open) = (m.shapes, m.things, m.flows, m.isLaptop ? m.lid : nil)
+        (moment.isDark, moment.part, moment.place, moment.dim) = (isDark, lit.part, lit.place, isFocused ? 0.55 : 0)
         spin = (0..<2).map { fans.indices.contains($0) ? fans[$0] : 0 }
         stage.fit(bounds.size, isLaptop: m.isLaptop)
         touch()
@@ -422,6 +449,8 @@ final class MacSceneNSView: NSView {
 
     /// What is shown has changed: one picture is owed, and the clock runs or stops.
     private func touch() {
+        // Live it follows the real lid. A moment gone by has the lid it had, if that was kept.
+        follower?.follow(isOut || open == nil ? .nothing : isLive && SensorModel.fixture == nil ? .real : .at(open!), jumps: Motion.still)
         guard !isOut, renderer != nil else { painter?.run(false); return rest() }
         (moment.camera, moment.shell) = (stage.pose, stage.shell)
         painter?.show(shapes, moment, spin: spin, isAlive: isAlive)

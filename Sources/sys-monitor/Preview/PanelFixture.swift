@@ -83,6 +83,7 @@ enum PanelFixture {
         l.links.wifi = .init(isOn: true, id: "en0", signal: hot ? -52 : -74, noise: -96, rate: hot ? 1_200 : 144, channel: 149, width: 80, power: 16, band: "5 GHz")
         l.links.inputs = hot ? ["Travel Keyboard"] : []
         l.links.batteryAmps = hot ? 0.9 : -0.6
+        (l.links.lid, l.links.light, l.links.glow) = (hot ? 112 : 96, hot ? 420 : 12, .init(share: hot ? 0.8 : 0.3, nits: hot ? 460 : 60))
         l.graphicsWatts = hot ? 17.5 : 0.4
         return l
     }
