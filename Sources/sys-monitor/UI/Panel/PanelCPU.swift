@@ -4,7 +4,7 @@ import SwiftUI
 extension PanelRootView {
     var cpuSection: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.xs) {
-            SectionHeader(expanded: settings.expandedSections.contains(.cpu),
+            SectionHeader(expanded: settings.openSections.contains(.cpu),
                           onTap: { settings.toggleSection(.cpu) }) {
                 SectionName("CPU", ProcSort.cpu.symbol, DesignTokens.cpuTint)
                 Spacer()
@@ -19,7 +19,7 @@ extension PanelRootView {
                         : DesignTokens.severityColor(cpuSeverity))
                     .explain(cpuValueHint)
             }
-            .explain(PanelHints.cpuHeader(open: settings.expandedSections.contains(.cpu)))
+            .explain(PanelHints.cpuHeader(open: settings.openSections.contains(.cpu)))
             culpritLine(cpuCulprits, sort: .cpu, label: "CPU")
             // Sparkline carries "now + recent"; the per-core strip carries
             // distribution. The overall bar was a third encoding of "now"
@@ -33,7 +33,7 @@ extension PanelRootView {
             if settings.showPerCoreStrip {
                 CoreStrip(loads: cpuPerCore, calm: cpuSeverity == .normal, clusters: Self.clusters)
             }
-            if settings.expandedSections.contains(.cpu) {
+            if settings.openSections.contains(.cpu) {
                 CoreHeatmap(histories: store.snapshot.perCoreHistory,
                             clusters: Self.clusters)
                     // An expansion pushes its own divider a screenful away, so

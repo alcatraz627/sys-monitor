@@ -140,7 +140,7 @@ final class PanelController {
     func show(section: SettingsStore.PanelSection?, range: HistoryModel.Range? = nil, find name: String? = nil) {
         panelState.openedByLink = true
         if let range { history.range = range }
-        if let section { settings.expandedSections.insert(section) }
+        if let section { settings.openSection(section) }
         show()
         if let name {
             // A project's row names only its two largest apps, so a search there can miss this one.
@@ -196,7 +196,8 @@ final class PanelController {
                 panel?.contentMayHaveChanged(settling: true)
             }
         }
-        sectionFeed = settings.$expandedSections.dropFirst().sink { [weak self, weak panel] _ in
+        let opened = settings.$expandedSections.map { _ in () }.dropFirst(), over = settings.$sensorSections.map { _ in () }.dropFirst(), tab = settings.$listView.map { $0 == .sensors }.removeDuplicates().map { _ in () }.dropFirst()
+        sectionFeed = opened.merge(with: over, tab).sink { [weak self, weak panel] _ in
             // Published before the change lands, so wait for it.
             DispatchQueue.main.async {
                 self?.panelState.tight = false

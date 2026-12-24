@@ -30,6 +30,9 @@ Your Mac in 3D, with its case turned to glass. What a part is gives it its hue. 
 from blue for cool to red for hot, are only on what has a sensor. Each part has its own scale:
 a battery is hot at 45 degrees and a chip at 100, so the same colour means the same worry.
 
+The sections above keep a state of their own here: they start folded, and what you open over
+Sensors does not open on the other tabs.
+
 | In the drawing | What it shows |
 |---|---|
 | Blocks on the left half of the chip | Its cores. Each stands as tall as it is busy: gold for the fast ones, orange for the rest |

@@ -2,6 +2,12 @@
 
 Newest first. The version is in `VERSION`. `RELEASING.md` has the release steps.
 
+## 1.11.1 (2026-12-24)
+
+### Changed
+- Sensors remembers its own open sections and starts with none, so the Mac and its graphs have room. What you
+  keep open on the other tabs stays as it was.
+
 ## 1.11.0 (2026-12-24)
 
 ### New

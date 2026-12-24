@@ -22,7 +22,7 @@ extension PanelRootView {
 
     /// How the Mac is, in a word, with the day behind it.
     var daySection: some View {
-        let expanded = settings.expandedSections.contains(.day)
+        let expanded = settings.openSections.contains(.day)
         return VStack(alignment: .leading, spacing: DesignTokens.Space.xs) {
             HStack(spacing: DesignTokens.Space.xs) {
                 SectionHeader(expanded: expanded, onTap: { settings.toggleSection(.day) }) {

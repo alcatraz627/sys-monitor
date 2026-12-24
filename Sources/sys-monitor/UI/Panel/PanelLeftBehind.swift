@@ -24,7 +24,7 @@ extension PanelRootView {
     var leftoverSection: some View {
         let list = leftBehind
         if !list.isEmpty {
-            let expanded = settings.expandedSections.contains(.leftovers)
+            let expanded = settings.openSections.contains(.leftovers)
             VStack(alignment: .leading, spacing: DesignTokens.Space.xs) {
                 divider
                 SectionHeader(expanded: expanded, onTap: { settings.toggleSection(.leftovers) }) {

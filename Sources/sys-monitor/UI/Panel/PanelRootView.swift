@@ -142,7 +142,7 @@ struct PanelRootView: View {
         .padding(DesignTokens.Space.s)
         // Opening or closing a section moves everything below it, so the move
         // is animated for the eye to follow.
-        .animation(Motion.slow, value: settings.expandedSections)
+        .animation(Motion.slow, value: settings.openSections)
         // Every measurement changes with the size, so the views are made again.
         .id(settings.uiSize)
     }
