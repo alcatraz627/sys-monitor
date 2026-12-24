@@ -290,6 +290,8 @@ final class SensorModel: ObservableObject {
     /// The last ten minutes, whole, so that any moment of them can be drawn again. Kept
     /// while the app runs, so a tab opened again has a line to show. About half a megabyte.
     private(set) var past: [(at: TimeInterval, reading: SensorReading)] = []
+    /// The same ten minutes as the graphs want them.
+    private(set) var rows: [SensorRow] = []
     static let window: TimeInterval = 600
     /// Longer than this between two readings, and nothing was read in between.
     static let gap: TimeInterval = 7
@@ -359,24 +361,22 @@ final class SensorModel: ObservableObject {
         return b
     }
     /// The same over the day, for a whole part: the day keeps no figure for one sensor.
-    func line(_ s: SensorSpot, _ tile: Int?, day: [SensorMinute]?, now: Int) -> RingBuffer {
-        guard let day else { return line(s, tile) }
+    func line(_ s: SensorSpot, _ tile: Int?, day: [SensorMinute], now: Int) -> RingBuffer {
+        if span == .fine {
+            let fine = line(s, tile), end = past.last?.at ?? 0
+            guard tile == nil else { return fine }
+            // Before the page was opened there is still what was read by the minute.
+            var b = RingBuffer(windowSeconds: Self.window)
+            let early = Self.between(day, fine: past.map(\.at), end: end, now: now).compactMap { m, at in Self.value(s, in: m).map { HistoryPoint(timestamp: at, value: $0) } }
+            guard !early.isEmpty else { return fine }
+            for p in (early + fine.points).sorted(by: { $0.timestamp < $1.timestamp }) { b.append(p) }
+            return b
+        }
         var b = RingBuffer(windowSeconds: 86_400)
         guard tile == nil else { return b }
         var last: (slot: Int, at: Int, value: Double)?
         for m in day {
-            let v: Double? = {
-                switch s {
-                case .part(let p):      return m[p]
-                case .cooling:          return m[.cpu]
-                case .fan(let i):       return i < 2 ? m.fans[i] : nil
-                case .power:            return m.draw
-                case .socket(.magsafe): return m.input
-                case .memory:           return m.memory[3].flatMap { all in all > 0 ? m.memory.prefix(3).reduce(0) { $0 + ($1 ?? 0) } / all : nil }
-                default:                return nil
-                }
-            }()
-            guard let v else { continue }
+            guard let v = Self.value(s, in: m) else { continue }
             // One a column of the graph, the highest, or the line is as thick as a brush.
             let slot = Int(Double(m.at) / 280)
             if slot == last?.slot { if v > last!.value { last!.value = v; last!.at = m.at }; continue }
@@ -385,6 +385,26 @@ final class SensorModel: ObservableObject {
         }
         if let l = last { b.append(.init(timestamp: Double(l.at), value: l.value)) }
         return b
+    }
+    /// The minutes of the last ten that fall where nothing finer was read, with their time on the clock of the fine readings.
+    nonisolated static func between(_ day: [SensorMinute], fine: [TimeInterval], end: TimeInterval, now: Int) -> [(SensorMinute, TimeInterval)] {
+        day.suffix(12).compactMap { m in
+            let at = end - Double(now - m.at)
+            guard at > end - window, at < end, !fine.contains(where: { abs($0 - at) < 30 }) else { return nil }
+            return (m, at)
+        }
+    }
+    /// One figure of a whole part in a minute that was kept.
+    nonisolated static func value(_ s: SensorSpot, in m: SensorMinute) -> Double? {
+        switch s {
+        case .part(let p):      return m[p]
+        case .cooling:          return m[.cpu]
+        case .fan(let i):       return i < 2 ? m.fans[i] : nil
+        case .power:            return m.draw
+        case .socket(.magsafe): return m.input
+        case .memory:           return m.memory[3].flatMap { all in all > 0 ? m.memory.prefix(3).reduce(0) { $0 + ($1 ?? 0) } / all : nil }
+        default:                return nil
+        }
     }
     private var memo: (spot: SensorSpot, tile: Int?, at: TimeInterval?, line: RingBuffer)?
 
@@ -448,13 +468,16 @@ final class SensorModel: ObservableObject {
         if Self.fixture == nil { (l.links, l.graphics) = (r.levels.links, r.levels.graphics) } else { l = r.levels }
         r.levels = l
         past.append((t, r))
-        past.removeAll { $0.at < t - Self.window }
+        rows.append(SensorRow(r, at: t))
+        let old = past.prefix { $0.at < t - Self.window }.count
+        past.removeFirst(old)
+        rows.removeFirst(old)
         now = r
     }
 
     /// Ten made-up minutes that end in this reading, with a while when the tab was closed.
     private func fill(_ f: SensorReading) {
-        past = []
+        (past, rows) = ([], [])
         for i in 0...300 where !(150..<192).contains(i) {
             let wave = { (i: Int) in sin(Double(i) / 21) * 0.05 + sin(Double(i) / 6) * 0.015 - Double(300 - i) / 300 * 0.14 }, sway = wave(i) - wave(300)
             var r = f

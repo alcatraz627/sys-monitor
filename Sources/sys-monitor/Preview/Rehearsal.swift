@@ -60,6 +60,10 @@ enum Rehearsal {
             "textsize": { settings.uiSize = UISize(rawValue: $0) ?? .medium; wait(1.5) },   // as from Settings, with the panel open
             // The Mac's own zrecover, in place of the made-up answer.
             "realmine": { _ in MineModel.fixture = nil; MineModel.shared.look(now: Date().addingTimeInterval(60)); wait(2) },
+            // Turns the Mac by hand for this many seconds, sixty moves a second, and says what it cost.
+            "spin": { spin(Double($0) ?? 5, in: controller.window) },
+            // The app's own memory, as Activity Monitor counts it.
+            "memory": { _ in print(String(format: "  -> %.1f MB", footprint())) },
             // Points at a place, and turns the wheel there: "wheel 180,560,40".
             "hover": { point($0.split(separator: ",").compactMap { Double($0) }, in: controller.window) },
             "wheel": { point($0.split(separator: ",").compactMap { Double($0) }, in: controller.window) },
@@ -78,6 +82,31 @@ enum Rehearsal {
         return answer
     }
 
+    private static func scene(in v: NSView?) -> MacSceneNSView? {
+        guard let v else { return nil }
+        return v as? MacSceneNSView ?? v.subviews.lazy.compactMap { scene(in: $0) }.first
+    }
+    private static func spin(_ s: Double, in window: NSWindow?) {
+        guard let w = window, let v = scene(in: w.contentView) else { return print("  -> no 3D Mac") }
+        func send(_ kind: NSEvent.EventType, _ x: Double, _ y: Double) {
+            guard let e = NSEvent.mouseEvent(with: kind, location: v.convert(NSPoint(x: x, y: y), to: nil), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return }
+            switch kind { case .leftMouseDown: v.mouseDown(with: e); case .leftMouseUp: v.mouseUp(with: e); default: v.mouseDragged(with: e) }
+        }
+        let used = { () -> Double in var u = rusage(); getrusage(RUSAGE_SELF, &u); return Double(u.ru_utime.tv_sec + u.ru_stime.tv_sec) + Double(u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1e6 }
+        let c = used(), t = monoSeconds(), n = MacSceneNSView.drawn
+        _ = MacSceneNSView.slowest
+        send(.leftMouseDown, 100, 100)
+        var i = 0.0
+        while monoSeconds() - t < s { i += 1; send(.leftMouseDragged, 100 + i * 2, 100 + 20 * sin(i / 20)); wait(1 / 62) }
+        send(.leftMouseUp, 100, 100)
+        let gone = monoSeconds() - t
+        print(String(format: "  -> turning: %.2f%% of a core, %.0f pictures a second, slowest gap %.0f ms", (used() - c) / gone * 100, Double(MacSceneNSView.drawn - n) / gone, MacSceneNSView.slowest * 1000))
+    }
+    private static func footprint() -> Double {
+        var i = task_vm_info_data_t(), n = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        let ok = withUnsafeMutablePointer(to: &i) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(n)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &n) } }
+        return ok == KERN_SUCCESS ? Double(i.phys_footprint) / 1_048_576 : 0
+    }
     private static func point(_ n: [Double], in window: NSWindow?) {
         guard n.count >= 2, let w = window, let root = w.contentView else { return }
         let at = NSPoint(x: n[0], y: root.bounds.height - n[1])

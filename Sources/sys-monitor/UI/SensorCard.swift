@@ -136,6 +136,7 @@ struct SensorFacts: Equatable {
 struct SensorCard: View {
     let facts: SensorFacts, line: RingBuffer, tint: Color
     static let width: CGFloat = 178
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4.pt) {
@@ -147,7 +148,7 @@ struct SensorCard: View {
             if line.count > 1 {
                 Canvas { c, size in
                     let p = line.points, low = p.map(\.value).min() ?? 0, high = max(p.map(\.value).max() ?? 1, low + 1e-6)
-                    GraphLook.neon.draw(Trace(points: p.map { ($0.timestamp, ($0.value - low) / (high - low) * 0.8 + 0.1) }, end: p.last!.timestamp, window: line.windowSeconds, gap: SensorModel.gap), in: &c, size: size, tint: tint)
+                    (scheme == .dark ? GraphLook.neon : .area).draw(Trace(points: p.map { ($0.timestamp, ($0.value - low) / (high - low) * 0.8 + 0.1) }, end: p.last!.timestamp, window: line.windowSeconds, gap: SensorModel.gap), in: &c, size: size, tint: tint)
                 }
                 .frame(height: 18.pt)
             }
@@ -191,6 +192,8 @@ struct SensorCard: View {
 struct MacLabels: View {
     let model: MacModel, reading: SensorReading, camera: MacCamera, zoom: Float
     let spot: SensorSpot
+    /// The card says the picked part's name, so it is not said twice.
+    var hasCard = false
     /// Where the card is, which no label may be under.
     let taken: [CGRect]
 
@@ -218,6 +221,7 @@ struct MacLabels: View {
         var seen = Set<SensorSpot>()
         for s in names where seen.insert(s).inserted {
             if case .core = s { continue }
+            if hasCard, s == spot { continue }
             // A part of many pieces is named on the piece nearest the middle of the picture.
             let places = model.things.filter { $0.spot == s && $0.place.map { $0 < 0 } ?? true || $0.spot == s && [.part(.battery), .part(.ssd)].contains(s) }
                 .compactMap { t -> CGPoint? in

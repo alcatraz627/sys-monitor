@@ -28,7 +28,7 @@ final class MacStage: ObservableObject {
     private var road: (from: MacCamera, to: MacCamera, start: TimeInterval)?
     private(set) var isHeld = false
     private var size = CGSize(width: 344.pt, height: 286.pt)
-    private var isLaptop = true
+    private(set) var isLaptop = true
     private var home = MacCamera.rest
     static let lid: Float = 1.885
     /// Asks the view for a picture.
@@ -37,7 +37,7 @@ final class MacStage: ObservableObject {
     enum Ask { case near, back, nearer, farther }
     var ask: (Ask) -> Void = { _ in }
     /// As when the panel is opened: the whole Mac, from the front.
-    func reset() { (pose, settled, road, isHeld, isMoving) = (home, home, nil, false, false) }
+    func reset() { MacModel.forget(); (pose, settled, road, isHeld, isMoving) = (home, home, nil, false, false) }
 
     /// 1 for the whole Mac, and more the closer the eye is.
     var zoom: Float { home.distance / settled.distance }
@@ -115,9 +115,10 @@ final class MacStage: ObservableObject {
     }
     func turn(by yaw: Float, _ pitch: Float) { var c = road?.to ?? pose; c.yaw += yaw; c.pitch += pitch; travel(to: c) }
 
+    var isTravelling: Bool { road != nil }
     /// Moves along the road. True while there is more of it.
     func advance(_ now: TimeInterval) -> Bool {
-        guard let r = road else { return isHeld }
+        guard let r = road else { return false }
         let t = Float(min(max((now - r.start) / (Motion.slowTime * 1.6), 0), 1)), eased = 1 - pow(1 - t, 3)
         pose = r.from.towards(r.to, eased)
         if t >= 1 { (pose, road) = (r.to, nil); settle(); return false }
@@ -133,7 +134,9 @@ final class MacStage: ObservableObject {
         let from = pose.eye, way = pose.ray(p, in: size), back = MacRenderer.lid(Self.lid).inverse
         let lidFrom = (back * SIMD4(from, 1)).xyz, lidWay = (back * SIMD4(way, 0)).xyz
         var best: (t: Float, thing: MacModel.Thing)?
-        for s in things {
+        // From behind, one looks through the lid at what is under it.
+        let isBehind = lidFrom.y < 0
+        for s in things where !(s.isOnLid && isBehind) {
             // A little is added round small things, so that a near miss counts.
             let slack = Float(3 / max(pose.scale(at: s.middle, in: size), 0.01)), extra = SIMD3<Float>(repeating: min(slack, 2))
             guard let t = MacCamera.hit(s.isOnLid ? lidFrom : from, s.isOnLid ? lidWay : way, middle: s.middle, size: s.size + extra), t < best?.t ?? .infinity else { continue }
@@ -195,24 +198,89 @@ struct MacSceneView: NSViewRepresentable {
     static func dismantleNSView(_ v: MacSceneNSView, coordinator: ()) { v.close() }
 }
 
+/// Draws the pictures on a thread of its own. Drawn from the main one, each picture
+/// woke the whole panel to look at its layout, which cost several times the picture.
+final class MacPainter: @unchecked Sendable {
+    private struct State { var shapes = MacShapes(), moment = MacMoment(), spin = [0.0, 0.0], isAlive = false }
+    private let queue = DispatchQueue(label: "sys-monitor.mac", qos: .userInitiated), lock = NSLock()
+    private var state = State(), isAsked = false, drawn = 0, slowest = 0.0
+    // Only on the queue.
+    private var renderer: MacRenderer?, clock: DispatchSourceTimer?
+    private var last = 0.0, seconds = 0.0, pulse = 0.0, turns = [0.0, 0.0]
+    private let layer: CAMetalLayer
+    /// Pictures a second while nobody touches it. The fans and the wires need no more.
+    static let rate = 15.0
+
+    init(_ layer: CAMetalLayer) { self.layer = layer }
+    private func locked<T>(_ body: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return body() }
+    var count: Int { locked { drawn } }
+    /// The longest wait between two pictures since this was last asked.
+    var longest: Double { locked { defer { slowest = 0 }; return slowest } }
+
+    func begin(_ r: MacRenderer) { queue.async { [self] in renderer = r } }
+    func end() { queue.async { [self] in clock?.cancel(); (clock, renderer) = (nil, nil) } }
+
+    func show(_ shapes: MacShapes, _ moment: MacMoment, spin: [Double], isAlive: Bool) {
+        locked { (state.shapes, state.moment, state.spin, state.isAlive) = (shapes, moment, spin, isAlive) }
+        paint()
+    }
+    func look(_ camera: MacCamera, shell: Float) { locked { (state.moment.camera, state.moment.shell) = (camera, shell) }; paint() }
+    /// Starts and stops the clock the fans and the wires go by.
+    func run(_ on: Bool) {
+        queue.async { [self] in
+            if !on { clock?.cancel(); clock = nil; return }
+            guard clock == nil else { return }
+            let t = DispatchSource.makeTimerSource(queue: queue)
+            t.schedule(deadline: .now(), repeating: 1 / Self.rate, leeway: .milliseconds(8))
+            t.setEventHandler { [weak self] in self?.draw() }
+            t.resume()
+            clock = t
+        }
+    }
+    /// One picture, soon. Asked again before it is drawn, there is still only one.
+    private func paint() {
+        guard locked({ defer { isAsked = true }; return !isAsked }) else { return }
+        queue.async { [self] in draw() }
+    }
+    private func draw() {
+        let s = locked { () -> State in isAsked = false; return state }
+        guard let renderer else { return }
+        let now = monoSeconds(), gone = min(now - last, 0.1)
+        locked { if now - last < 0.5 { slowest = max(slowest, now - last) } }
+        last = now
+        if s.isAlive {
+            seconds = (seconds + gone).truncatingRemainder(dividingBy: 1_000)
+            pulse = (pulse + gone * 0.45).truncatingRemainder(dividingBy: 1)
+            for i in 0..<2 where s.spin[i] > 0.01 { turns[i] = (turns[i] + gone * (0.8 + s.spin[i] * 2.6)).truncatingRemainder(dividingBy: 2 * .pi) }
+        }
+        var m = s.moment
+        (m.seconds, m.pulse, m.turns) = (Float(seconds), Float(pulse), SIMD2(Float(turns[0]), Float(turns[1])))
+        autoreleasepool {
+            guard let d = layer.nextDrawable(), let work = renderer.picture(s.shapes, m, into: d.texture) else { return }
+            work.present(d)
+            work.commit()
+            locked { drawn += 1 }
+        }
+    }
+}
+
 final class MacSceneNSView: NSView {
     private let stage: MacStage
+    private var painter: MacPainter?
     private var renderer: MacRenderer?
     private var shapes = MacShapes(), things: [MacModel.Thing] = [], moment = MacMoment()
     private var link: AnyObject?, clock: Timer?
-    private var last: TimeInterval = 0
-    private var needsPicture = true
-    private var isClosed = false
-    private var spin = [Double](repeating: 0, count: 2)
+    private var isClosed = false, flows = false
+    private var spin = [0.0, 0.0]
     var onHover: ((spot: SensorSpot, place: Int?)?, CGPoint?) -> Void = { _, _ in }
     var onPick: ((spot: SensorSpot, place: Int?)?, Int) -> Void = { _, _ in }
     var scrollZooms = true
     var isLive = true
     var isSeen = true
-    /// Pictures a second while nobody touches it. The fans and the wires need no more.
-    static let idleRate = 20.0, handRate = 60.0
-    /// How many pictures were drawn, for the tests.
-    private(set) static var drawn = 0
+    /// How many pictures were drawn, and the longest wait between two, for the tests.
+    static var drawn: Int { current?.painter?.count ?? 0 }
+    static var slowest: Double { current?.painter?.longest ?? 0 }
+    private static weak var current: MacSceneNSView?
     /// One for every view that is up, and gone with the last of them.
     private static weak var shared: MacRenderer?
 
@@ -220,7 +288,10 @@ final class MacSceneNSView: NSView {
         self.stage = stage
         super.init(frame: .zero)
         wantsLayer = true
-        stage.wake = { [weak self] in self?.touch() }
+        layerContentsRedrawPolicy = .never
+        Self.current = self
+        stage.wake = { [weak self] in self?.moved() }
+        if let metal { painter = MacPainter(metal) }
         if let r = Self.shared { attach(r) } else {
             // Making it ready takes a tenth of a second or more, so not here.
             Task.detached(priority: .userInitiated) { [weak self] in
@@ -238,7 +309,7 @@ final class MacSceneNSView: NSView {
 
     override func makeBackingLayer() -> CALayer {
         let l = CAMetalLayer()
-        (l.pixelFormat, l.isOpaque, l.framebufferOnly, l.maximumDrawableCount) = (MacRenderer.format, false, true, 2)
+        (l.pixelFormat, l.isOpaque, l.framebufferOnly, l.maximumDrawableCount) = (MacRenderer.format, false, true, 3)
         l.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
         l.allowsNextDrawableTimeout = true
         return l
@@ -251,20 +322,20 @@ final class MacSceneNSView: NSView {
     private func attach(_ r: MacRenderer) {
         renderer = r
         metal?.device = r.device
+        painter?.begin(r)
         resize()
-        touch()
         if !stage.isReady { stage.isReady = true }
     }
     func close() {
         isClosed = true
         rest()
-        renderer = nil
-        metal?.device = nil
+        painter?.end()
+        (painter, renderer) = (nil, nil)
     }
 
     func show(_ m: MacModel, isDark: Bool, lit: (part: Float, place: Float), isFocused: Bool, fans: [Double]) {
-        (shapes, things) = (m.shapes, m.things)
-        (moment.isDark, moment.part, moment.place, moment.dim) = (isDark, lit.part, lit.place, isFocused ? 0.55 : 0)
+        (shapes, things, flows) = (m.shapes, m.things, m.flows)
+        (moment.isDark, moment.part, moment.place, moment.dim, moment.lid) = (isDark, lit.part, lit.place, isFocused ? 0.55 : 0, MacStage.lid)
         spin = (0..<2).map { fans.indices.contains($0) ? fans[$0] : 0 }
         stage.fit(bounds.size, isLaptop: m.isLaptop)
         touch()
@@ -272,69 +343,59 @@ final class MacSceneNSView: NSView {
 
     override func setFrameSize(_ s: NSSize) { super.setFrameSize(s); resize() }
     override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); resize() }
+    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); resize() }
     private func resize() {
         guard let metal, bounds.width > 1 else { return }
-        let scale = window?.backingScaleFactor ?? 2
-        (metal.contentsScale, metal.drawableSize) = (scale, CGSize(width: (bounds.width * scale).rounded(), height: (bounds.height * scale).rounded()))
-        stage.fit(bounds.size, isLaptop: true)
+        let scale = window?.backingScaleFactor ?? 2, size = CGSize(width: (bounds.width * scale).rounded(), height: (bounds.height * scale).rounded())
+        if metal.contentsScale != scale { metal.contentsScale = scale }
+        if metal.drawableSize != size { metal.drawableSize = size }
+        stage.fit(bounds.size, isLaptop: stage.isLaptop)
         touch()
     }
 
     // MARK: Drawing
 
     private var isOut: Bool { isClosed || !isSeen || window == nil }
-    private var isAlive: Bool { isLive && !Motion.still && renderer != nil }
-    /// Something changed: one picture is owed.
-    func touch() { needsPicture = true; run() }
+    /// Something turns, or something flows. A Mac at rest is drawn once and left alone.
+    private var isAlive: Bool { isLive && !Motion.still && (spin.contains { $0 > 0.01 } || flows) }
 
-    private func run() {
-        guard !isOut, renderer != nil else { return rest() }
-        if link == nil, clock == nil {
-            last = monoSeconds()
-            if #available(macOS 14, *) {
-                let l = displayLink(target: self, selector: #selector(step))
-                l.add(to: .main, forMode: .common)
-                link = l
-            } else {
-                let t = Timer(timeInterval: 1 / Self.handRate, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.step() } }
-                t.tolerance = 0.002
-                RunLoop.main.add(t, forMode: .common)
-                clock = t
-            }
-        }
-        pace()
+    /// What is shown has changed: one picture is owed, and the clock runs or stops.
+    private func touch() {
+        guard !isOut, renderer != nil else { painter?.run(false); return rest() }
+        (moment.camera, moment.shell) = (stage.pose, stage.shell)
+        painter?.show(shapes, moment, spin: spin, isAlive: isAlive)
+        painter?.run(isAlive)
     }
-    private func pace() {
-        guard #available(macOS 14, *), let l = link as? CADisplayLink else { return }
-        let hz = Float(stage.isMoving || needsPicture ? Self.handRate : Self.idleRate)
-        if l.preferredFrameRateRange.preferred != hz { l.preferredFrameRateRange = .init(minimum: hz * 0.6, maximum: hz, preferred: hz) }
+    /// The eye has moved, or is on its way somewhere.
+    private func moved() {
+        guard !isOut, renderer != nil else { return rest() }
+        if stage.isTravelling { travel() } else { painter?.look(stage.pose, shell: stage.shell) }
+    }
+    private func travel() {
+        guard link == nil, clock == nil else { return }
+        if #available(macOS 14, *) {
+            let l = displayLink(target: self, selector: #selector(step))
+            l.preferredFrameRateRange = .init(minimum: 48, maximum: 60, preferred: 60)
+            l.add(to: .main, forMode: .common)
+            link = l
+        } else {
+            let t = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.step() } }
+            t.tolerance = 0.002
+            RunLoop.main.add(t, forMode: .common)
+            clock = t
+        }
     }
     private func rest() {
         if #available(macOS 14, *) { (link as? CADisplayLink)?.invalidate() }
         clock?.invalidate()
         (link, clock) = (nil, nil)
     }
-
+    /// One step of the way, while the eye travels by itself.
     @objc private func step() {
-        guard !isOut, let renderer, let metal else { return rest() }
-        let now = monoSeconds(), gone = min(now - last, 0.1), moving = stage.advance(now)
-        guard moving || needsPicture || isAlive else { return rest() }
-        // Between two pictures nobody is waiting for, on a Mac whose clock runs faster than asked.
-        guard moving || needsPicture || gone >= 0.8 / Self.idleRate else { return }
-        last = now
-        if isAlive {
-            moment.seconds = Float((Double(moment.seconds) + gone).truncatingRemainder(dividingBy: 1_000))
-            moment.pulse = (moment.pulse + Float(gone) * 0.45).truncatingRemainder(dividingBy: 1)
-            for i in 0..<2 where spin[i] > 0.01 { moment.turns[i] = (moment.turns[i] + Float(gone * (0.8 + spin[i] * 2.6))).truncatingRemainder(dividingBy: 2 * .pi) }
-        }
-        (moment.camera, moment.lid, moment.shell) = (stage.pose, MacStage.lid, stage.shell)
-        renderer.load(shapes)
-        guard let d = metal.nextDrawable(), let work = renderer.draw(moment, into: d.texture) else { return }
-        work.present(d)
-        work.commit()
-        needsPicture = false
-        Self.drawn += 1
-        pace()
+        guard !isOut else { return rest() }
+        let goesOn = stage.advance(monoSeconds())
+        painter?.look(stage.pose, shell: stage.shell)
+        if !goesOn { rest() }
     }
 
     // MARK: The hand

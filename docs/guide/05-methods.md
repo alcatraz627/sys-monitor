@@ -47,6 +47,10 @@ counts in thousands, as Finder does. Memory counts in 1024s, as Activity Monitor
 
 ## Power and heat
 
+Temperatures, fans and the whole Mac's watts come from the controller that runs the fans.
+In the background every second sensor of a large part is read each minute, and the others the
+minute after. A day takes 184 KB and never more.
+
 Watts come from the chip's own energy counters. The battery and the heat level come from
 macOS. Power for one process is what the kernel charges it for.
 

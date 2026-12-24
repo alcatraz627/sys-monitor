@@ -96,6 +96,40 @@ struct SensorMinute: Equatable, Sendable {
     func high(_ p: SensorReading.Part) -> Double? { highs[SensorReading.Part.allCases.firstIndex(of: p)!] }
 }
 
+/// One reading as the graphs want it: worked out once, when it is taken, and not again for every picture.
+struct SensorRow: Equatable, Sendable {
+    /// Seconds, on whichever clock the rows beside it use.
+    var at: Double
+    /// In the order of `SensorReading.Part.allCases`.
+    var heat: [Double?]
+    /// Of their full speed, all fans together.
+    var fans: Double?
+    var fast: Double?, even: Double?
+    var graphics: Double?, neural: Double?, draw: Double?, input: Double?
+    /// Shares of all sensors, 0 to 100: cool, warm, hot, asleep.
+    var bands: [Double]?
+
+    private static func shares(_ n: [Int]) -> [Double]? { let sum = n.reduce(0, +); return sum > 0 ? n.map { Double($0) / Double(sum) * 100 } : nil }
+    init(_ r: SensorReading, at: Double) {
+        self.at = at
+        heat = SensorReading.Part.allCases.map { r.heat[$0]?.average }
+        fans = r.fans.isEmpty ? nil : r.fans.reduce(0) { $0 + $1.share } / Double(r.fans.count)
+        if !r.levels.cores.isEmpty { (fast, even) = CoreCluster.split(r.levels.cores) }
+        (graphics, neural, draw, input) = (r.levels.graphicsWatts, r.levels.neural, r.draw, r.input)
+        var m = SensorMinute()
+        m.take(r)
+        bands = Self.shares(m.bands)
+    }
+    /// `most` is the full speed of each fan.
+    init(_ m: SensorMinute, at: Double, most: [Double]) {
+        self.at = at
+        (heat, fast, even, draw, input) = (m.averages, m.fast, m.even, m.draw, m.input)
+        let f = zip(m.fans, most).compactMap { v, top in v.map { min($0 / max(top, 1), 1) } }
+        fans = f.isEmpty ? nil : f.reduce(0, +) / Double(f.count)
+        bands = Self.shares(m.bands)
+    }
+}
+
 extension SensorReading.Part {
     /// What is cool and what is hot for each part. A battery at 45 is as far gone as a chip at 100.
     var scale: ClosedRange<Double> {
@@ -198,7 +232,7 @@ final class SensorKeeper: @unchecked Sendable {
     private static func used() -> Double { Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) / 1e6 }
 
     /// Called once a minute by the history, on its own queue.
-    func tick(memory: MemoryRaw) {
+    func tick(memory: MemoryRaw, apart: Double = 45) {
         guard SensorReader.isThere else { return }
         let start = Self.used(), battery = BatterySampler().read(), now = monoSeconds()
         isSlowed = Self.isCostly(costs, already: isSlowed)
@@ -206,7 +240,7 @@ final class SensorKeeper: @unchecked Sendable {
         if reason != .unsaved || why != nil { reason = why }
         guard pace != .off else { isFirst = true; before = []; return }
         // A little early counts: the tick has some play.
-        guard now - last > (pace == .slow ? 285 : 45) else { return }
+        guard now - last > (pace == .slow ? 285 : apart) else { return }
         if now - last > 400 { isFirst = true }
         last = now
         half ^= 1

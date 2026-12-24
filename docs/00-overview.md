@@ -75,7 +75,9 @@ main thread (AppKit + SwiftUI)                 background serial queue
 | `Command.swift` | Runs a system command with a time limit |
 | `ZrecoverLog.swift` | What the safeguard stopped, for the day chart |
 | `Mine.swift` | zrecover's `mine`: its answer, its commands, when it is asked; whose turn the screen is |
-| `Sensors.swift` | Temperatures, fans and watts from the SMC, read only while the Sensors tab shows |
+| `Sensors.swift` | Temperatures, fans and watts from the SMC, every two seconds while the Sensors tab shows |
+| `SensorMinutes.swift` | The same once a minute in the background: the rules for when, the record, the file and what it costs |
+| `SensorLinks.swift` | Ports, charger, radios, graphics use and which core is of which kind, none of which needs a permission |
 | `Safeguard.swift` | zrecover's log, limits and commands: parsing, wording, the model its two screens share |
 | `Ports.swift` | Which ports a process listens on |
 | `Pauser.swift` | What may be paused and in what order; what is paused now, kept on disk |
@@ -108,7 +110,11 @@ main thread (AppKit + SwiftUI)                 background serial queue
 | `Preview/` | Pictures of every state, of changes as they happen (`MotionProbe`), and the app in use by key and click (`Rehearsal`) |
 | `DaySection.swift` | The top line, the strip of the day, and the chart under it |
 | `MineView.swift` | The Mine tab: the switch, the time it ends, the hours ahead |
-| `SensorsView.swift` | The Sensors tab: what is pointed at, its figure and its ten minutes |
+| `SensorsView.swift` | The Sensors tab: the 3D Mac, the line under it and its graphs |
+| `SensorCard.swift` | The card about a part, and the names on the Mac |
+| `SensorGraphs.swift` | The stacked graphs and the lanes of heat |
+| `Mac3D/` | The Mac itself: its parts, the eye, the hand on it, and the drawing with Metal |
+| `MacDrawing.swift` | The flat Mac, for one without Metal |
 | `MacDrawing.swift` | The open Mac: where each part is, how it is drawn, the close-up, the fan blades |
 | `SafeguardView.swift` | The panel's Safeguard list |
 | `ProcessRows.swift` | Filter, order and cut the list, once per reading |

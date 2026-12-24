@@ -113,7 +113,7 @@ struct PanelRootView: View {
                 .frame(maxHeight: sectionsHeight)
                 .layoutPriority(1)
                 divider
-                processSection.frame(minHeight: 270.pt)
+                processSection.frame(minHeight: view == .sensors ? 350.pt : 270.pt)
             } else {
                 sections
                 divider

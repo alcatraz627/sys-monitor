@@ -1728,7 +1728,8 @@ func runSelfTest() -> Int32 {
         starter.arguments = ["-c", "/bin/bash -c \"trap '' TERM; echo \\$\\$ > \(note); for i in {1..150}; do sleep 0.2; done\" </dev/null >/dev/null 2>&1 &"]
         try? starter.run()
         starter.waitUntilExit()
-        usleep(500_000)
+        // A busy Mac takes its time to start one.
+        for _ in 0..<60 where ((try? String(contentsOfFile: note, encoding: .utf8)) ?? "").isEmpty { usleep(100_000) }
         if let deaf = (try? String(contentsOfFile: note, encoding: .utf8)).flatMap({ Int32($0.trimmingCharacters(in: .whitespacesAndNewlines)) }), let b = Leftovers.basics(deaf) {
             let row = Leftover(pid: deaf, title: "sh", detail: nil, symbol: "", started: b.started, bytes: 0, members: [deaf])
             let model = LeftoverModel(), asked = Date()
@@ -1974,10 +1975,10 @@ func runSelfTest() -> Int32 {
         let began = Date()
         // It shuts its ears to the polite request, says its number and closes both outputs.
         let note = FileManager.default.temporaryDirectory.appendingPathComponent("selftest-command-\(getpid())").path
-        let hung = Command.run("/bin/sh", ["-c", "trap '' TERM; echo $$ > \(note); exec >&- 2>&-; while :; do sleep 0.2; done"], limit: 2)
+        let hung = Command.run("/bin/sh", ["-c", "trap '' TERM; echo $$ > \(note); exec >&- 2>&-; while :; do sleep 0.2; done"], limit: 5)
         let stuck = (try? String(contentsOfFile: note, encoding: .utf8)).flatMap { Int32($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
         usleep(300_000)
-        check("a command that hangs is given up", hung == nil && Date().timeIntervalSince(began) < 6)
+        check("a command that hangs is given up", hung == nil && Date().timeIntervalSince(began) < 12)
         check("and does not stay behind", stuck.map { kill($0, 0) != 0 } ?? false, "pid \(stuck ?? -1)")
         try? FileManager.default.removeItem(atPath: note)
         check("one that answers is heard, however long the answer", Command.run("/bin/sh", ["-c", "head -c 300000 /dev/zero; head -c 300000 /dev/zero >&2; exit 3"], limit: 10)

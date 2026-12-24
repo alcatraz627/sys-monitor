@@ -57,6 +57,8 @@ final class MacRenderer: @unchecked Sendable {
     private let writes: MTLDepthStencilState, reads: MTLDepthStencilState
     private var buffers: [String: MTLBuffer] = [:]
     private var shapes = MacShapes()
+    /// Two views share it for a moment while one takes the other's place, each on a thread of its own.
+    private let turn = NSLock()
     private var colors: MTLTexture?, depths: MTLTexture?
 
     /// Nil on a Mac without Metal, or when the instructions do not compile.
@@ -91,7 +93,11 @@ final class MacRenderer: @unchecked Sendable {
         (self.device, self.queue, writes, reads) = (device, queue, w, r)
     }
 
-    func load(_ s: MacShapes) {
+    func picture(_ s: MacShapes, _ m: MacMoment, into out: MTLTexture) -> MTLCommandBuffer? {
+        turn.withLock { load(s); return draw(m, into: out) }
+    }
+
+    private func load(_ s: MacShapes) {
         guard s != shapes else { return }
         func keep<T: Equatable>(_ name: String, _ new: [T], _ old: [T]) {
             guard new != old else { return }
@@ -122,7 +128,7 @@ final class MacRenderer: @unchecked Sendable {
     }
 
     /// One picture into a texture. The buffer comes back so the caller can show it or wait for it.
-    func draw(_ m: MacMoment, into out: MTLTexture) -> MTLCommandBuffer? {
+    private func draw(_ m: MacMoment, into out: MTLTexture) -> MTLCommandBuffer? {
         guard targets(out.width, out.height), let work = queue.makeCommandBuffer() else { return nil }
         let pass = MTLRenderPassDescriptor()
         let c = pass.colorAttachments[0]!
@@ -133,7 +139,7 @@ final class MacRenderer: @unchecked Sendable {
         let eye = m.camera.eye
         var world = World(view: m.camera.matrix(Float(out.width) / Float(max(out.height, 1))), lid: Self.lid(m.lid), eye: SIMD4(eye, 1),
                           clock: SIMD4(m.seconds, m.turns.x, m.turns.y, m.pulse), pick: SIMD4(m.part, m.place, m.dim, 0),
-                          look: SIMD4(m.isDark ? 1 : 0, m.shell, Float(max(out.width, 1)) > 900 ? 1.5 : 1, 0))
+                          look: SIMD4(m.isDark ? 1 : 0, m.shell, Float(max(out.width, 1)) > 900 ? 1.5 : 1, eye.z < Self.hinge.z ? 0.25 + 0.45 * m.shell : 1))
         e.setVertexBytes(&world, length: MemoryLayout<World>.stride, index: 1)
         e.setFragmentBytes(&world, length: MemoryLayout<World>.stride, index: 1)
         e.setFragmentBytes(shapes.display, length: MemoryLayout<Float>.stride * shapes.display.count, index: 3)
@@ -164,10 +170,9 @@ final class MacRenderer: @unchecked Sendable {
 
     /// A picture kept as an image, for the tests and for a view being drawn to a file.
     func picture(_ s: MacShapes, _ m: MacMoment, width: Int, height: Int) -> CGImage? {
-        load(s)
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Self.format, width: width, height: height, mipmapped: false)
         (d.usage, d.storageMode) = ([.renderTarget, .shaderRead], .shared)
-        guard let out = device.makeTexture(descriptor: d), let work = draw(m, into: out) else { return nil }
+        guard let out = device.makeTexture(descriptor: d), let work = picture(s, m, into: out) else { return nil }
         work.commit()
         work.waitUntilCompleted()
         var bytes = [UInt8](repeating: 0, count: width * height * 4)

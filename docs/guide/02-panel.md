@@ -26,34 +26,41 @@ at the same moment. The line at the foot of the panel says what is under the poi
 
 ## Sensors
 
-Your Mac with its lid open and its keyboard off. Every square, chip and battery cell has the
-colour of its own warmth, from blue for cool to red for hot. Each part has its own scale: a
-battery is hot at 45 degrees and a chip at 100, so the same colour means the same worry.
+Your Mac in 3D, with its case turned to glass. What a part is gives it its hue. Heat colours,
+from blue for cool to red for hot, are only on what has a sensor. Each part has its own scale:
+a battery is hot at 45 degrees and a chip at 100, so the same colour means the same worry.
 
 | In the drawing | What it shows |
 |---|---|
-| CPU, GPU, Power, Board | A square a sensor, with the average above. The one with a white corner is the hottest |
-| The thin row under the GPU | The rest of the chip |
-| Teal blocks beside them | Memory. They fill as it is used |
-| SSD, with a line under it | Storage and its warmth, and how full the disk is |
-| The screen | Fifteen places on the display |
-| Battery | Three pairs of cells. They empty as the charge goes down |
-| Fans | Turns a minute. The ring is full at full speed |
-| A square with a line through it | A sensor that is asleep |
+| Blocks on the left half of the chip | Its cores. Each stands as tall as it is busy: gold for the fast ones, orange for the rest |
+| Blocks on the right half | The graphics cores. macOS gives one figure for all of them, so they rise together |
+| Rows of beads | The sensors, one bead each. The tall one is the hottest, a grey one is asleep |
+| Striped chips at the sides | Memory: blue for the system, teal for apps, violet for what is squeezed |
+| Two chips under the fans | Storage, lit as far as the disk is full |
+| The screen | Fifteen sensors blended into one map, with a line at each step of heat |
+| Battery | Six cells, filled to the charge |
+| Fans | They turn while the real ones do. The bright ring is full at full speed |
+| Plugs and cables | What is connected now, with a coloured wire for each thing it carries |
+| Rings at the hinge | Wi-Fi, stronger with a better signal |
+| Beats along a wire | Power, disk or picture flowing there now. A wire that is only lit has no reading |
 
 | Do this | To |
 |---|---|
-| Point at a part | See its figure, and the last ten minutes of it |
-| Press a part, Return, or spread two fingers | Go close, where each square shows its own figure |
-| Press a square close up, or ← and → | Follow that one sensor in the graph |
-| Press again, Esc, pinch, or the button by the name | Step back. A sensor you follow stays followed |
-| The cross by the figure | Follow the whole part again |
-| ↑ and ↓ | Go from part to part |
-| Point at a graph | See the whole Mac as it was at that moment. It is blank for a time nothing was read |
+| Drag | Turn the Mac. With ⇧, slide it |
+| Scroll or pinch | Go closer or back out. Names come first, then figures, then each sensor's own |
+| Point at a part | Open its card |
+| Press a part | Stay with it. Esc or a press beside the Mac lets go |
+| Press twice beside the Mac, or 0 | See the whole Mac again |
+| Point at a graph | See the whole Mac as it was at that moment |
+| Press a band or a lane in a graph | Pick the part it is about |
+| 10 min or 24 h | Look back at this visit, or at the day |
 
-The parts are placed as in a MacBook Pro. The Mac does not say which sensor of a chip sits
-where, so the squares stand in the order it lists them. Sensors are read every two seconds,
-and only while this tab can be seen, so a graph has a gap for the time it was not.
+The day is read once a minute while the Mac is awake and unlocked, also with the panel closed.
+It stops in Low Power Mode and at 10% charge, and slows down below 20%. The last graph shows
+what that reading costs. It keeps a figure for each part, not for each sensor.
+
+The layout is an illustration, and the chip is drawn larger than it is. The Mac does not say
+which sensor sits where, so they stand in the order it lists them.
 
 ## Its height
 

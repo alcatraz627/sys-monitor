@@ -1,6 +1,120 @@
 import Combine
 import SwiftUI
 
+/// The graphs under the Mac, each made of the same readings. They are drawn again for
+/// a new reading or another choice, and for nothing else the panel does.
+struct SensorGraphs: View, Equatable {
+    struct Key: Equatable { var at: TimeInterval?, minute: UInt32?, count: Int, span: SensorSpan, spot: SensorSpot, place: Int?, cost: String, isDark: Bool, size: CGFloat }
+    let model: SensorModel, day: [SensorMinute], now: Int, cost: String, key: Key
+    let pick: (SensorSpot) -> Void
+    static func == (a: Self, b: Self) -> Bool { a.key == b.key }
+
+    var body: some View {
+        let s = SensorSeries(model: model, day: day, now: now, span: key.span)
+        // Lazy, so that a graph out of sight is not drawn.
+        LazyVStack(alignment: .leading, spacing: 9.pt) {
+            selected(s.gap)
+            HeatLanes(parts: s.parts, rows: s.heat, span: key.span, gap: s.gap, pick: pick)
+            StackGraph(title: "Cores at work", data: s.cores, word: { String(format: "%.1f", $0) }, sum: { _ in "of \(Int(s.cores.whole ?? 0))" }, hint: PanelHints.sensorCores, pick: pick)
+            if s.power.bands.contains(where: { $0.values.contains { $0 != nil } }) {
+                StackGraph(title: "Power", data: s.power, word: SensorsView.watts, hint: PanelHints.sensorPower, pick: pick)
+            }
+            StackGraph(title: "Sensors by warmth", data: s.warmth, height: 36.pt, word: { "\(Int($0.rounded()))%" }, hint: PanelHints.sensorBands)
+            StackGraph(title: "Background reading", data: s.cost, height: 28.pt, word: { String(format: "%.1f ms", $0) }, sum: { _ in cost }, hint: PanelHints.sensorCost)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.bottom, 4.pt)
+    }
+
+    /// The picked part on its own.
+    private func selected(_ gap: Double) -> some View {
+        let spot = key.spot, isDay = key.span == .day, line = model.line(spot, key.place, day: day, now: now)
+        let (least, tint, word): (Double, Color, (Double) -> String) = {
+            switch spot {
+            case .part, .cooling:          return (6, .orange, { SensorsView.degrees($0) })
+            case .fan:                     return (600, .secondary, { "\(Int(($0 / 10).rounded()) * 10)" })
+            case .power, .neural, .socket: return (8, DesignTokens.powerTint, SensorsView.watts)
+            default:                       return (0.1, DesignTokens.cpuTint, { "\(Int(($0 * 100).rounded()))%" })
+            }
+        }()
+        // A fan that has not turned is flat on the floor of its own full range, not of a made-up one.
+        let scale: GraphView.ScaleMode = {
+            if case .fan(let i) = spot, let f = model.now?.fans, f.indices.contains(i), line.points.allSatisfy({ $0.value < 1 }) { return .fixed(0...max(f[i].most, 1)) }
+            return .auto(minSpan: least)
+        }()
+        let empty = isDay && key.place != nil ? "Kept for the whole part only" : spot.hasLine ? "No history yet" : "Nothing measured over time"
+        return VStack(spacing: 2.pt) {
+            GraphView(buffer: line, height: 46, scaleMode: scale, showRangeLabels: line.count > 1, tint: tint, readout: word, rangeLabel: word, gap: isDay ? max(gap, 600) : key.place == nil ? gap : SensorModel.gap,
+                      end: isDay ? Double(now) : model.past.last?.at, reach: isDay ? 320 : key.place == nil ? 35 : 6)
+                .explain(PanelHints.sensorMoment)
+                .overlay { if line.count < 2 { Text(empty).font(.system(size: 10.pt)).foregroundStyle(.secondary).allowsHitTesting(false) } }
+            HStack(spacing: 5.pt) {
+                Text(isDay ? "24 h ago" : "10 min ago")
+                Spacer(minLength: 0)
+                if case .part = spot {
+                    Text("Cool")
+                    LinearGradient(colors: [0, 0.25, 0.5, 0.75, 1].map(SensorsView.color), startPoint: .leading, endPoint: .trailing).frame(width: 56.pt, height: 4.pt).clipShape(Capsule())
+                    Text("Hot")
+                    Spacer(minLength: 0)
+                }
+                Text("Now")
+            }
+            .font(.system(size: 9.pt)).foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// The readings of one span as the graphs want them.
+@MainActor struct SensorSeries {
+    let parts: [SensorReading.Part]
+    let heat: [(ago: Double, heat: [Double?], fans: Double?)]
+    let cores: StackData, power: StackData, warmth: StackData, cost: StackData
+    /// Readings further apart than this are not joined.
+    let gap: Double
+
+    /// A missed minute is not joined over. While it reads every five, those are.
+    nonisolated static func gap(_ day: [SensorMinute]) -> Double { day.suffix(300).contains { $0.pace > 60 } ? 390 : 130 }
+
+    init(model: SensorModel, day: [SensorMinute], now: Int, span: SensorSpan) {
+        let isDay = span == .day, end = model.past.last?.at ?? 0, most = model.now?.fans.map(\.most) ?? []
+        // With minutes to fill in between, a longer wait is still no gap.
+        let gap = isDay || !day.isEmpty ? Self.gap(day) : SensorModel.gap
+        let rows: [SensorRow], last: Double
+        if isDay {
+            (rows, last) = (day.map { SensorRow($0, at: Double($0.at), most: most) }, Double(now))
+        } else {
+            let early = SensorModel.between(day, fine: model.past.map(\.at), end: end, now: now).map { SensorRow($0.0, at: $0.1, most: most) }
+            (rows, last) = (early.isEmpty ? model.rows : (early + model.rows).sorted { $0.at < $1.at }, end)
+        }
+        let ago = rows.map { max(last - $0.at, 0) }, order = SensorReading.Part.allCases, has = order.indices.filter { model.now?.heat[order[$0]] != nil }
+        func stack(_ bands: [StackData.Band], lines: [StackData.Band] = [], whole: Double? = nil) -> StackData { .init(ago: ago, bands: bands, lines: lines, whole: whole, span: span, gap: gap) }
+        func tint(_ t: SensorFacts.RGBTint) -> Color { t.color }
+        parts = has.map { order[$0] }
+        heat = zip(ago, rows).map { a, r in (a, has.map { r.heat[$0] }, r.fans) }
+
+        let names = SensorFacts.kinds.map(\.name), all = Double(max(model.now?.levels.cores.count ?? 0, 1))
+        cores = stack(names.count > 1 ? [.init(name: names[0], tint: tint(.cpu), values: rows.map(\.fast), spot: .part(.cpu)), .init(name: names[1], tint: tint(.even), values: rows.map(\.even), spot: .part(.cpu))]
+                                      : [.init(name: "In use", tint: tint(.cpu), values: rows.map(\.even), spot: .part(.cpu))], whole: all)
+        let charger: [StackData.Band] = rows.contains { $0.input != nil } ? [.init(name: "Charger", tint: .primary, values: rows.map(\.input))] : []
+        if isDay {
+            power = stack([.init(name: "Whole Mac", tint: DesignTokens.powerTint, values: rows.map(\.draw), spot: .power)], lines: charger)
+        } else {
+            // What is not known of a minute counts with the rest of it.
+            let gpu = rows.map { r in r.draw.map { min(r.graphics ?? 0, $0) } }, neural = rows.map { r in r.draw.map { min(r.neural ?? 0, $0) } }
+            power = stack([.init(name: "GPU", tint: tint(.graphics), values: gpu, spot: .part(.gpu)), .init(name: "Neural", tint: tint(.squeezed), values: neural, spot: .neural),
+                           .init(name: "Rest", tint: DesignTokens.powerTint, values: rows.indices.map { i in rows[i].draw.map { max($0 - gpu[i]! - neural[i]!, 0) } }, spot: .power)], lines: charger)
+        }
+        let bands: [(String, Color)] = [("Cool", SensorsView.color(0.05)), ("Warm", SensorsView.color(0.5)), ("Hot", SensorsView.color(1)), ("Asleep", .secondary)]
+        warmth = stack(bands.enumerated().map { k, n in .init(name: n.0, tint: n.1, values: rows.map { $0.bands?[k] }) }, whole: 100)
+
+        // What it cost is known only by the minute, so the short span shows the last hour of it.
+        let hour = isDay ? 86_400.0 : 3_600, some = day.map { (ago: max(Double(now - $0.at), 0), cost: $0.cost) }.filter { $0.ago <= hour }
+        cost = .init(ago: some.map { $0.ago / hour * span.seconds }, bands: [.init(name: isDay ? "A minute" : "A minute, last hour", tint: .cyan, values: some.map(\.cost))],
+                     lines: [.init(name: "Limit", tint: .red.opacity(0.7), values: some.map { _ in SensorKeeper.limit })], whole: SensorKeeper.limit * 1.25, span: span, gap: Self.gap(day) / hour * span.seconds)
+        self.gap = gap
+    }
+}
+
 /// A stack over time, ready to draw: what adds up, what is drawn as a line over it,
 /// and how many seconds ago each reading was.
 struct StackData {
@@ -228,6 +342,7 @@ struct HeatLanes: View {
             }
             .font(DesignTokens.numericFont(size: 9)).lineLimit(1).frame(height: 13.pt)
             Canvas { c, size in paint(c, size) }
+            .overlay { if rows.isEmpty { Text(span == .day ? "The day fills in, a minute at a time" : "Reading").font(.system(size: 10.pt)).foregroundStyle(.secondary) } }
             .frame(height: (CGFloat(parts.count) * 5).pt)
             .background(RoundedRectangle(cornerRadius: 4.pt).fill(Color.secondary.opacity(0.06)))
             .clipShape(RoundedRectangle(cornerRadius: 4.pt))

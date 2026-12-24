@@ -22,6 +22,8 @@ struct MacModel {
     private(set) var shapes = MacShapes()
     private(set) var things: [Thing] = []
     let isLaptop: Bool
+    /// Something is moving along a wire, or a radio is on.
+    var flows: Bool { shapes.tubes.contains { $0.b.w > 0.02 } || shapes.light.contains { $0.size.w == 4 && $0.more.z > 0 } }
 
     typealias RGB = SIMD3<Float>
     private let isDark: Bool
@@ -119,6 +121,16 @@ struct MacModel {
         shell()
     }
 
+    /// The model of a reading, kept until the reading is another: the page asks for it more often than it changes.
+    @MainActor static func of(_ r: SensorReading, isDark: Bool) -> MacModel {
+        if let k = kept, k.isDark == isDark, k.reading == r { return k.model }
+        let m = MacModel(r, isDark: isDark)
+        kept = (r, isDark, m)
+        return m
+    }
+    @MainActor private static var kept: (reading: SensorReading, isDark: Bool, model: MacModel)?
+    @MainActor static func forget() { kept = nil }
+
     // MARK: The parts
 
     private mutating func board(_ r: SensorReading) {
@@ -182,7 +194,7 @@ struct MacModel {
         // Between the two halves: the wires that join them, and the sensors of the rest of the chip.
         let busy = max(l.cores.isEmpty ? 0 : l.cores.reduce(0, +) / Double(l.cores.count), g ?? 0)
         for i in 0..<9 { let y = y0 + 9 + Float(i) * 4.9; tube([[x0 + 66.5, y, 5.9], [x0 + 69, y, 7.4], [x0 + 71, y, 7.4], [x0 + 73.5, y, 5.9]], 0.32, gold, live: busy, gap: 9, back: i % 2 == 1, spot: .part(.fabric)) }
-        beads(.fabric, r, x0 + 68.4, y0 + 52, 4.2, 3.2, 12, columns: 1)
+        beads(.fabric, r, x0 + 68.4, y0 + 52, 4.2, 3.2, 12, columns: 2)
         things.append(.init(spot: .part(.fabric), place: nil, middle: Self.place(x0 + 70, y0 + 29, 6), size: [3.4, 3, 44]))
 
         // Memory: twelve rows to a chip, as many lit as are in use, in the colours of who holds them.
@@ -198,8 +210,8 @@ struct MacModel {
                 slab(.small, x0 + spot.0 + 1.2, y, 5.6, 12.6, 1.6, 0.5, c, r: 0.3, glow: owner == nil ? 0 : 0.35, edge: 0, spot: .memory, isPicked: false)
             }
             // To the four memory channels: straight across from the near chips, round the front from the far ones.
-            if k > 1 { bus(5, [0, 1.1, 0], [[x0 + 119.6, y0 + 38, 5.9], [x0 + 122, y0 + 38, 6.6], [x0 + 122, y0 + spot.1 + 6, 6.6], [x0 + 124.6, y0 + spot.1 + 6, 5.4]], teal, live: l.memory ?? 0, spot: .memory) }
-            else { bus(3, [0, 0.8, 0], [[x0 + 16, y0 + spot.1 + 24, 4.6], [x0 + 18, y0 + 66, 4.3], [x0 + 60, y0 + 65, 4.3], [x0 + 72, y0 + 64.6, 4.3]], teal, live: (l.memory ?? 0) * 0.6, spot: .memory) }
+            if k > 1 { bus(5, [0, 1.1, 0], [[x0 + 119.6, y0 + 38, 5.9], [x0 + 122, y0 + 38, 6.6], [x0 + 122, y0 + spot.1 + 6, 6.6], [x0 + 124.6, y0 + spot.1 + 6, 5.4]], teal, spot: .memory) }
+            else { bus(3, [0, 0.8, 0], [[x0 + 16, y0 + spot.1 + 24, 4.6], [x0 + 18, y0 + 66, 4.3], [x0 + 60, y0 + 65, 4.3], [x0 + 72, y0 + 64.6, 4.3]], teal, spot: .memory) }
         }
     }
 
@@ -315,6 +327,9 @@ struct MacModel {
         }
     }
 
+    /// A picture and power go on all the while. What a USB device sends is not known, so its wire is lit and still.
+    private static func flows(_ carried: String) -> Bool { carried == "DisplayPort" || carried == "Power" }
+
     private mutating func ports(_ l: MacLinks) {
         let metal = pick([0.36, 0.42, 0.50], [0.60, 0.65, 0.71]), plug = pick([0.80, 0.85, 0.92], [0.42, 0.47, 0.54]), jacket = pick([0.34, 0.37, 0.42], [0.34, 0.37, 0.42])
         for s in Self.sockets {
@@ -324,7 +339,7 @@ struct MacModel {
             var carried = port?.carries ?? []
             if s.kind == .magsafe, on { carried = ["Power"] }
             let edge: Float = s.isLeft ? 13.4 : Self.width - 13.4, inner: Float = s.isLeft ? 19 : Self.width - 19
-            bus(3, [0, 1, 0], [[edge, s.y - 1, 5], [(edge + inner) / 2, s.y - 1, 5], [(edge + inner) / 2, s.y - 1, 3], [inner, s.y - 1, 3]], carried.first.map { Self.tint($0, dark: isDark) } ?? metal, live: on ? 0.7 : 0, spot: spot)
+            bus(3, [0, 1, 0], [[edge, s.y - 1, 5], [(edge + inner) / 2, s.y - 1, 5], [(edge + inner) / 2, s.y - 1, 3], [inner, s.y - 1, 3]], carried.first.map { Self.tint($0, dark: isDark) } ?? metal, live: on && carried.contains(where: Self.flows) ? 0.7 : 0, spot: spot)
             guard on else { continue }
             let out: Float = s.isLeft ? -1 : 1, wall: Float = s.isLeft ? 0 : Self.width, long: Float = s.kind == .card ? 9 : 13
             slab(.solid, s.isLeft ? wall - long - 0.5 : wall + 0.5, s.y - s.w / 2 - 1, 5.8 - s.h / 2 - 0.8, long, s.w + 2, s.h + 1.6, plug, r: 1.6, edge: 0.8, spot: spot)
@@ -333,7 +348,7 @@ struct MacModel {
             let from = wall + out * long, road = { (dy: Float, dz: Float) -> [RGB] in
                 [[from, s.y + dy, 5.8 + dz], [from + out * 12, s.y + dy, 5.8 + dz], [from + out * 16, s.y + 6 + dy, 2 + dz], [from + out * 30, s.y + 16 + dy, 1.6 + dz]] }
             tube(road(0, 0), 2.3, jacket, 0.95, fades: true, spot: spot)
-            for (i, w) in (carried.isEmpty ? ["Plug"] : carried).enumerated() { tube(road((Float(i) - Float(max(carried.count, 1) - 1) / 2) * 1.5, 2.1), 0.75, Self.tint(w, dark: isDark), live: 0.9, gap: 16, back: w != "DisplayPort" && w != "Power", fades: true, spot: spot) }
+            for (i, w) in (carried.isEmpty ? ["Plug"] : carried).enumerated() { tube(road((Float(i) - Float(max(carried.count, 1) - 1) / 2) * 1.5, 2.1), 0.75, Self.tint(w, dark: isDark), live: Self.flows(w) ? 0.9 : 0, gap: 16, back: w != "DisplayPort" && w != "Power", fades: true, spot: spot) }
         }
     }
 
@@ -343,11 +358,13 @@ struct MacModel {
         slab(.solid, 258, 88.5, 4, 15, 15, 1.8, violet * 0.55, r: 1, kind: 5, glow: 0.2, turn: 3, edge: 0.6, spot: .part(.wifi), isPicked: false)
         beads(.wifi, r, 258, 104, 4, 15, 1.6, columns: 1)
         slab(.solid, 276, 88.5, 4, 12, 15, 1.4, blue * 0.5, r: 1, glow: 0.2, edge: 0.6, spot: .bluetooth)
+        // Traffic makes the waves travel. With none they stand.
+        let traffic = (r.levels.netIn ?? 0) + (r.levels.netOut ?? 0), moves = l.wifi?.isOn == true && traffic > 10_000 ? min(log10(traffic / 10_000) / 4 + 0.3, 1) : 0
         // Two aerials in the hinge. The better the signal, the stronger the waves.
         let on = l.wifi?.isOn == true, signal = l.wifi?.signal.map { min(max(Double($0 + 90) / 45, 0.15), 1) } ?? 0
         slab(.solid, 226, 0.5, 10.4, 60, 3, 1.2, on ? violet * 0.8 : asleep, r: 0.6, glow: on ? 0.4 : 0, edge: 0.5, spot: .part(.wifi), isPicked: false)
-        bus(2, [1.2, 0, 0], [[270, 88, 5], [296, 84, 4], [298, 20, 4], [284, 3, 11]], violet, live: on ? 0.5 : 0, spot: .part(.wifi))
-        if on { slab(.light, 206, -48, 12.4, 100, 100, 0.05, violet, isDark ? 0.9 : 0.7, r: 50, kind: 4, value: Float(signal), edge: 0) }
+        bus(2, [1.2, 0, 0], [[270, 88, 5], [296, 84, 4], [298, 20, 4], [284, 3, 11]], violet, live: moves, spot: .part(.wifi))
+        if on { slab(.light, 206, -48, 12.4, 100, 100, 0.05, violet, isDark ? 0.9 : 0.7, r: 50, kind: 4, value: Float(signal), turn: moves > 0 ? 1 : 0, edge: 0) }
         let inputs = l.inputs ?? []
         if !inputs.isEmpty { slab(.light, 258, 72, 7, 48, 48, 0.05, blue, isDark ? 0.9 : 0.7, r: 24, kind: 4, value: 0.9, edge: 0) }
         for i in inputs.prefix(4).indices { slab(.solid, 277.2 + Float(i % 2) * 5, 90 + Float(i / 2) * 6, 5.4, 4, 4, 1.4, blue, r: 2, glow: 0.8, edge: 0.6, spot: .bluetooth, isPicked: false) }

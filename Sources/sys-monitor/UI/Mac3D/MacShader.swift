@@ -19,7 +19,7 @@ enum MacShader {
     // tag: part, place in the part, 1 on the lid, 1 when it fades close up.
     // Tube a.w radius, b.w how lively, c.w offset, d.w length between pulses.
     // clock: seconds, turn of the first and the second fan, pulses. pick: part, place, dimming, small-print strength.
-    // look: 1 in the dark, shell strength, line width, warmth of the glow.
+    // look: 1 in the dark, shell strength, line width, how much of the lid shows.
 
     struct Out {
         float4 p [[position]];
@@ -96,14 +96,14 @@ enum MacShader {
             float l = length(p / h); float g = pow(saturate(1 - l), 2.2); return float4(c * g * a, g * a * (1 - dark));
         } else if (kind == 4 && top) {                     // a wave going out from an aerial
             float l = length(p) / min(h.x, h.y); if (l > 1) discard_fragment();
-            float ring = fract(l * 3 - w.clock.x * .55), g = smoothstep(.80, .97, ring) * (1 - smoothstep(.97, 1., ring)) * (1 - l) * a * i.more.x;
+            float ring = fract(l * 3 - w.clock.x * .55 * i.more.z), g = smoothstep(.80, .97, ring) * (1 - smoothstep(.97, 1., ring)) * (1 - l) * a * i.more.x;
             return float4(c * g, g * (1 - dark * .6));
         } else if (kind == 5 && i.n.y > 0.5) {             // a chip with rows of cells etched in it
             float2 pitch = max(float2(i.more.z), .4); float2 s = p / pitch, g = abs(fract(s) - .5); float etch = max(line(.5 - g.x, wide * .8), line(.5 - g.y, wide * .8)) * (d < -.35 ? 1 : 0);
             float near = saturate(.30 / max(fwidth(s.x), 1e-4) * .25); c = mix(c, c * 1.5 + .08, etch * .5 * near);
         }
         if (kind == 9) {                                   // glass: nothing but its edges
-            float body = .035 + .22 * skim; a = max(edge * i.more.w, body) * i.color.a; return float4(c * a, a * mix(1., .55, dark)) * (i.tag.w > .5 ? w.look.y : 1.);
+            float body = .035 + .22 * skim; a = max(edge * i.more.w, body) * i.color.a; return float4(c * a, a * mix(1., .55, dark)) * (i.tag.w > .5 ? w.look.y : 1.) * (i.tag.z > .5 ? w.look.w : 1.);
         }
         c = c * shade * (1 + glow * dark * .22) + c * skim * .25;
         c = mix(c, dark > .5 ? c * 1.25 + .22 : c * .45, edge * i.more.w); a = max(a, edge * i.more.w * .95);
@@ -113,6 +113,7 @@ enum MacShader {
             if (mine) { c = mix(c, dark > .5 ? float3(1) : float3(0), edge * (w.pick.y < -.5 ? .45 : .9)); a = max(a, edge); add = glow * .15; } else { float k = 1 - w.pick.z; c = mix(float3(dot(c, float3(.33))) * .6, c, k); a *= mix(.55, 1., k); }
         }
         if (i.tag.w > .5) a *= w.look.y;
+        if (i.tag.z > .5) a *= w.look.w;
         return float4(c * a, saturate(a - add * dark));
     }
 

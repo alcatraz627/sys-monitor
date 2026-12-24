@@ -2,6 +2,23 @@
 
 Newest first. The version is in `VERSION`. `RELEASING.md` has the release steps.
 
+## Unreleased
+
+### New
+- **Sensors is your Mac in 3D**, seen through its case. Drag to turn it, scroll or pinch to go close. Every
+  core stands as tall as it is busy, every sensor has a bead in its own heat colour, and the display is a
+  map of its fifteen sensors.
+- **Plugs, cables and radios.** What is in each port, what it carries, the charger's volts and amps, the
+  Wi-Fi signal and the keyboards and mice on Bluetooth. macOS asks no permission for any of it.
+- **A card for every part**, opened by pointing at it. Names and figures come up on the Mac as you go closer.
+- **A day of sensors.** One small reading a minute with the panel closed, so the graphs are never empty. It
+  stops when the Mac is locked, asleep or low on charge.
+- **Graphs of the whole picture:** heat part by part, cores at work, where the watts go, how many sensors are
+  warm, and what the background reading costs. Point at any of them to see the Mac as it was then.
+
+### Changed
+- A press in Sensors picks a part and no longer zooms.
+
 ## 1.10.3 (2026-12-24)
 
 ### Fixed

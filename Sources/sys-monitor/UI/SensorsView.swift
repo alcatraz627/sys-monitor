@@ -69,7 +69,7 @@ struct SensorsView: View {
     private func find(_ ago: Double?) {
         let next: Moment = {
             guard let ago, ago <= span.seconds else { return .now }
-            if span == .fine { return model.moment(ago: ago).map(Moment.at) ?? .unread }
+            if span == .fine, let t = model.moment(ago: ago) { return .at(t) }
             let at = nowish - Int(ago)
             return day.minutes.min { abs($0.at - at) < abs($1.at - at) }.flatMap { abs($0.at - at) <= $0.pace / 2 + 45 ? .minute($0.number) : nil } ?? .unread
         }()
@@ -112,7 +112,7 @@ struct SensorsView: View {
     // MARK: - The Mac
 
     private func drawing(_ r: SensorReading, inScroll: Bool = false) -> some View {
-        let mac = MacModel(r, isDark: scheme == .dark), lit = MacModel.number(spot), isFlat = stage.hasFailed || Self.previewFlat
+        let mac = MacModel.of(r, isDark: scheme == .dark), lit = MacModel.number(spot), isFlat = stage.hasFailed || Self.previewFlat
         return GeometryReader { g in
             ZStack {
                 RoundedRectangle(cornerRadius: 8.pt).fill(RadialGradient(colors: [Color.primary.opacity(0.07), Color.primary.opacity(0.02)], center: .center, startRadius: 0, endRadius: g.size.width * 0.6))
@@ -122,17 +122,20 @@ struct SensorsView: View {
                     let part = shown(spot, place, mac, g.size), hasCard = over != nil || model.isClose
                     let card = hasCard ? part.map { p in SensorCard.corner(for: p, card: CGSize(width: SensorCard.width.pt, height: cardHeight), room: g.size, was: corner, inset: 6.pt) } : nil
                     let frame = card?.frame(CGSize(width: SensorCard.width.pt, height: cardHeight), in: g.size, inset: 6.pt)
-                    MacLabels(model: mac, reading: r, camera: stage.settled, zoom: stage.zoom, spot: spot, taken: frame.map { [$0] } ?? [])
+                    if let frame, let part, !stage.isMoving { leader(from: part, to: frame) }
+                    MacLabels(model: mac, reading: r, camera: stage.settled, zoom: stage.zoom, spot: spot, hasCard: frame != nil,
+                              taken: (frame.map { [$0] } ?? []) + [CGRect(x: card == .bottomRight ? 0 : g.size.width - 90.pt, y: g.size.height - 28.pt, width: 90.pt, height: 28.pt)])
                         .opacity(stage.isMoving ? 0 : 1).animation(Motion.fast, value: stage.isMoving)
-                    if let frame, let part, !stage.isMoving {
-                        leader(from: part, to: frame)
-                        SensorCard(facts: .init(spot, place, r), line: model.line(spot, place), tint: tint(r))
+                    if let frame, !stage.isMoving {
+                        let line = model.line(spot, place, day: day.minutes, now: nowish)
+                        SensorCard(facts: .init(spot, place, r), line: line, tint: tint(r))
                             .background(GeometryReader { c in Color.clear.preference(key: CardHeight.self, value: c.size.height) })
                             .frame(width: frame.width, height: frame.height, alignment: .top)
                             .position(x: frame.midX, y: frame.midY)
                             .transition(.opacity)
                     }
-                    corners
+                    corners(isLeft: card == .bottomRight)
+                        .onChange(of: card) { corner = $0 }
                 }
                 if let age { past(age).position(x: g.size.width / 2, y: 13.pt) }
             }
@@ -169,16 +172,23 @@ struct SensorsView: View {
         if stage.zoom > 1.35, let p = middle(s, place, mac) { stage.look(at: p) }
     }
     private func middle(_ s: SensorSpot, _ place: Int?, _ mac: MacModel) -> SIMD3<Float>? {
-        let all = mac.things.filter { $0.spot == s && (place == nil || $0.place == place) }, some = all.isEmpty ? mac.things.filter { $0.spot == s } : all
-        guard !some.isEmpty else { return nil }
-        return some.map { MacModel.anchor($0, lid: MacStage.lid) }.reduce(.zero, +) / Float(some.count)
+        piece(s, place, mac).map { MacModel.anchor($0, lid: MacStage.lid) }
+    }
+    /// The piece that stands for a part: its largest, and of several as large, such as
+    /// the battery's cells, the one nearest to what is being looked at.
+    private func piece(_ s: SensorSpot, _ place: Int?, _ mac: MacModel) -> MacModel.Thing? {
+        let mine = mac.things.filter { $0.spot == s }, one = mine.filter { place != nil && $0.place == place }, all = one.isEmpty ? mine : one
+        let large = all.map { $0.size.x * $0.size.z }.max() ?? 0, target = stage.settled.target
+        return all.filter { $0.size.x * $0.size.z > large * 0.5 }.min { distance(MacModel.anchor($0, lid: MacStage.lid), target) < distance(MacModel.anchor($1, lid: MacStage.lid), target) }
     }
     /// Where a part is in the picture, as a box round its corners.
     private func shown(_ s: SensorSpot, _ place: Int?, _ mac: MacModel, _ size: CGSize) -> CGRect? {
-        let all = mac.things.filter { $0.spot == s && (place == nil || $0.place == place) }, some = all.isEmpty ? mac.things.filter { $0.spot == s } : all
         let up = MacRenderer.lid(MacStage.lid)
-        // One of several pieces stands for them all: a box round every battery cell would be the whole Mac.
-        guard let t = s == .part(.battery) || s == .memory ? some.first : some.max(by: { $0.size.x * $0.size.z < $1.size.x * $1.size.z }) else { return nil }
+        guard var t = piece(s, place, mac) else { return nil }
+        if s == .part(.display), let place {
+            t.middle += t.size * SIMD3((Float(place % 5) + 0.5) / 5 - 0.5, 0, (Float(place / 5) + 0.5) / 3 - 0.5)
+            t.size *= SIMD3(0.2, 1, 1 / 3)
+        }
         var box = CGRect.null
         for i in 0..<8 {
             let k = SIMD3<Float>(i & 1 == 0 ? -0.5 : 0.5, i & 2 == 0 ? -0.5 : 0.5, i & 4 == 0 ? -0.5 : 0.5), p = t.middle + t.size * k
@@ -217,14 +227,14 @@ struct SensorsView: View {
     }
 
     /// Nearer, farther and home, in the corner of the drawing.
-    private var corners: some View {
+    private func corners(isLeft: Bool) -> some View {
         HStack(spacing: 2.pt) {
             IconAction("minus.magnifyingglass", .secondary, PanelHints.sensorOut, quiet: true) { stage.step(1 / 1.5, about: nil) }
             IconAction("plus.magnifyingglass", .secondary, PanelHints.sensorIn, quiet: true) { near(1.5) }
             if !stage.isHome { IconAction("arrow.counterclockwise", .secondary, PanelHints.sensorHome, quiet: true) { stage.goHome() } }
         }
         .padding(2.pt)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: corner == .bottomRight || corner == nil && false ? .bottomLeading : .bottomTrailing)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: isLeft ? .bottomLeading : .bottomTrailing)
     }
     private func asked(_ what: MacStage.Ask) {
         switch what {
@@ -235,12 +245,11 @@ struct SensorsView: View {
             if let p = over { model.pick(p.spot, tile: p.place, close: true) } else { model.isClose = pinned != .power }
             model.keyed += 1
             guard let now = model.now else { return }
-            let mac = MacModel(now, isDark: true), all = mac.things.filter { $0.spot == pinned }
-            guard let p = middle(pinned, model.pinnedTile, mac), let t = all.max(by: { $0.size.x < $1.size.x }) else { return }
-            stage.approach(p, size: max(t.size.x, t.size.z, 14))
+            guard let t = piece(pinned, model.pinnedTile, MacModel.of(now, isDark: scheme == .dark)) else { return }
+            stage.approach(MacModel.anchor(t, lid: MacStage.lid), size: max(t.size.x, t.size.z, 14))
         }
     }
-    private func near(_ k: Float) { stage.step(k, about: model.now.flatMap { middle(pinned, model.pinnedTile, MacModel($0, isDark: true)) }) }
+    private func near(_ k: Float) { stage.step(k, about: model.now.flatMap { middle(pinned, model.pinnedTile, MacModel.of($0, isDark: scheme == .dark)) }) }
 
     private func past(_ age: String) -> some View {
         Label(age, systemImage: "clock.arrow.circlepath").font(DesignTokens.numericFont(size: 10, weight: .semibold))
@@ -329,21 +338,10 @@ struct SensorsView: View {
     // MARK: - The graphs
 
     private func graphs(_ r: SensorReading) -> some View {
-        let s = SensorSeries(model: model, day: day.minutes, now: nowish, span: span)
-        return VStack(alignment: .leading, spacing: 9.pt) {
-            selected
-            HeatLanes(parts: s.parts, rows: s.heat, span: span, gap: s.gap) { pick($0) }
-            StackGraph(title: "Cores at work", data: s.cores, word: { String(format: "%.1f", $0) }, sum: { i in "of \(Int(s.cores.whole ?? 0))" }, hint: PanelHints.sensorCores, pick: pick)
-            if s.power.bands.contains(where: { $0.values.contains { $0 != nil } }) {
-                StackGraph(title: "Power", data: s.power, word: Self.watts, hint: PanelHints.sensorPower, pick: pick)
-            }
-            StackGraph(title: "Sensors by warmth", data: s.warmth, height: 36.pt, word: { "\(Int($0.rounded()))%" }, hint: PanelHints.sensorBands)
-            StackGraph(title: "Background reading", data: s.cost, height: 28.pt, word: { String(format: "%.1f ms", $0) }, sum: { _ in costWord }, hint: PanelHints.sensorCost)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.bottom, 4.pt)
+        SensorGraphs(model: model, day: day.minutes, now: nowish, cost: costWord,
+                     key: .init(at: model.past.last?.at, minute: day.minutes.last?.number, count: day.minutes.count, span: span, spot: spot, place: place, cost: costWord, isDark: scheme == .dark, size: UISize.current)) { s in model.pick(s); over = nil }
+            .equatable()
     }
-    private func pick(_ s: SensorSpot) { model.pick(s); over = nil }
     private var costWord: String {
         switch day.reason {
         case .battery?:  return "Slower on battery"
@@ -352,42 +350,6 @@ struct SensorsView: View {
         case .unsaved?:  return "Not saved"
         case .off?:      return "History is off"
         default:         return day.share.map { String(format: "%.3f%% of a core", $0 * 100) } ?? ""
-        }
-    }
-
-    @ViewBuilder private var selected: some View {
-        let line = model.line(spot, place, day: span == .day ? day.minutes : nil, now: nowish)
-        let (least, tint, word): (Double, Color, (Double) -> String) = {
-            switch spot {
-            case .part, .cooling:                    return (6, .orange, { Self.degrees($0) })
-            case .fan:                               return (600, .secondary, { "\(Int(($0 / 10).rounded()) * 10)" })
-            case .power, .neural, .socket:           return (8, DesignTokens.powerTint, Self.watts)
-            default:                                 return (0.1, DesignTokens.cpuTint, { "\(Int(($0 * 100).rounded()))%" })
-            }
-        }()
-        // A fan that has not turned is flat on the floor of its own full range, not of a made-up one.
-        let scale: GraphView.ScaleMode = {
-            if case .fan(let i) = spot, let f = model.now?.fans, f.indices.contains(i), line.points.allSatisfy({ $0.value < 1 }) { return .fixed(0...max(f[i].most, 1)) }
-            return .auto(minSpan: least)
-        }()
-        let isDay = span == .day
-        VStack(spacing: 2.pt) {
-            GraphView(buffer: line, height: 46, scaleMode: scale, showRangeLabels: line.count > 1, tint: tint, readout: word, rangeLabel: word, gap: isDay ? max(SensorSeries.gap(day.minutes), 600) : SensorModel.gap,
-                      end: isDay ? Double(nowish) : model.past.last?.at, reach: isDay ? 320 : 6)
-                .explain(PanelHints.sensorMoment)
-                .overlay { if line.count < 2 { Text(isDay && place != nil ? "Kept for the whole part only" : spot.hasLine ? "No history yet" : "Nothing measured over time").font(.system(size: 10.pt)).foregroundStyle(.secondary).allowsHitTesting(false) } }
-            HStack(spacing: 5.pt) {
-                Text(isDay ? "24 h ago" : "10 min ago")
-                Spacer(minLength: 0)
-                if case .part = spot {
-                    Text("Cool")
-                    LinearGradient(colors: [0, 0.25, 0.5, 0.75, 1].map(Self.color), startPoint: .leading, endPoint: .trailing).frame(width: 56.pt, height: 4.pt).clipShape(Capsule())
-                    Text("Hot")
-                    Spacer(minLength: 0)
-                }
-                Text("Now")
-            }
-            .font(.system(size: 9.pt)).foregroundStyle(.secondary)
         }
     }
 
@@ -425,61 +387,5 @@ private struct MacStill: View {
         stage.fit(size, isLaptop: mac.isLaptop)
         let m = MacMoment(camera: stage.pose, lid: MacStage.lid, seconds: 2, turns: [0.4, 0.9], pulse: 0.3, part: lit.part, place: lit.place, dim: isFocused ? 0.55 : 0, shell: stage.shell, isDark: isDark)
         return Self.renderer?.picture(mac.shapes, m, width: Int(size.width * 2), height: Int(size.height * 2))
-    }
-}
-
-/// The readings of one span as the graphs want them.
-@MainActor struct SensorSeries {
-    var parts: [SensorReading.Part] = []
-    var heat: [(ago: Double, heat: [Double?], fans: Double?)] = []
-    var cores: StackData, power: StackData, warmth: StackData, cost: StackData
-    let gap: Double
-
-    /// A missed minute is not joined over. While it reads every five, those are.
-    nonisolated static func gap(_ day: [SensorMinute]) -> Double { day.suffix(300).contains { $0.pace > 60 } ? 390 : 130 }
-
-    init(model: SensorModel, day: [SensorMinute], now: Int, span: SensorSpan) {
-        let gap = span == .fine ? SensorModel.gap : Self.gap(day), has = model.now?.heat ?? [:]
-        let fine = model.past, end = fine.last?.at ?? 0, all = SensorReading.Part.allCases, dayAgo = day.map { max(Double(now - $0.at), 0) }
-        let parts = all.filter { has[$0] != nil }
-        var heat: [(ago: Double, heat: [Double?], fans: Double?)] = [], cores: StackData, power: StackData, warmth: StackData
-        let known = CoreCluster.all.map(\.name), hasKinds = Set(known).count > 1, count = model.now?.levels.cores.count ?? 0
-        let fast = SensorFacts.RGBTint.cpu.color, even = SensorFacts.RGBTint.even.color, green = SensorFacts.RGBTint.graphics.color, violet = SensorFacts.RGBTint.squeezed.color
-        func stack(_ ago: [Double], _ bands: [StackData.Band], lines: [StackData.Band] = [], whole: Double? = nil) -> StackData { .init(ago: ago, bands: bands, lines: lines, whole: whole, span: span, gap: gap) }
-        let names = hasKinds ? [known.first!, known.last!] : ["In use"]
-        func coreBands(_ v: [(fast: Double?, even: Double?)]) -> [StackData.Band] {
-            hasKinds ? [.init(name: names[0], tint: fast, values: v.map(\.fast), spot: .part(.cpu)), .init(name: names[1], tint: even, values: v.map(\.even), spot: .part(.cpu))]
-                     : [.init(name: names[0], tint: fast, values: v.map(\.even), spot: .part(.cpu))]
-        }
-        func share(_ b: [[Double]]) -> [StackData.Band] {
-            [("Cool", SensorsView.color(0.05)), ("Warm", SensorsView.color(0.5)), ("Hot", SensorsView.color(1)), ("Asleep", Color.secondary)].enumerated().map { k, n in
-                .init(name: n.0, tint: n.1, values: b.map { row in let sum = row.reduce(0, +); return sum > 0 ? row[k] / sum * 100 : nil }) }
-        }
-        if span == .fine {
-            let ago = fine.map { end - $0.at }, r = fine.map(\.reading), p = parts
-            heat = fine.map { f in (end - f.at, p.map { f.reading.heat[$0]?.average }, f.reading.fans.isEmpty ? nil : f.reading.fans.map(\.share).reduce(0, +) / Double(f.reading.fans.count)) }
-            cores = stack(ago, coreBands(r.map { $0.levels.cores.isEmpty ? (nil, nil) : CoreCluster.split($0.levels.cores) }), whole: Double(max(count, 1)))
-            let g = r.map(\.levels.graphicsWatts), n = r.map(\.levels.neural)
-            power = stack(ago, [.init(name: "GPU", tint: green, values: r.indices.map { r[$0].draw == nil ? nil : min(g[$0] ?? 0, r[$0].draw!) }, spot: .part(.gpu)),
-                                .init(name: "Neural", tint: violet, values: r.indices.map { r[$0].draw == nil ? nil : n[$0] ?? 0 }, spot: .neural),
-                                .init(name: "Rest", tint: DesignTokens.powerTint, values: r.indices.map { i in r[i].draw.map { max($0 - (g[i] ?? 0) - (n[i] ?? 0), 0) } }, spot: .power)],
-                          lines: r.contains { $0.input != nil } ? [.init(name: "Charger", tint: .primary, values: r.map(\.input))] : [])
-            warmth = stack(ago, share(r.map { x in var b = [0.0, 0, 0, 0]; for (p, h) in x.heat { for v in h.spots { b[v > 0 ? p.band(v) : 3] += 1 } }; return b }), whole: 100)
-        } else {
-            let p = parts, most = model.now?.fans.map(\.most) ?? []
-            heat = zip(dayAgo, day).map { ago, m in
-                let f = zip(m.fans, most).compactMap { v, top in v.map { min($0 / max(top, 1), 1) } }
-                return (ago, p.map { m[$0] }, f.isEmpty ? nil : f.reduce(0, +) / Double(f.count))
-            }
-            cores = stack(dayAgo, coreBands(day.map { ($0.fast, $0.even) }), whole: Double(max(count, 1)))
-            power = stack(dayAgo, [.init(name: "Whole Mac", tint: DesignTokens.powerTint, values: day.map(\.draw), spot: .power)], lines: day.contains { $0.input != nil } ? [.init(name: "Charger", tint: .primary, values: day.map(\.input))] : [])
-            warmth = stack(dayAgo, share(day.map { $0.bands.map(Double.init) }), whole: 100)
-        }
-        // What it cost is known only by the minute, so the short span shows the last hour of it.
-        let hour = span == .day ? 86_400.0 : 3_600, some = zip(dayAgo, day).filter { $0.0 <= hour }
-        let cost = StackData(ago: some.map { $0.0 / hour * span.seconds }, bands: [.init(name: span == .day ? "A minute" : "A minute, last hour", tint: .cyan, values: some.map(\.1.cost))],
-                     lines: [.init(name: "Limit", tint: .red.opacity(0.7), values: some.map { _ in SensorKeeper.limit })], whole: SensorKeeper.limit * 1.25, span: span, gap: gap / hour * span.seconds)
-        (self.gap, self.parts, self.heat) = (gap, parts, heat)
-        (self.cores, self.power, self.warmth, self.cost) = (cores, power, warmth, cost)
     }
 }

@@ -1174,6 +1174,22 @@ MainActor.assumeIsolated {
     // `statusItem.button?.window?.screen`, and no unit test can exercise it:
     // the window is created by AppKit when the item is added to the menu bar.
     // Creates a transient item, reads the accessor, and exits.
+    // What the minute's background reading costs on this Mac, taken alone as it is in life, into a file of its own.
+    if CommandLine.arguments.contains("--probe-minute") {
+        let k = SensorKeeper(), dir = FileManager.default.temporaryDirectory.appendingPathComponent("sys-monitor-minute")
+        k.ring = SensorRing(folder: dir)
+        for i in 0..<12 {
+            if let m = try? MemorySampler().read() { k.tick(memory: m, apart: 1) }
+            Thread.sleep(forTimeInterval: 3)
+            if i == 11, let all = k.ring?.load() {
+                let costs = all.compactMap(\.cost)
+                print("first \(costs.first.map { String(format: "%.1f", $0) } ?? "-") ms, then " + costs.dropFirst().map { String(format: "%.1f", $0) }.joined(separator: " ") + " ms")
+                print("reason: \(k.reason?.rawValue ?? "none"), share of one core: \(k.share.map { String(format: "%.4f%%", $0 * 100) } ?? "-"), file \(k.ring?.bytes() ?? 0) bytes, last \(all.last.map { "\($0)" } ?? "-")")
+            }
+        }
+        k.ring?.clear()
+        exit(0)
+    }
     if let i = CommandLine.arguments.firstIndex(of: "--probe-mac"), i + 1 < CommandLine.arguments.count {
         exit(MacProbe.run(into: CommandLine.arguments[i + 1]))
     }
