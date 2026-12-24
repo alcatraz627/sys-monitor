@@ -110,7 +110,7 @@ enum PanelFixture {
             if (420..<560).contains(i) { return nil }                        // lid closed
             let slow = (1_180..<1_300).contains(i)                           // little charge left
             if slow, i % 5 != 0 { return nil }
-            let x = Double(i), hot = (900..<970).contains(i), k = min(max((hot ? 0.86 : 0.30) + 0.16 * sin(x / 60) + 0.08 * sin(x / 13) + Double(i * 37 % 11) / 120, 0.02), 1)
+            let x = Double(i), hot = (900..<970).contains(i) || i > 1_428, k = min(max((hot ? 0.86 : 0.30) + 0.16 * sin(x / 60) + 0.08 * sin(x / 13) + Double(i * 37 % 11) / 120, 0.02), 1)
             var m = SensorMinute()
             (m.number, m.at, m.pace, m.isFirst) = (UInt32(i + 1), now - (1_439 - i) * 60, slow ? 300 : 60, i == 560)
             for (n, p) in SensorReading.Part.allCases.enumerated() {

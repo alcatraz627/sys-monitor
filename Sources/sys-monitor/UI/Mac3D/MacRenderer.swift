@@ -170,6 +170,7 @@ final class MacRenderer: @unchecked Sendable {
 
     /// A picture kept as an image, for the tests and for a view being drawn to a file.
     func picture(_ s: MacShapes, _ m: MacMoment, width: Int, height: Int) -> CGImage? {
+        guard width > 0, height > 0 else { return nil }
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Self.format, width: width, height: height, mipmapped: false)
         (d.usage, d.storageMode) = ([.renderTarget, .shaderRead], .shared)
         guard let out = device.makeTexture(descriptor: d), let work = picture(s, m, into: out) else { return nil }

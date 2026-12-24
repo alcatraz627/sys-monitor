@@ -4,7 +4,17 @@ import SwiftUI
 /// The graphs under the Mac, each made of the same readings. They are drawn again for
 /// a new reading or another choice, and for nothing else the panel does.
 struct SensorGraphs: View, Equatable {
-    struct Key: Equatable { var at: TimeInterval?, minute: UInt32?, count: Int, span: SensorSpan, spot: SensorSpot, place: Int?, cost: String, isDark: Bool, size: CGFloat }
+    struct Key: Equatable {
+        let at: TimeInterval?
+        let minute: UInt32?
+        let count: Int
+        let span: SensorSpan
+        let spot: SensorSpot
+        let place: Int?
+        let cost: String
+        let isDark: Bool
+        let size: CGFloat
+    }
     let model: SensorModel, day: [SensorMinute], now: Int, cost: String, key: Key
     let pick: (SensorSpot) -> Void
     static func == (a: Self, b: Self) -> Bool { a.key == b.key }
@@ -146,9 +156,12 @@ struct StackData {
     }
     /// The places of readings that follow one another without a gap, and have a figure in every band.
     func runs(_ all: [Int]) -> [[Int]] {
-        all.reduce(into: []) { r, i in
+        // Counted over every reading: two columns side by side can be further apart than a gap.
+        var holes = 0
+        let before = ago.indices.map { i in if i > 0, ago[i - 1] - ago[i] > gap { holes += 1 }; return holes }
+        return all.reduce(into: []) { r, i in
             guard bands.allSatisfy({ $0.values[i] != nil }) else { return r.append([]) }
-            if let last = r.last?.last, ago[last] - ago[i] <= gap { r[r.count - 1].append(i) } else { r.append([i]) }
+            if let last = r.last?.last, before[last] == before[i] { r[r.count - 1].append(i) } else { r.append([i]) }
         }.filter { !$0.isEmpty }
     }
     /// The reading nearest to a moment, if there is one near it.
@@ -319,7 +332,7 @@ struct HeatLanes: View {
     }
     private func warmest(_ r: Row) -> Int? {
         var best: (Int, Double)?
-        for (k, v) in r.heat.enumerated() { if let v, parts[k].warmth(v) > best?.1 ?? -1 { best = (k, parts[k].warmth(v)) } }
+        for (k, v) in r.heat.enumerated() { if let v, v > best?.1 ?? -1 { best = (k, v) } }
         return best?.0
     }
     var body: some View {

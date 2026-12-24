@@ -64,6 +64,10 @@ A bare `swift build` fails on `@State` with the command line tools' newest SDK.
 | 1.4.1 and 1.6.2 side by side, two rounds under a load of 50 | 14.3%, 14.1% then 14.0%, 13.1% |
 | Panel open on Processes, Mine and Sensors side by side, two rounds under a load of 60 | 12.0%, 5.5%, 6.2% then 12.5%, 5.2%, 5.8% |
 | 1.9.0: panel open on Processes and Sensors side by side; closed | 9.0%, 3.3%; 0.28% |
+| 1.10.3 and 1.11.0 side by side, open on Sensors, two rounds: the Mac in 3D, drawn 15 times a second while its fans turn | 4.3%, 5.2% then 5.6%, 6.5% |
+| 1.11.0 on Sensors: with nothing moving; while it is turned by hand, 60 pictures a second | 3.9% then 5.2%; 9.9% |
+| 1.11.0: a background reading of the sensors, once a minute; closed | 2.3 to 3.5 ms, 0.007% of a core; 0.02% |
+| 1.10.3 and 1.11.0, memory open on Sensors; a minute after closing | 171 MB, 172 MB; 53 MB, 55 MB |
 | Memory with the panel closed | 68 MB |
 | Settings open, 1.3.0 | 1.2%, 146 MB |
 | Safeguard list open, on top of the panel | about 1.7%, in zrecover's own process |
@@ -90,6 +94,9 @@ the self-test fails on one that does not.
 
 ## Constraints
 
+- The sensors are read in the background once a minute, on the history's own tick, and never by a timer of
+  their own: at most 12 ms of processor or 0.02% of a core, or `SensorKeeper` slows itself down.
+- The Mac in 3D is drawn by `MacPainter` on its own queue. Nothing in `UI/Mac3D` may publish to SwiftUI for each picture.
 - Listing processes runs only while the panel is open, once a minute for the history, and once
   for a notice about to be sent, which names the app behind it.
 - Process arguments can hold passwords and whole prompts. Only a script's file name, a

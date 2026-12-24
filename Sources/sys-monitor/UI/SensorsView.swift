@@ -156,7 +156,7 @@ struct SensorsView: View {
     @ViewBuilder private func scene(_ mac: MacModel, _ r: SensorReading, _ size: CGSize, lit: (part: Float, place: Float), inScroll: Bool) -> some View {
         if SensorModel.fixture != nil, !MacStage.isStaged {
             // A picture for a file, where a live layer would come out empty.
-            MacStill(mac: mac, stage: stage, size: size, isDark: scheme == .dark, lit: lit, isFocused: model.isClose)
+            MacStill(mac: mac, stage: stage, seenFrom: stage.settled, size: size, isDark: scheme == .dark, lit: lit, isFocused: model.isClose)
         } else {
             MacSceneView(model: mac, stage: stage, isDark: scheme == .dark, isSeen: isSeen, lit: lit, isFocused: model.isClose, isLive: then == .now, fans: r.fans.map(\.share), scrollZooms: !inScroll,
                          onHover: { found, _ in let next = found.map { Pick(spot: $0.spot, place: $0.place) }; if next != over { over = next } },
@@ -378,7 +378,10 @@ private struct CardHeight: PreferenceKey {
 
 /// The 3D Mac as a still picture, where a live layer would come out empty.
 private struct MacStill: View {
-    let mac: MacModel, stage: MacStage, size: CGSize, isDark: Bool, lit: (part: Float, place: Float), isFocused: Bool
+    let mac: MacModel, stage: MacStage
+    /// A new one of these is what draws it again.
+    let seenFrom: MacCamera
+    let size: CGSize, isDark: Bool, lit: (part: Float, place: Float), isFocused: Bool
     private static let renderer = MacRenderer()
     var body: some View {
         if let i = picture() { Image(decorative: i, scale: 2).resizable().onAppear { stage.isReady = true } }

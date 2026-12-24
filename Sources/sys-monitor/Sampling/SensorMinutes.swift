@@ -270,8 +270,6 @@ final class SensorKeeper: @unchecked Sendable {
     func stop() { (reason, before, isFirst) = (.off, [], true) }
     /// The last hour, as a share of one core.
     var share: Double? { costs.isEmpty ? nil : costs.reduce(0, +) / Double(costs.count) / 60_000 }
-    /// Forgets the file and starts again.
-    func clear() { ring?.clear(); number = nil }
 }
 
 extension CoreCluster {
@@ -333,6 +331,8 @@ final class SensorDay: ObservableObject {
         }
     }
     func close() { (isOpen, minutes) = (false, []); SensorKeeper.shared.onMinute = nil }
+    /// Forgets the day. The next minute starts a new file.
+    func clear() { SensorRing().clear(); minutes = [] }
     private func add(_ m: SensorMinute) {
         guard isOpen, m.number > minutes.last?.number ?? 0 else { return }
         minutes = SensorRing.lastDay(minutes + [m], now: m.at)

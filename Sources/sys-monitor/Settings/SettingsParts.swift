@@ -286,7 +286,7 @@ struct HistoryPage: View {
     var body: some View {
         Section {
             Toggle("Keep a history", "record.circle", isOn: $settings.recordHistory).setting("record")
-            LabeledContent("Kept", "calendar", value: "\(HistoryStore.daysKept) days")
+            LabeledContent("Kept", "calendar", value: "\(HistoryStore.daysKept) days, sensors 24 hours")
             LabeledContent("On disk", "internaldrive", value: bytes == 0 ? "Nothing yet" : ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file))
         }
         if !history.minutes.isEmpty {
@@ -311,6 +311,7 @@ struct HistoryPage: View {
                 .confirmationDialog("Clear \(HistoryStore.daysKept) days of history?", isPresented: $confirmClear) {
                     Button("Clear", role: .destructive) {
                         HistoryStore().clear()
+                        SensorDay.shared.clear()
                         refresh()
                     }
                 }
@@ -320,7 +321,7 @@ struct HistoryPage: View {
     }
 
     private func refresh() {
-        bytes = HistoryStore().bytes()
+        bytes = HistoryStore().bytes() + SensorRing().bytes()
         if history.range == .week { history.load() } else { history.range = .week }
     }
 }

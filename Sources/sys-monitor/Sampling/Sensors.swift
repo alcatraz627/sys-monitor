@@ -292,7 +292,7 @@ final class SensorModel: ObservableObject {
     private(set) var past: [(at: TimeInterval, reading: SensorReading)] = []
     /// The same ten minutes as the graphs want them.
     private(set) var rows: [SensorRow] = []
-    static let window: TimeInterval = 600
+    nonisolated static let window: TimeInterval = 600
     /// Longer than this between two readings, and nothing was read in between.
     static let gap: TimeInterval = 7
     /// How far from a reading a moment may be and still be that reading.

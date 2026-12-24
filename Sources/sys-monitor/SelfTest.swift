@@ -2284,6 +2284,7 @@ func runSelfTest() -> Int32 {
             let day = PanelFixture.sensorDay(now: 1_798_000_000), gap = SensorSeries.gap(day)
             var d = StackData(ago: day.map { Double(1_798_000_000 - $0.at) }, bands: [.init(name: "a", tint: .red, values: day.map(\.draw))], span: .day, gap: gap)
             check("a night with the lid closed is a gap, and five minutes on battery is not", d.runs(Array(d.ago.indices)).count == 2 && gap == 390, "\(d.runs(Array(d.ago.indices)).count)")
+            check("one minute a column still makes one line on each side of the night", d.runs(d.columns(200)).count == 2, "\(d.runs(d.columns(200)).count)")
             check("fewer columns keep the highest reading", d.columns(100).count <= 101 && d.columns(100).map { day[$0].draw! }.max() == day.map { $0.draw! }.max())
             d.bands = [.init(name: "a", tint: .red, values: day.map { _ in 2 }), .init(name: "b", tint: .blue, values: day.map { _ in 2 })]
             d.whole = 5
