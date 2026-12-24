@@ -68,7 +68,7 @@ enum PanelHints {
     static let sensors = "Heat, fans and power, part by part"
     static let sensorDrag = "Drag to turn, scroll or pinch to zoom, press a part"
     static let sensorDragOnly = "Drag to turn, pinch or \u{2325} scroll to zoom"
-    static let sensorMoment = "The Mac above, as it was at this moment"
+    static let sensorMoment = "Hold this time or return to live (Esc)"
     static let sensorIn = "Closer (+)"
     static let sensorOut = "Farther (\u{2212})"
     static let sensorHome = "The whole Mac again (0)"
@@ -80,6 +80,8 @@ enum PanelHints {
     static let sensorPower = "Where the watts go, and what the charger gives"
     static let sensorBands = "Share of all sensors that are cool, warm and hot"
     static let sensorCost = "What reading the sensors in the background costs"
+    static let sensorCharts = "Show all graphs"
+    static let sensorMachine = "Show the Mac"
     static let sensorWatts = "What the whole Mac draws"
     static let pause = "Pause it: no CPU, but it keeps its memory"
     static let pauseArmed = "Press again to pause it and what it started"
@@ -157,7 +159,7 @@ enum PanelHints {
 
     /// Every fixed phrase, for the self-test that holds them to the shape.
     static func all() -> [String] {
-        [dayHeader(open: true), dayHeader(open: false), groupByApp, listProcesses, groupByProject, safeguard, mine, mineOff, mineOn, mineUntil, mineTyped, mineNoEnd, mineStrip, mineJobs, mineSlow, sensors, sensorDrag, sensorDragOnly, sensorMoment, sensorIn, sensorOut, sensorHome, sensorBack, sensorFine, sensorDay, sensorLanes, sensorCores, sensorPower, sensorBands, sensorCost, sensorWatts,
+        [dayHeader(open: true), dayHeader(open: false), groupByApp, listProcesses, groupByProject, safeguard, mine, mineOff, mineOn, mineUntil, mineTyped, mineNoEnd, mineStrip, mineJobs, mineSlow, sensors, sensorDrag, sensorDragOnly, sensorMoment, sensorIn, sensorOut, sensorHome, sensorBack, sensorFine, sensorDay, sensorLanes, sensorCores, sensorPower, sensorBands, sensorCost, sensorCharts, sensorMachine, sensorWatts,
          pause, pauseArmed, resume, resumeAll, tellMe, tellMeOff, portColumn,
          cpuHeader(open: true), cpuHeader(open: false), cpuValue, cpuQueueing,
          cpuGraph(window: 300), coreStrip, heatmap, pin, unpin,

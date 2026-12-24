@@ -25,7 +25,13 @@ extension PanelRootView {
                 switch view {
                 case .safeguard: SafeguardView(model: safeguard) { (onShowSafeguard ?? onShowSettings)() }.transition(Motion.swap)
                 case .mine:      MineView(model: mine, known: mine.jobs(from: store.snapshot.processes, generation: store.snapshot.processGeneration)).transition(Motion.swap)
-                case .sensors:   SensorsView(model: sensors, levels: sensorLevels, isSeen: panelState.seen).transition(Motion.swap)
+                case .sensors:
+                    let levels = sensorLevels
+                    SensorsView(model: sensors, isSeen: panelState.seen, size: UISize.current)
+                        .equatable()
+                        .onAppear { sensors.levels = levels }
+                        .onChange(of: levels) { sensors.levels = $0 }
+                        .transition(Motion.swap)
                 default:         rowsBelow(list).transition(Motion.swap)
                 }
             }

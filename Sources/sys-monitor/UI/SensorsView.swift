@@ -6,11 +6,15 @@ import SwiftUI
 /// what it is doing. Drag to turn it, scroll or pinch to go close, point at a part
 /// for its card and press it to stay with it. Point at a graph, and the Mac is drawn
 /// as it was at that moment.
-struct SensorsView: View {
+struct SensorsView: View, Equatable {
     @ObservedObject var model: SensorModel
-    var levels = SensorReading.Levels()
     /// The panel can be seen. Nothing is read or drawn while it is covered.
     var isSeen = true
+    let size: CGFloat
+    // The parent forwards counters for the next reading. Only the reading itself changes this page.
+    static func == (a: Self, b: Self) -> Bool {
+        a.model === b.model && a.isSeen == b.isSeen && a.size == b.size
+    }
     /// Rests on this part, this close, or at a moment gone by, for a render.
     static var previewSpot: SensorSpot?
     static var previewTile: Int?
@@ -18,7 +22,9 @@ struct SensorsView: View {
     static var previewAgo: Double?
     static var previewSpan: SensorSpan?
     static var previewNear = false
+    static var previewCharts = false
     static var previewFlat = false
+    @State private var charts = false
 
     @ObservedObject private var stage = MacStage.shared
     @ObservedObject private var day = SensorDay.shared
@@ -30,6 +36,8 @@ struct SensorsView: View {
     @State private var cardHeight: CGFloat = 80
     /// The moment pointed at in a graph: when it was read, or that nothing was.
     @State private var then: Moment = .now
+    /// Time on the selected graph’s own clock, fixed across new samples.
+    @State private var heldTime: TimeInterval?
     private enum Moment: Equatable { case now, at(TimeInterval), minute(UInt32), unread }
     private struct Pick: Equatable { var spot: SensorSpot, place: Int?; var piece: SIMD3<Float>? }
     /// Which piece of the picked part was pressed, for one that has several.
@@ -46,22 +54,29 @@ struct SensorsView: View {
         GeometryReader { g in page(g.size.height) }
             .frame(minHeight: 200.pt, idealHeight: (Self.drawingHeight + Self.stripHeight + 160).pt, maxHeight: .infinity)
             .onAppear {
-                model.levels = levels
                 if isSeen || SensorModel.fixture != nil { model.start(for: id); day.open() }
                 stage.ask = asked
                 stage.isInstant = SensorModel.fixture != nil && !MacStage.isStaged
                 guard let s = Self.previewSpot else { return }
+                charts = Self.previewCharts
                 model.pick(s, tile: Self.previewTile, close: Self.previewClose)
                 if let r = Self.previewSpan { model.span = r }
                 // Once the drawing knows its size.
                 if Self.previewNear { DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { asked(.near) } }
                 if let ago = Self.previewAgo { cursor?.point(at: ago, from: UUID()) }
             }
-            .onDisappear { cursor?.leave(id); stage.isLookingBack = false; model.stop(for: id); if !model.isReading { day.close() } }
+            .onDisappear { heldTime = nil; cursor?.leave(id); stage.isLookingBack = false; model.stop(for: id); if !model.isReading { day.close() } }
             .onChange(of: isSeen) { if $0 { model.start(for: id); day.open() } else { model.stop(for: id) } }
-            .onChange(of: levels) { model.levels = $0 }
-            .onReceive(cursor?.$ago.eraseToAnyPublisher() ?? .init(Just(nil))) { find($0) }
-            .onChange(of: model.now) { _ in find(cursor?.ago) }
+            .onReceive(cursor?.$ago.eraseToAnyPublisher() ?? .init(Just(nil))) { ago in
+                if ago == nil, heldTime != nil {
+                    // The departing graph relinquishes the shared cursor before the tab reclaims it.
+                    DispatchQueue.main.async { if cursor?.owner == nil { restoreTime() } }
+                } else { find(ago) }
+            }
+            .onChange(of: model.now) { _ in
+                if heldTime != nil, cursor?.owner == id { restoreTime() }
+                else { find(cursor?.ago) }
+            }
             // The keyboard has moved on, and the pointer has not. It counts again once it moves.
             .onChange(of: model.keyed) { _ in (over, pressed) = (nil, nil) }
             .onChange(of: over) { model.pointed = $0?.spot }
@@ -93,7 +108,22 @@ struct SensorsView: View {
     @ViewBuilder private func page(_ room: CGFloat) -> some View {
         if let now = model.now {
             let r = reading(now)
-            if room >= 210.pt {
+            if charts {
+                VStack(spacing: 5.pt) {
+                    strip(r)
+                    HStack {
+                        Text("Temperatures").font(.system(size: 10.pt, weight: .semibold))
+                        Spacer(minLength: 0)
+                        if let age { past(age) }
+                    }.frame(height: 18.pt)
+                    ScrollView(showsIndicators: false) {
+                        VStack(spacing: 8.pt) {
+                            temperatures(r)
+                            graphs(r)
+                        }
+                    }
+                }
+            } else if room >= 210.pt {
                 let high = min(max(room - (Self.stripHeight + 78 + 12).pt, Self.leastHeight.pt), Self.drawingHeight.pt)
                 VStack(spacing: 5.pt) {
                     drawing(r).frame(height: high)
@@ -119,18 +149,20 @@ struct SensorsView: View {
         let mac = MacModel.of(r, isDark: scheme == .dark), lit = MacModel.number(spot), isFlat = stage.hasFailed || Self.previewFlat
         return GeometryReader { g in
             ZStack {
-                RoundedRectangle(cornerRadius: 8.pt).fill(RadialGradient(colors: [Color.primary.opacity(0.07), Color.primary.opacity(0.02)], center: .center, startRadius: 0, endRadius: g.size.width * 0.6))
+                RoundedRectangle(cornerRadius: 8.pt).fill(RadialGradient(colors: scheme == .dark ? [Color(red: 0.15, green: 0.24, blue: 0.32), Color(red: 0.042, green: 0.075, blue: 0.12)] : [Color.white, Color(red: 0.79, green: 0.85, blue: 0.90)], center: .center, startRadius: 0, endRadius: g.size.width * 0.6))
                 if isFlat { flat(r) } else {
                     scene(mac, r, g.size, lit: (lit.part, place.map(Float.init) ?? lit.place), inScroll: inScroll)
                         .opacity(stage.isReady ? (then == .unread ? 0.55 : 1) : 0).animation(Motion.fast, value: stage.isReady)
-                    let look = shown(spot, place, mac, g.size), part = look?.box, hasCard = over != nil || model.isClose
+                    let hasCard = over != nil || model.isClose
+                    let look = hasCard && !stage.isMoving ? shown(spot, place, mac, g.size) : nil, part = look?.box
                     let stand = hasCard ? part.map { SensorCard.stand(for: $0, card: CGSize(width: SensorCard.width.pt, height: cardHeight), room: g.size, was: corner, inset: 6.pt) } : nil
                     let card = stand?.corner, frame = stand?.frame
                     let road = frame.flatMap { f in look.map { road(from: $0.end, to: f, in: g.size) } } ?? []
-                    if !stage.isMoving { leader(road) }
-                    MacLabels(model: mac, reading: r, camera: stage.settled, zoom: stage.zoom, spot: spot, hasCard: frame != nil,
+                    if !stage.isMoving && !road.isEmpty { leader(road) }
+                    if stage.zoom >= 1.35 && !stage.isMoving {
+                        MacLabels(model: mac, reading: r, camera: stage.settled, zoom: stage.zoom, spot: spot, hasCard: frame != nil,
                               taken: (frame.map { [$0] } ?? []) + [CGRect(x: card == .bottomRight ? 0 : g.size.width - 90.pt, y: g.size.height - 28.pt, width: 90.pt, height: 28.pt)] + beside(road))
-                        .opacity(stage.isMoving ? 0 : 1).animation(Motion.fast, value: stage.isMoving)
+                    }
                     if let frame, !stage.isMoving {
                         let line = model.line(spot, place, day: day.minutes, now: nowish)
                         SensorCard(facts: .init(spot, place, r), line: line, tint: tint(r), breaks: breaks, isShort: stand?.isShort == true)
@@ -142,7 +174,7 @@ struct SensorsView: View {
                     corners(isLeft: card == .bottomRight)
                         .onChange(of: card) { corner = $0 }
                 }
-                if let age { past(age).position(x: g.size.width / 2, y: 13.pt) }
+                if let age { past(age).position(x: cardClockX(in: g.size.width), y: 13.pt) }
             }
             .onPreferenceChange(CardHeight.self) { if $0 > 1, abs($0 - cardHeight) > 0.5 { cardHeight = $0 } }
             .onChange(of: spot) { _ in corner = nil }
@@ -155,6 +187,14 @@ struct SensorsView: View {
             ForEach(model.spots, id: \.self) { s in
                 Button { choose(s, nil, mac) } label: { Text(Self.name(s, in: r)) }.accessibilityValue(SensorFacts.figure(s, nil, r))
             }
+        }
+    }
+
+    private func cardClockX(in width: CGFloat) -> CGFloat {
+        switch corner {
+        case .topLeft: return width - 63.pt
+        case .topRight: return 63.pt
+        default: return width / 2
         }
     }
 
@@ -251,12 +291,19 @@ struct SensorsView: View {
     /// Nearer, farther and home, in the corner of the drawing.
     private func corners(isLeft: Bool) -> some View {
         HStack(spacing: 2.pt) {
+            if !isLeft { home }
             IconAction("minus.magnifyingglass", .secondary, PanelHints.sensorOut, quiet: true) { stage.step(1 / 1.5, about: nil) }
             IconAction("plus.magnifyingglass", .secondary, PanelHints.sensorIn, quiet: true) { near(1.5) }
-            if !stage.isHome { IconAction("arrow.counterclockwise", .secondary, PanelHints.sensorHome, quiet: true) { stage.goHome() } }
+            if isLeft { home }
         }
         .padding(2.pt)
+        .background(Capsule().fill(Color(nsColor: .windowBackgroundColor).opacity(0.86)))
+        .padding(4.pt)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: isLeft ? .bottomLeading : .bottomTrailing)
+    }
+    /// On the open side of the other two, so that they stay under the pointer when it goes.
+    @ViewBuilder private var home: some View {
+        if !stage.isHome { IconAction("arrow.counterclockwise", .secondary, PanelHints.sensorHome, quiet: true) { stage.goHome() } }
     }
     private func asked(_ what: MacStage.Ask) {
         switch what {
@@ -265,8 +312,9 @@ struct SensorsView: View {
         case .back:    model.letGo(); stage.goHome()
         case .earlier: look(back: 1)
         case .later:   look(back: -1)
-        case .now:     cursor?.leave(id); stage.isLookingBack = false
+        case .now:     heldTime = nil; stage.isLookingBack = false; cursor?.leave(id); find(nil)
         case .near:
+            if charts { charts = false }
             if let p = over { model.pick(p.spot, tile: p.place, close: true) } else { model.isClose = pinned != .power }
             model.keyed += 1
             guard let now = model.now else { return }
@@ -278,18 +326,35 @@ struct SensorsView: View {
     private func look(back steps: Double) {
         let next = (cursor?.ago ?? 0) + steps * span.seconds / 60
         guard next > 0.5 else { return asked(.now) }
-        cursor?.point(at: min(next, span.seconds), from: id)
+        heldTime = historyEnd - min(next, span.seconds)
+        restoreTime()
+    }
+    private var historyEnd: TimeInterval { span == .fine ? model.past.last?.at ?? 0 : Double(nowish) }
+    private func restoreTime() {
+        guard let heldTime else { return }
+        let ago = max(0, historyEnd - heldTime)
+        guard ago <= span.seconds else { return asked(.now) }
         stage.isLookingBack = true
+        cursor?.point(at: ago, from: id)
+        find(ago)
+    }
+    private func holdTime(_ ago: Double) {
+        if heldTime != nil { asked(.now); return }
+        heldTime = historyEnd - ago
+        restoreTime()
     }
     /// When the lines start again, so that the card's own line has the same holes as the graphs.
     private var breaks: [Double] { SensorSeries.breaks(model: model, day: day.minutes, now: nowish, span: span) }
     private func near(_ k: Float) { stage.step(k, about: model.now.flatMap { middle(pinned, model.pinnedTile, MacModel.of($0, isDark: scheme == .dark)) }) }
 
     private func past(_ age: String) -> some View {
-        Label(age, systemImage: "clock.arrow.circlepath").font(DesignTokens.numericFont(size: 10, weight: .semibold))
+        Button { asked(.now) } label: {
+            Label(age, systemImage: heldTime == nil ? "clock.arrow.circlepath" : "pin.fill").font(DesignTokens.numericFont(size: 10, weight: .semibold))
             .padding(.horizontal, 6.pt).frame(height: 18.pt)
             .background(Capsule().fill(Color(nsColor: .windowBackgroundColor).opacity(0.85))).overlay(Capsule().stroke(Color.primary.opacity(0.25), lineWidth: 0.5))
-            .allowsHitTesting(false)
+        }
+        .buttonStyle(PressStyle()).allowsHitTesting(heldTime != nil)
+        .accessibilityLabel(heldTime == nil ? age : "\(age), return to live")
     }
 
     // MARK: - What it says
@@ -302,7 +367,7 @@ struct SensorsView: View {
     /// How long ago the moment pointed at was.
     private var age: String? {
         switch then {
-        case .at(let t):     return model.past.last.flatMap { $0.at > t ? GraphCursor.age($0.at - t) : nil }
+        case .at(let t):     return model.past.last.flatMap { $0.at > t || heldTime != nil ? GraphCursor.age($0.at - t) : nil }
         case .minute(let n): return day.minutes.first { $0.number == n }.map { Self.clock($0.at) }
         case .unread:        return "Not read"
         // Opened again, it shows the last reading until the next one is in.
@@ -328,8 +393,18 @@ struct SensorsView: View {
         let v = then == .unread ? nil : SensorModel.value(spot, place, in: r)
         return HStack(spacing: 6.pt) {
             Circle().fill(v == nil ? Color.secondary.opacity(0.4) : tint(r)).frame(width: 8.pt, height: 8.pt)
-            Text(Self.name(spot, in: r) + (place.map { n in spot == .part(.ssd) ? " \(n + 1)" : ", \(n + 1)" } ?? "")).font(.system(size: 12.pt, weight: .semibold)).lineLimit(1)
-            Text(then == .unread ? "Not read" : SensorFacts.figure(spot, place, r)).font(DesignTokens.numericFont(size: 13, weight: .bold)).lineLimit(1).fixedSize()
+            let name = Self.name(spot, in: r) + (place.map { " \($0 + 1)" } ?? "")
+            let value = then == .unread ? "Not read" : SensorFacts.figure(spot, place, r)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 5.pt) {
+                    Text(name).font(.system(size: 12.pt, weight: .semibold))
+                    Text(value).font(DesignTokens.numericFont(size: 13, weight: .bold))
+                }.fixedSize()
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(name).font(.system(size: 10.pt, weight: .semibold))
+                    if !value.isEmpty { Text(value).font(DesignTokens.numericFont(size: 10, weight: .bold)) }
+                }
+            }
             if then == .now, let t = trend(r) {
                 Image(systemName: t > 0 ? "arrow.up.right" : "arrow.down.right").font(.system(size: 9.pt, weight: .bold)).foregroundStyle(.secondary)
                     .explain("\(t > 0 ? "Up" : "Down") \(Int((Self.isFahrenheit ? abs(t) * 1.8 : abs(t)).rounded()))\u{00B0} in the last minute")
@@ -349,7 +424,7 @@ struct SensorsView: View {
             }
             HStack(spacing: 0) {
                 ForEach(SensorSpan.allCases, id: \.self) { s in
-                    Button { model.span = s; find(nil) } label: {
+                    Button { asked(.now); model.span = s } label: {
                         Text(s.rawValue).font(DesignTokens.numericFont(size: 10, weight: s == span ? .semibold : .regular)).foregroundStyle(s == span ? .primary : .secondary)
                             .padding(.horizontal, 6.pt).frame(height: 20.pt).background(RoundedRectangle(cornerRadius: 5.pt).fill(Color.primary.opacity(s == span ? 0.12 : 0)))
                             .contentShape(Rectangle())
@@ -358,8 +433,12 @@ struct SensorsView: View {
                 }
             }
             .fixedSize()
+            IconAction(charts ? "laptopcomputer" : "chart.xyaxis.line", .primary, charts ? PanelHints.sensorMachine : PanelHints.sensorCharts) {
+                over = nil
+                withAnimation(Motion.fast) { charts.toggle() }
+            }
         }
-        .frame(height: Self.stripHeight.pt)
+        .frame(minHeight: Self.stripHeight.pt)
     }
 
     /// How far the figure moved in the last minute, when it is worth an arrow.
@@ -369,11 +448,48 @@ struct SensorsView: View {
         return a - b
     }
 
+    // In the full graph view all parts have a named target, including those too small
+    // to hit on the machine. The figures come from the same replay sample as the strip.
+    private func temperatures(_ r: SensorReading) -> some View {
+        let parts = SensorReading.Part.allCases.filter { r.heat[$0] != nil }
+        return LazyVGrid(columns: [.init(.flexible()), .init(.flexible())], spacing: 2.pt) {
+            ForEach(parts, id: \.self) { p in
+                let v = r.heat[p]?.average, selected = spot == .part(p)
+                let hue = v.map { Self.color(p.warmth($0)) } ?? .secondary
+                Button {
+                    model.pick(.part(p))
+                    pressed = nil
+                } label: {
+                    HStack(spacing: 4.pt) {
+                        Circle().fill(hue).frame(width: 6.pt, height: 6.pt)
+                        Text(SensorSpot.part(p).name).lineLimit(1).fixedSize()
+                        Spacer(minLength: 0)
+                        Text(Self.degrees(v)).font(DesignTokens.numericFont(size: 10, weight: .semibold))
+                    }
+                    .font(.system(size: 10.pt, weight: .medium))
+                    .padding(.horizontal, 6.pt).frame(height: 18.pt)
+                    .background {
+                        GeometryReader { g in
+                            if let v {
+                                Rectangle().fill(hue.opacity(selected ? 0.29 : 0.12))
+                                    .frame(width: p.warmth(v) * g.size.width)
+                            }
+                        }.clipShape(RoundedRectangle(cornerRadius: 4.pt))
+                    }
+                    .overlay(RoundedRectangle(cornerRadius: 4.pt).strokeBorder(hue.opacity(selected ? 0.84 : 0), lineWidth: 1.pt))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(PressStyle())
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+    }
+
     // MARK: - The graphs
 
     private func graphs(_ r: SensorReading) -> some View {
         SensorGraphs(model: model, day: day.minutes, now: nowish, cost: costWord,
-                     key: .init(at: model.past.last?.at, minute: day.minutes.last?.number, count: day.minutes.count, span: span, spot: spot, place: place, cost: costWord, isDark: scheme == .dark, size: UISize.current)) { s in model.pick(s); over = nil }
+                     key: .init(at: model.past.last?.at, minute: day.minutes.last?.number, count: day.minutes.count, span: span, spot: spot, place: place, cost: costWord, isDark: scheme == .dark, size: UISize.current), hold: holdTime) { s in model.pick(s); over = nil }
             .equatable()
     }
     private var costWord: String {

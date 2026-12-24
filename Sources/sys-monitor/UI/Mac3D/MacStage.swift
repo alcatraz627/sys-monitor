@@ -119,6 +119,15 @@ final class MacStage: ObservableObject {
     func approach(_ p: SIMD3<Float>, size: Float) {
         var c = pose
         (c.target, c.distance) = (p, min(max(size * 1.5 / (2 * tan(MacCamera.lens / 2)), size < 5 ? 62 : home.distance / 6), home.distance * 0.7))
+        if abs(p.y) < 18 && abs(p.x) < 73 {
+            c.pitch = 1.11
+            c.yaw = -0.21
+            // Leave the bottom corner free for the card, including when the whole die is in view.
+            if size >= 50 && size <= 70 {
+                c.distance *= 1.16
+                c.target.z += 18
+            }
+        }
         travel(to: c)
     }
     /// Brings a place to the middle, no nearer and no farther.
@@ -238,7 +247,7 @@ final class MacPainter: @unchecked Sendable {
     private var last = 0.0, seconds = 0.0, pulse = 0.0, turns = [0.0, 0.0]
     private let layer: CAMetalLayer
     /// Pictures a second while nobody touches it. The fans and the wires need no more.
-    static let rate = 15.0
+    static let rate = Double(Motion.fanRate.minimum)
 
     init(_ layer: CAMetalLayer) { self.layer = layer }
     private func locked<T>(_ body: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return body() }
@@ -250,10 +259,22 @@ final class MacPainter: @unchecked Sendable {
     func end() { queue.async { [self] in clock?.cancel(); (clock, renderer) = (nil, nil) } }
 
     func show(_ shapes: MacShapes, _ moment: MacMoment, spin: [Double], isAlive: Bool) {
-        locked { (state.shapes, state.moment, state.spin, state.isAlive) = (shapes, moment, spin, isAlive) }
+        let changed = locked {
+            // When the motor is running, a new reading rides its next frame.
+            // Camera moves, selection and visibility changes are always immediate.
+            let different = state.moment != moment || state.isAlive != isAlive || (!isAlive && state.shapes != shapes)
+            (state.shapes, state.moment, state.spin, state.isAlive) = (shapes, moment, spin, isAlive)
+            return different
+        }
+        if changed { paint() }
+    }
+    func look(_ camera: MacCamera, shell: Float) {
+        locked {
+            (state.moment.camera, state.moment.shell) = (camera, shell)
+        }
         paint()
     }
-    func look(_ camera: MacCamera, shell: Float) { locked { (state.moment.camera, state.moment.shell) = (camera, shell) }; paint() }
+    func resized() { paint() }
     /// Starts and stops the clock the fans and the wires go by.
     func run(_ on: Bool) {
         queue.async { [self] in
@@ -261,7 +282,12 @@ final class MacPainter: @unchecked Sendable {
             guard clock == nil else { return }
             let t = DispatchSource.makeTimerSource(queue: queue)
             t.schedule(deadline: .now(), repeating: 1 / Self.rate, leeway: .milliseconds(8))
-            t.setEventHandler { [weak self] in self?.draw() }
+            t.setEventHandler { [weak self] in
+                // A camera frame already advances the blades and wires. Yield for
+                // half a 60 Hz frame so the clock still fills gaps between events.
+                guard let self, monoSeconds() - self.last >= 1.0 / 120 else { return }
+                self.draw()
+            }
             t.resume()
             clock = t
         }
@@ -279,7 +305,7 @@ final class MacPainter: @unchecked Sendable {
         if s.isAlive {
             seconds = (seconds + gone).truncatingRemainder(dividingBy: 1_000)
             pulse = (pulse + gone * 0.45).truncatingRemainder(dividingBy: 1)
-            for i in 0..<2 where s.spin[i] > 0.01 { turns[i] = (turns[i] + gone * (0.8 + s.spin[i] * 2.6)).truncatingRemainder(dividingBy: 2 * .pi) }
+            for i in 0..<2 where s.spin[i] > 0.01 { turns[i] = (turns[i] + gone * 2 * .pi / Motion.fanTime(pace: s.spin[i])).truncatingRemainder(dividingBy: 2 * .pi) }
         }
         var m = s.moment
         (m.seconds, m.pulse, m.turns) = (Float(seconds), Float(pulse), SIMD2(Float(turns[0]), Float(turns[1])))
@@ -380,10 +406,10 @@ final class MacSceneNSView: NSView {
     override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); resize() }
     override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); resize() }
     private func resize() {
-        guard let metal, bounds.width > 1 else { return }
+        guard let metal, bounds.width > 1, bounds.height > 1 else { return }
         let scale = window?.backingScaleFactor ?? 2, size = CGSize(width: (bounds.width * scale).rounded(), height: (bounds.height * scale).rounded())
         if metal.contentsScale != scale { metal.contentsScale = scale }
-        if metal.drawableSize != size { metal.drawableSize = size }
+        if metal.drawableSize != size { metal.drawableSize = size; if !isOut && renderer != nil { painter?.resized() } }
         stage.fit(bounds.size, isLaptop: stage.isLaptop)
         touch()
     }

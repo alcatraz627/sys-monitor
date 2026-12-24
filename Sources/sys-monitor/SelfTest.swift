@@ -2276,6 +2276,14 @@ func runSelfTest() -> Int32 {
             let cpu = at(.part(.cpu), nil).first { $0.place == nil }?.face.flatMap { stage.pose.point($0.middle, in: size) }.flatMap { stage.find($0, in: mac.things) }
             check("the line to the CPU ends on its cores", cpu.map { f in if case .core = f.spot { return true }; return f.spot == .part(.cpu) } == true, "\(String(describing: cpu))")
             check("nothing beats on a Mac where nothing is measured to flow", !MacModel(R(heat: [.battery: R.heat([30, 30, 30])!]), isDark: true).flows)
+            var charging = busy
+            charging.input = nil
+            let plug = MacModel.number(.socket(.magsafe)).part
+            let still = MacModel(charging, isDark: true).shapes.tubes.filter { $0.tag.x == plug }
+            charging.input = 42
+            let live = MacModel(charging, isDark: true).shapes.tubes.filter { $0.tag.x == plug }
+            check("MagSafe pulses require measured input", !still.isEmpty && still.allSatisfy { $0.b.w == 0 } && live.contains { $0.b.w > 0 })
+            check("turning fans alone put no pulses on a heat pipe", mac.shapes.tubes.filter { $0.tag.x == MacModel.number(.cooling).part }.allSatisfy { $0.b.w == 0 })
             var lone = busy
             lone.heat[.display] = R.heat([32])
             check("one sensor in the display is not said to be fifteen", stage.pose.point(glass, in: size).flatMap { stage.find($0, in: MacModel(lone, isDark: true).things) }.map { $0.spot == .part(.display) && $0.place == nil } == true)
@@ -2338,6 +2346,11 @@ func runSelfTest() -> Int32 {
             mute.fans[1].rpm = nil
             mute.heat[.ssd] = R.heat([R.unanswered, R.unanswered])
             check("no answer is neither a stopped fan nor a sleeping sensor", SensorRow(mute, at: 0).fans == nil && SensorFacts.figure(.part(.ssd), nil, mute) == "No answer" && SensorFacts.figure(.part(.ssd), nil, busy.unread) == "Asleep")
+            var held = busy
+            let gb: Double = 1_073_741_824
+            held.levels.pools = .init(app: 30 * gb, wired: 5.4 * gb, squeezed: 8.7 * gb, all: 64 * gb)
+            let said: String = SensorFacts(.memory, nil, held).lines.first ?? ""
+            check("the memory card counts in the gigabytes of the Memory section", said == "44.1 of 64 GB", said)
             let past = busy.then(m)
             check("a kept minute says what it did not keep", SensorFacts.figure(.displayEngine, nil, past) == "Not kept" && SensorFacts.figure(.thunderbolt, nil, past) == "Not kept" && SensorFacts.figure(.part(.cpu), 3, past) == "Not kept" && !SensorFacts(.part(.charger), nil, past).lines.contains("No charger"))
             SensorModel.fixture = busy
@@ -2373,6 +2386,15 @@ func runSelfTest() -> Int32 {
             d.bands = [.init(name: "a", tint: .red, values: day.map { _ in 2 }), .init(name: "b", tint: .blue, values: day.map { _ in 2 })]
             let loud = StackData(ago: [3, 2, 1, 0], bands: [.init(name: "a", tint: .red, values: [100, 0, 100, 100]), .init(name: "hot", tint: .red, values: [0, 100, 0, 0])], span: .fine, joined: [false, true, true, true], reach: [3, 3, 3, 3], loud: [0, 100, 0, 0])
             check("a moment of heat is not thinned away", loud.columns(2).contains(1), "\(loud.columns(2))")
+            var split = loud
+            split.hasTotals = true
+            split.bands = [.init(name: "GPU", tint: .blue, values: [3, nil, 4, 3]),
+                           .init(name: "Whole Mac", tint: .red, values: [nil, 10, nil, nil])]
+            let indices = Array(split.ago.indices)
+            check("a missing power breakdown breaks the bands but keeps the total", split.runs(indices) == [[0], [1], [2, 3]] && split.runs(indices, split: false) == [indices] && split.band(at: 0, 1) == 1)
+            split.bands.removeLast()
+            split.hasTotals = false
+            check("a missing reading leaves a gap even in a thinned column", split.runs(indices) == [[0], [2, 3]] && split.runs([0, 2, 3]) == [[0], [2, 3]])
             d.whole = 5
             check("the band under the pointer is the one that is there", d.band(at: 0.2, 3) == 0 && d.band(at: 0.7, 3) == 1 && d.band(at: 0.9, 3) == nil)
         }
