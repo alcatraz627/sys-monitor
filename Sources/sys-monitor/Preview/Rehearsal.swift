@@ -51,8 +51,8 @@ enum Rehearsal {
                 let on = (CGWindowListCopyWindowInfo([.optionIncludingWindow], CGWindowID(w.windowNumber)) as? [[String: Any]])?.first
                 print("  -> window \(w.windowNumber), \(w.isVisible ? "visible" : "not visible"), on screen: \(on?[kCGWindowIsOnscreen as String] as? Bool ?? false), alpha \(w.alphaValue)")
             },
-            "settings": { _ in
-                MacStage.isStaged = true   // nobody can see this window, and its Mac moves all the same
+            "settings": { how in
+                MacStage.isStaged = how != "real"   // nobody can see this window, and its Mac moves all the same
                 other = KitRehearsal.stage(SettingsView().environmentObject(settings).environmentObject(store), NSSize(width: 780, height: 620))
                 wait(1)
             },
@@ -60,11 +60,16 @@ enum Rehearsal {
             "page": { UserDefaults.standard.set($0, forKey: "settings.page"); wait(1) },
             // As a real window: before the others or behind the desktop, and never taking the keyboard.
             "front": { on in
-                MacStage.isStaged = false
                 other?.level = on == "off" ? NSWindow.Level(Int(CGWindowLevelForKey(.desktopWindow)) - 1) : .floating
+                // On screen for macOS, and next to nothing for whoever sits there.
+                // macOS counts no window of an app like this one as seen, so for this it is one with windows.
+                if on != "ghost", on != "off" { NSApplication.shared.setActivationPolicy(.accessory) }
+                other?.alphaValue = on == "ghost" ? 0.02 : 1
+                other?.ignoresMouseEvents = on == "ghost"
                 other?.orderFrontRegardless(); wait(1)
             },
-            "drawn": { _ in print("  -> \(MacSceneNSView.drawn) pictures of the Mac") },
+            "hide": { _ in other?.orderOut(nil); wait(1) },
+            "drawn": { _ in print("  -> \(MacSceneNSView.drawn) pictures of the Mac, window \(other?.occlusionState.contains(.visible) == true ? "seen" : "not seen")") },
             "room": { (controller.window as? DropPanel)?.room = Double($0).map { CGFloat($0) }; controller.close(); wait(0.3); controller.show(); wait(1.5) },
             "rows": { settings.processCount = Int($0) ?? 10 },
             "textsize": { settings.uiSize = UISize(rawValue: $0) ?? .medium; wait(1.5) },   // as from Settings, with the panel open
