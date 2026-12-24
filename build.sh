@@ -96,9 +96,11 @@ if [[ "${DEV}" -eq 1 ]]; then
     mkdir -p "${DEV_DIR}/Contents/MacOS"
     cp -f "${DEV_BIN}" "${DEV_DIR}/Contents/MacOS/${DEV_EXEC}"
     # Distinct bundle id (so LaunchServices launches a NEW instance instead of
-    # focusing the real app) + matching executable name in the plist.
+    # focusing the real app) + matching executable name in the plist. The links are
+    # its own too, or macOS may open the dev copy for a sysmonitor:// link.
     sed -e 's#dev\.sys-monitor\.menubar#dev.sys-monitor.menubar.dev#' \
         -e "s#<string>${APP_NAME}</string>#<string>${DEV_EXEC}</string>#" \
+        -e 's#<string>sysmonitor</string>#<string>sysmonitor-dev</string>#' \
         Resources/Info.plist > "${DEV_DIR}/Contents/Info.plist"
     stamp "${DEV_DIR}/Contents/Info.plist"
     codesign --force --sign - "${DEV_DIR}" >/dev/null 2>&1 || true
