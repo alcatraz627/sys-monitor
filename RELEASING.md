@@ -27,7 +27,7 @@ nothing to Gatekeeper. Without it the build is signed ad hoc. The trade is one e
 ```bash
 ./release.sh          # build + sign + zip → sys-monitor-<ver>.zip
 git tag vX.Y.Z && git push origin vX.Y.Z
-gh release create vX.Y.Z sys-monitor-X.Y.Z.zip --title "vX.Y.Z" --notes-file NOTES.md
+gh release create vX.Y.Z sys-monitor-X.Y.Z.zip PICTURES --verify-tag --title "sys-monitor X.Y.Z: WHAT IT BRINGS" --notes-file NOTES.md
 ```
 
 In the release notes, tell users to run this once after unzipping (because the
@@ -96,6 +96,12 @@ both degrade gracefully if absent.) No special entitlements are needed; the app
 runs sudoless and unsandboxed by design.
 
 ---
+
+## The notes
+
+`~/.claude/conventions/release-notes.md` has the sections, the pictures and the check after. The pictures come from
+`--probe-panel` and `--probe-settings`, which use made-up readings. Crop off the line beside the sidebar of This Mac:
+only the picture has it. `sys-monitor 1.14.1` is the worked example.
 
 ## Versioning
 
