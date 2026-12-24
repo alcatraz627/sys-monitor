@@ -132,9 +132,9 @@ enum SensorSpot: Hashable, Sendable {
         case .socket(let s):
             switch s {
             case .magsafe:      return "MagSafe"
-            case .usbLeftBack:  return "USB-C, left back"
-            case .usbLeftFront: return "USB-C, left front"
-            case .usbRight:     return "USB-C, right"
+            case .usbLeftBack:  return "Back USB-C"
+            case .usbLeftFront: return "Front USB-C"
+            case .usbRight:     return "Right USB-C"
             case .hdmi:         return "HDMI"
             case .card:         return "SD card"
             }
@@ -143,6 +143,13 @@ enum SensorSpot: Hashable, Sendable {
     private static let names: [SensorReading.Part: String] = [
         .cpu: "CPU", .gpu: "Graphics", .fabric: "Rest of the chip", .power: "Power chip", .board: "Board", .charger: "Charging", .ssd: "Storage",
         .wifi: "Wi-Fi", .battery: "Battery", .display: "Display", .airLeft: "Air, left", .airRight: "Air, right", .shell: "Case"]
+    /// Something is measured in it over time.
+    var hasLine: Bool {
+        switch self {
+        case .part, .fan, .power, .core, .memory, .neural, .cooling, .socket(.magsafe): return true
+        default: return false
+        }
+    }
     /// The display is as wide as the drawing, and the whole Mac is all of it.
     var hasCloseUp: Bool { self != .part(.display) && self != .power }
 }
@@ -298,7 +305,7 @@ final class SensorModel: ObservableObject {
     /// How far back the graphs go.
     @Published var span = SensorSpan.fine
     /// Counts the picks made with the keyboard, which the pointer gives way to.
-    @Published private(set) var keyed = 0
+    @Published var keyed = 0
     /// What the pointer is on, so that Return goes close to what is shown.
     var pointed: SensorSpot?
     /// Set by the panel, and kept with each reading.
@@ -329,14 +336,6 @@ final class SensorModel: ObservableObject {
         pinnedTile = next < 0 ? nil : next
         keyed += 1
     }
-    /// Return: close to what is shown, or back from it. A followed sensor stays followed.
-    func toggleClose() {
-        if isClose { isClose = false; return }
-        if let p = pointed, p != pinned { pick(p) }
-        isClose = pinned != .power
-        keyed += 1
-    }
-
     /// One figure of one thing, in a reading.
     nonisolated static func value(_ s: SensorSpot, _ tile: Int?, in r: SensorReading) -> Double? {
         switch s {
@@ -364,6 +363,7 @@ final class SensorModel: ObservableObject {
         guard let day else { return line(s, tile) }
         var b = RingBuffer(windowSeconds: 86_400)
         guard tile == nil else { return b }
+        var last: (slot: Int, at: Int, value: Double)?
         for m in day {
             let v: Double? = {
                 switch s {
@@ -376,8 +376,14 @@ final class SensorModel: ObservableObject {
                 default:                return nil
                 }
             }()
-            if let v { b.append(.init(timestamp: Double(m.at), value: v)) }
+            guard let v else { continue }
+            // One a column of the graph, the highest, or the line is as thick as a brush.
+            let slot = Int(Double(m.at) / 280)
+            if slot == last?.slot { if v > last!.value { last!.value = v; last!.at = m.at }; continue }
+            if let l = last { b.append(.init(timestamp: Double(l.at), value: l.value)) }
+            last = (slot, m.at, v)
         }
+        if let l = last { b.append(.init(timestamp: Double(l.at), value: l.value)) }
         return b
     }
     private var memo: (spot: SensorSpot, tile: Int?, at: TimeInterval?, line: RingBuffer)?

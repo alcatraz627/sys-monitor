@@ -39,7 +39,7 @@ enum Rehearsal {
         play.onKey = { other == nil && controller.handle($0) }
         play.state = {
             let s = controller.panelState
-            return "\(controller.window?.isVisible == true ? "open" : "CLOSED"), \(settings.listView.rawValue), by \(settings.defaultSort.rawValue), search \"\(s.search)\", row \(s.selected.map(String.init) ?? "none")" + (settings.listView == .sensors ? ", \(SensorModel.shared.past.count) sensor readings, at \(SensorModel.shared.pinned.name)\(SensorModel.shared.pinnedTile.map { " \($0 + 1)" } ?? "")\(SensorModel.shared.isClose ? ", close" : "")" : "")
+            return "\(controller.window?.isVisible == true ? "open" : "CLOSED"), \(settings.listView.rawValue), by \(settings.defaultSort.rawValue), search \"\(s.search)\", row \(s.selected.map(String.init) ?? "none")" + (settings.listView == .sensors ? ", \(SensorModel.shared.past.count) sensor readings, at \(SensorModel.shared.pinned.name)\(SensorModel.shared.pinnedTile.map { " \($0 + 1)" } ?? "")\(SensorModel.shared.isClose ? ", held" : ""), \(String(format: "%.1fx", MacStage.shared.zoom)), \(MacSceneNSView.drawn) pictures, \(SensorDay.shared.minutes.count) minutes" : "")
         }
         play.own = [
             "blank": { _ in },
@@ -60,6 +60,9 @@ enum Rehearsal {
             "textsize": { settings.uiSize = UISize(rawValue: $0) ?? .medium; wait(1.5) },   // as from Settings, with the panel open
             // The Mac's own zrecover, in place of the made-up answer.
             "realmine": { _ in MineModel.fixture = nil; MineModel.shared.look(now: Date().addingTimeInterval(60)); wait(2) },
+            // Points at a place, and turns the wheel there: "wheel 180,560,40".
+            "hover": { point($0.split(separator: ",").compactMap { Double($0) }, in: controller.window) },
+            "wheel": { point($0.split(separator: ",").compactMap { Double($0) }, in: controller.window) },
             "tab": { settings.listView = ListView(rawValue: $0) ?? .processes; wait(1) },
             "tight": { _ in controller.panelState.tight = true },
             "pin": { controller.panelState.isPinned = $0 != "off" },
@@ -73,6 +76,20 @@ enum Rehearsal {
         PauseModel.shared.resumeAll()
         sampler.shutdown()
         return answer
+    }
+
+    private static func point(_ n: [Double], in window: NSWindow?) {
+        guard n.count >= 2, let w = window, let root = w.contentView else { return }
+        let at = NSPoint(x: n[0], y: root.bounds.height - n[1])
+        guard let v = root.hitTest(root.superview?.convert(at, from: nil) ?? at) else { return print("  -> nothing there") }
+        if n.count == 3, let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: Int32(n[2]), wheel2: 0, wheel3: 0) {
+            let s = w.convertPoint(toScreen: at)
+            cg.location = CGPoint(x: s.x, y: (NSScreen.screens.first?.frame.height ?? 0) - s.y)
+            if let e = NSEvent(cgEvent: cg) { v.scrollWheel(with: e) }
+        } else if let e = NSEvent.mouseEvent(with: .mouseMoved, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) {
+            v.mouseMoved(with: e)
+        }
+        print("  -> \(type(of: v))")
     }
 
     private static var other: NSWindow?

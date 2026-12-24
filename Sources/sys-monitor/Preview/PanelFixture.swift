@@ -81,6 +81,7 @@ enum PanelFixture {
         l.links.wifi = .init(isOn: true, signal: hot ? -52 : -74, noise: -96, rate: hot ? 1_200 : 144, channel: 149, width: 80, power: 16, band: "5 GHz")
         l.links.inputs = hot ? ["Travel Keyboard"] : []
         l.links.batteryAmps = hot ? 0.9 : -0.6
+        l.graphicsWatts = hot ? 17.5 : 0.4
         return l
     }
     /// A laptop with other counts than the drawing has places for, and a charge nobody knows.
@@ -101,6 +102,32 @@ enum PanelFixture {
         (r.fans, r.draw) = ([.init(rpm: 1_700, most: 4_900)], 31)
         return r
     }()
+
+    /// A day of the sensors: a calm night asleep, a busy morning, one hot hour, an evening on battery.
+    static func sensorDay(now: Int = Int(Date().timeIntervalSince1970)) -> [SensorMinute] {
+        let busy = sensors(hot: true), calm = sensors(hot: false)
+        return (0..<1_440).compactMap { i in
+            if (420..<560).contains(i) { return nil }                        // lid closed
+            let slow = (1_180..<1_300).contains(i)                           // little charge left
+            if slow, i % 5 != 0 { return nil }
+            let x = Double(i), hot = (900..<970).contains(i), k = min(max((hot ? 0.86 : 0.30) + 0.16 * sin(x / 60) + 0.08 * sin(x / 13) + Double(i * 37 % 11) / 120, 0.02), 1)
+            var m = SensorMinute()
+            (m.number, m.at, m.pace, m.isFirst) = (UInt32(i + 1), now - (1_439 - i) * 60, slow ? 300 : 60, i == 560)
+            for (n, p) in SensorReading.Part.allCases.enumerated() {
+                guard let a = calm.heat[p]?.average, let b = busy.heat[p]?.average, let top = busy.heat[p]?.hottest else { continue }
+                m.averages[n] = a + (b - a) * k
+                m.highs[n] = m.averages[n]! + (top - b) * k
+            }
+            (m.fast, m.even, m.graphics, m.charge) = (5.4 * k * k, 9 * k, 0.7 * k, slow ? 0.16 : 0.8)
+            m.fans = [k > 0.45 ? 7_000 * k : 0, k > 0.45 ? 7_300 * k : 0]
+            (m.draw, m.input) = (8 + 60 * k, slow ? nil : 12 + 66 * k)
+            m.memory = [20 + 12 * k, 7 + 2 * k, 4 + 11 * k, 68.7]
+            let warm = Int(110 * k), top = hot ? 28 : Int(10 * k * k)
+            m.bands = [max(104 - warm - top, 0), warm, top, 3]
+            m.cost = 6.2 + 1.6 * sin(x / 9) + (i % 97 == 0 ? 4 : 0)
+            return m
+        }
+    }
 
     static func leftovers(now: Date = Date()) -> [Leftover] {
         [("Gradle", "Android build", "hammer", 1_442, 3.0, 1), ("server.js", "node in web-shop", "curlybraces", 763, 52, 4),

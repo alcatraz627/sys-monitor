@@ -31,8 +31,6 @@ struct SensorFacts: Equatable {
     static func figure(_ s: SensorSpot, _ place: Int?, _ r: SensorReading) -> String {
         let l = r.levels.links, v = SensorModel.value(s, place, in: r)
         switch s {
-        case .part(.battery) where place == nil: return r.levels.charge.map { "\($0)%" } ?? v.map { SensorsView.degrees($0) } ?? "Asleep"
-        case .part(.wifi) where place == nil && l.wifi != nil: return l.wifi?.isOn == false ? "Off" : l.wifi?.signal.map { "\($0) dBm" } ?? "Not connected"
         case .part:          return v.map { SensorsView.degrees($0) + (SensorsView.isFahrenheit ? "F" : "C") } ?? "Asleep"
         case .fan:           return v.map { $0 < 1 ? "Off" : "\(Int(($0 / 10).rounded()) * 10) rpm" } ?? "No answer"
         case .power, .neural: return v.map(SensorsView.watts) ?? "\u{2013}"
@@ -88,7 +86,8 @@ struct SensorFacts: Equatable {
             lines = [l.read.isEmpty ? nil : "Read \(l.read), write \(l.written)", among].compactMap { $0 }
         case .part(.battery):
             if let c = l.charge { bars = [.init(name: "Charge", share: Double(c) / 100, word: "\(c)%", tint: .battery)] }
-            if place == nil, let t = h?.average { lines.append(SensorsView.degrees(t) + (k.batteryAmps.map { abs($0) < 0.02 ? ", resting" : String(format: $0 > 0 ? ", charging at %.1f A" : ", giving %.1f A", abs($0)) } ?? "")) } else if let a = among { lines.append(a) }
+            if place != nil, let a = among { lines.append(a) }
+            if let a = k.batteryAmps { lines.append(abs(a) < 0.02 ? "Resting" : String(format: a > 0 ? "Charging at %.1f A" : "Giving %.1f A", abs(a))) }
             if let b = r.pack { lines.append("\(b.cycles) cycles, \(b.health)% health, " + String(format: "%.1f V", b.volts)) }
         case .part(.charger), .socket(.magsafe):
             if let w = r.input, let c = k.charger { bars = [.init(name: "Input", share: w / Double(max(c.watts, 1)), word: SensorsView.watts(w), tint: .power)] }
@@ -96,10 +95,9 @@ struct SensorFacts: Equatable {
             if let c = k.charger { lines.append("\(c.watts) W charger") } else { lines.append(l.isPluggedIn == true ? "Plugged in" : "No charger") }
         case .part(.wifi):
             if let w = k.wifi, w.isOn {
-                if let g = w.signal, let n = w.noise { bars = [.init(name: "Above noise", share: min(max(Double(g - n) / 60, 0), 1), word: "\(g - n) dB", tint: .squeezed)] }
+                if let g = w.signal { bars = [.init(name: "Signal", share: min(max(Double(g + 95) / 60, 0), 1), word: "\(g) dBm", tint: .squeezed)] }
                 lines = [[w.rate.map { "\($0) Mb/s" }, w.band.isEmpty ? nil : w.band].compactMap { $0 }.joined(separator: ", "), [w.channel.map { "Channel \($0)" }, w.width.map { "\($0) MHz wide" }].compactMap { $0 }.joined(separator: ", ")].filter { !$0.isEmpty }
-            }
-            if let t = h?.average { lines.append("Chip at \(SensorsView.degrees(t))") }
+            } else if k.wifi != nil { lines = ["Turned off"] }
         case .bluetooth:
             lines = Array((k.inputs ?? []).prefix(3)) + ["Keyboards, mice and pads only"]
         case .socket(let port):
@@ -204,8 +202,8 @@ struct MacLabels: View {
                 let t = c.resolve(l.text), s = t.measure(in: size), r = CGRect(x: l.at.x - s.width / 2 - 4, y: l.at.y - s.height / 2 - 1.5, width: s.width + 8, height: s.height + 3)
                 guard CGRect(origin: .zero, size: size).insetBy(dx: 3, dy: 3).contains(r), !used.contains(where: { $0.insetBy(dx: -4, dy: -3).intersects(r) }) else { continue }
                 used.append(r)
-                c.fill(Path(roundedRect: r, cornerRadius: 4), with: .color(Color(nsColor: .windowBackgroundColor).opacity(l.isLit ? 0.95 : 0.78)))
-                if l.isLit { c.stroke(Path(roundedRect: r.insetBy(dx: 0.4, dy: 0.4), cornerRadius: 4), with: .color(.primary.opacity(0.7)), lineWidth: 0.8) }
+                c.fill(Path(roundedRect: r, cornerRadius: 4.pt), with: .color(Color(nsColor: .windowBackgroundColor).opacity(l.isLit ? 0.95 : 0.78)))
+                if l.isLit { c.stroke(Path(roundedRect: r.insetBy(dx: 0.4, dy: 0.4), cornerRadius: 4.pt), with: .color(.primary.opacity(0.7)), lineWidth: 0.8) }
                 c.draw(t, at: l.at)
             }
         }

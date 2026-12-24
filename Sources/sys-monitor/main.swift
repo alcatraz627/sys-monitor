@@ -450,6 +450,9 @@ MainActor.assumeIsolated {
             var tile: Int? = nil
             var close = false
             var ago: Double? = nil
+            var near = false
+            var span: SensorSpan? = nil
+            var flat = false
             var soon = false
             var paused = false
             var open: Int32? = nil
@@ -622,15 +625,23 @@ MainActor.assumeIsolated {
         warmLaptop.heat = .slowed
         cases.append(PanelCase(name: "sensors-hot", snap: warmLaptop, expanded: [], sort: .cpu, view: .sensors, guarding: true, mine: (Mine(), [], 0), sensors: PanelFixture.sensors(hot: true)))
         cases.append(PanelCase(name: "sensors-calm", snap: laptop, expanded: [], sort: .cpu, view: .sensors, guarding: true, mine: (Mine(), [], 0), sensors: PanelFixture.sensors(hot: false), spot: .part(.battery)))
-        for (name, spot) in [("cpu", SensorSpot.part(.cpu)), ("battery", .part(.battery)), ("fan", .fan(0)), ("board", .part(.board)), ("ssd", .part(.ssd)), ("power", .part(.power))] {
-            cases.append(PanelCase(name: "sensors-close-\(name)", snap: warmLaptop, expanded: [], sort: .cpu, view: .sensors, guarding: true, mine: (Mine(), [], 0), sensors: PanelFixture.sensors(hot: true), spot: spot, tile: name == "battery" ? 0 : name == "cpu" ? 23 : nil, close: true))
+        func sensors(_ name: String, _ change: (inout PanelCase) -> Void) {
+            var c = PanelCase(name: "sensors-" + name, snap: warmLaptop, expanded: [], sort: .cpu, view: .sensors, guarding: true, mine: (Mine(), [], 0), sensors: PanelFixture.sensors(hot: true))
+            change(&c)
+            cases.append(c)
         }
+        for (name, spot) in [("cpu", SensorSpot.part(.cpu)), ("core", .core(14)), ("graphics", .part(.gpu)), ("memory", .memory), ("battery", .part(.battery)), ("fan", .fan(0)), ("ssd", .part(.ssd)),
+                             ("wifi", .part(.wifi)), ("magsafe", .socket(.magsafe)), ("usb", .socket(.usbLeftBack)), ("display", .part(.display))] {
+            sensors("near-\(name)") { ($0.spot, $0.close, $0.near) = (spot, true, true) }
+        }
+        sensors("held") { ($0.spot, $0.close) = (.part(.gpu), true) }
+        sensors("day") { $0.span = .day }
+        sensors("day-ago") { ($0.span, $0.ago) = (.day, 30_000) }
+        sensors("flat") { $0.flat = true }
         cases.append(PanelCase(name: "sensors-ago", snap: warmLaptop, expanded: [], sort: .cpu, view: .sensors, guarding: true, mine: (Mine(), [], 0), sensors: PanelFixture.sensors(hot: true), ago: 400))
         cases.append(PanelCase(name: "sensors-gap", snap: warmLaptop, expanded: [], sort: .cpu, view: .sensors, guarding: true, mine: (Mine(), [], 0), sensors: PanelFixture.sensors(hot: true), ago: 274))
         cases.append(PanelCase(name: "sensors-odd", snap: plain, expanded: [], sort: .cpu, view: .sensors, guarding: true, mine: (Mine(), [], 0), sensors: PanelFixture.oddSensors, spot: .part(.battery)))
         cases.append(PanelCase(name: "sensors-stopped", snap: laptop, expanded: [], sort: .cpu, view: .sensors, guarding: true, mine: (Mine(), [], 0), sensors: PanelFixture.sensors(hot: false), spot: .fan(0)))
-        cases.append(PanelCase(name: "sensors-close-desktop", snap: plain, expanded: [], sort: .cpu, view: .sensors, sensors: PanelFixture.desktopSensors, spot: .part(.gpu), close: true))
-        cases.append(PanelCase(name: "sensors-close-chip", snap: warmLaptop, expanded: [], sort: .cpu, view: .sensors, guarding: true, mine: (Mine(), [], 0), sensors: PanelFixture.sensors(hot: true), spot: .part(.ssd), tile: 1, close: true))
         cases.append(PanelCase(name: "sensors-desktop", snap: plain, expanded: [], sort: .cpu, view: .sensors, sensors: PanelFixture.desktopSensors, spot: .power))
         cases.append(PanelCase(name: "sensors-largest", snap: warmLaptop, expanded: [], sort: .cpu, size: .largest, view: .sensors, guarding: true, mine: (Mine(), [], 0), sensors: PanelFixture.sensors(hot: true), spot: .fan(1)))
         cases.append(PanelCase(name: "paused", snap: plain, expanded: [], sort: .cpu, paused: true))
@@ -671,6 +682,10 @@ MainActor.assumeIsolated {
             SensorModel.shared.stop()
             SensorModel.fixture = c.sensors ?? PanelFixture.sensors(hot: false)
             (SensorsView.previewSpot, SensorsView.previewTile, SensorsView.previewClose, SensorsView.previewAgo) = (c.spot ?? .part(.cpu), c.tile, c.close, c.ago)
+            (SensorsView.previewNear, SensorsView.previewSpan, SensorsView.previewFlat) = (c.near, c.span ?? .fine, c.flat)
+            SensorDay.shared.close()
+            SensorDay.fixture = PanelFixture.sensorDay()
+            MacStage.shared.reset()
             if c.mine != nil { MineModel.shared.look() } else { MineModel.shared.forget() }
             SafeguardView.previewOpen = c.soon ? nil : SafeguardModel.fixture?.events[1].id
             ProcessList.previewOpen = c.open
@@ -694,7 +709,7 @@ MainActor.assumeIsolated {
             // nobody. orderFront on a .prohibited app cannot activate it.
             let window = NSWindow(contentRect: NSRect(x: -20000, y: -20000,
                                                       width: PanelRootView.width,
-                                                      height: (c.view == .sensors ? 880 : 720).pt),
+                                                      height: (c.view == .sensors ? 1_060 : 720).pt),
                                   styleMask: [.borderless], backing: .buffered, defer: false)
             window.contentViewController = host
             window.backgroundColor = .clear
@@ -705,7 +720,7 @@ MainActor.assumeIsolated {
             // told otherwise; the real PanelController sets the frame the same
             // way. Without this every case renders truncated at min height.
             window.setFrame(NSRect(x: -20000, y: -20000,
-                                   width: PanelRootView.width, height: (c.view == .sensors ? 880 : 720).pt),
+                                   width: PanelRootView.width, height: (c.view == .sensors ? 1_060 : 720).pt),
                             display: true)
             window.displayIfNeeded()
             RunLoop.main.run(until: Date().addingTimeInterval(c.guarding || c.open != nil || c.view == .sensors ? 1.5 : 0.6))

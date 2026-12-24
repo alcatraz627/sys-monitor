@@ -1,6 +1,8 @@
 import AppKit
 import ClaudeMacKit
 import Foundation
+import Metal
+import simd
 import SwiftUI
 
 // Boundary-check harness, run via `sys-monitor --self-test` (exits 0 if all
@@ -2174,6 +2176,7 @@ func runSelfTest() -> Int32 {
 
     print("Sensors")
     do {
+        let sensorLinksSource = (try? String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Sampling/SensorLinks.swift"), encoding: .utf8)) ?? "", hasSensorSource = !sensorLinksSource.isEmpty
         typealias R = SensorReading
         check("a sensor is named for the part it sits on, or left out", ["Tp0G", "Tg1c", "TH0x", "TB1T", "TaLP", "Ts0P", "Ts0K", "TPD3", "TRDf", "TD14", "TVD0", "TB0X", "TPDX", "TDEL", "TPSP"].map(R.part)
               == [.cpu, .gpu, .ssd, .battery, .airLeft, .shell, .fabric, .power, .board, .display, nil, nil, nil, nil, nil])
@@ -2213,11 +2216,80 @@ func runSelfTest() -> Int32 {
             m.stepSensor(1)
             let whole = m.pinnedTile
             m.stepSensor(1)
-            m.toggleClose()
-            check("the keys go from sensor to sensor, and stepping back keeps the one followed", whole == nil && m.pinnedTile == 0 && !m.isClose)
-            m.pointed = .fan(0)
-            m.toggleClose()
-            check("Return goes close to what is shown", m.pinned == .fan(0) && m.isClose)
+            check("the keys go from sensor to sensor, and past the last to the whole part", whole == nil && m.pinnedTile == 0 && m.isClose)
+        }
+        check("the 3D Mac compiles for this Mac's graphics", MTLCreateSystemDefaultDevice() == nil || MacRenderer() != nil)
+        do {
+            let mac = MacModel(busy, isDark: true), stage = MacStage(), size = CGSize(width: 344, height: 327)
+            stage.fit(size, isLaptop: true)
+            let at = { (s: SensorSpot, n: Int?) in mac.things.filter { $0.spot == s && (n == nil || $0.place == n) } }
+            let left = at(.socket(.magsafe), nil).first.flatMap { stage.pose.point($0.middle, in: size) }, right = at(.socket(.hdmi), nil).first.flatMap { stage.pose.point($0.middle, in: size) }
+            check("MagSafe is on the left and HDMI on the right", (left?.x ?? 999) < 172 && (right?.x ?? 0) > 172)
+            let corners = MacModel.corners(isLaptop: true, lid: MacStage.lid).compactMap { stage.pose.point($0, in: size) }
+            check("the whole Mac is in the picture, cables and lid too", corners.count == 8 && corners.allSatisfy { CGRect(origin: .zero, size: size).insetBy(dx: -1, dy: -1).contains($0) }, "\(corners)")
+            check("every sensor has a bead, and every core its place", busy.heat.allSatisfy { p, h in p == .display || p == .shell || p == .battery || p == .airLeft || p == .airRight || at(.part(p), nil).filter { $0.place != nil }.count >= (h.spots.count > 1 ? h.spots.count : 0) }
+                  && (0..<18).allSatisfy { at(.core($0), nil).count == 1 })
+            var missed: [String] = []
+            for t in mac.things where t.place != nil || { if case .core = t.spot { return true }; return false }() {
+                let k = MacStage()
+                k.fit(size, isLaptop: true)
+                k.show(MacCamera(yaw: 0, pitch: t.isOnLid ? 0.5 : 1.45, distance: 110, target: MacModel.anchor(t, lid: MacStage.lid)))
+                let f = k.pose.point(MacModel.anchor(t, lid: MacStage.lid), in: size).flatMap { k.find($0, in: mac.things) }
+                if f?.spot != t.spot || t.place != nil && f?.place != t.place { missed.append("\(t.spot) \(t.place ?? -1) found \(f.map { "\($0)" } ?? "nothing")") }
+            }
+            check("close up, the pointer finds each of them", missed.isEmpty, "\(missed.count) missed: " + missed.prefix(4).joined(separator: "; "))
+            let screen = at(.part(.display), nil)[0], up = MacRenderer.lid(MacStage.lid)
+            check("each of the display's fifteen places answers", (0..<15).allSatisfy { i in
+                let q = up * SIMD4(screen.middle + screen.size * SIMD3((Float(i % 5) + 0.5) / 5 - 0.5, 0.5, (Float(i / 5) + 0.5) / 3 - 0.5), 1)
+                return stage.pose.point(q.xyz, in: size).flatMap { stage.find($0, in: [screen]) }?.place == i
+            })
+            let before = stage.pose.distance
+            stage.zoom(by: 2, at: CGPoint(x: 172, y: 200)); stage.letGo()
+            let near = stage.settled.distance
+            stage.zoom(by: 0.01, at: CGPoint(x: 10, y: 10)); stage.letGo()
+            check("scrolling goes nearer, and back out keeps the Mac in view", abs(near * 2 - before) < 1 && stage.settled.distance <= before * 1.16)
+            let desk = MacModel(PanelFixture.desktopSensors, isDark: true)
+            check("a Mac with no battery has no lid, no ports and no cells", desk.shapes.lid.isEmpty && !desk.things.contains { if case .socket = $0.spot { return true }; return $0.spot == .part(.battery) })
+            let room = CGSize(width: 344, height: 327), card = CGSize(width: 178, height: 96)
+            check("the card stands clear of its part, and stays where it was while it can", (0..<40).allSatisfy { i in
+                let part = CGRect(x: 20 + Double(i % 8) * 40, y: 20 + Double(i / 8) * 60, width: 20, height: 16), c = SensorCard.corner(for: part, card: card, room: room, was: nil, inset: 6)
+                return !c.frame(card, in: room, inset: 6).intersects(part) && SensorCard.corner(for: part, card: card, room: room, was: c, inset: 6) == c
+            })
+        }
+        do {
+            var m = SensorMinute()
+            (m.number, m.at, m.isFirst, m.fast, m.graphics, m.cost) = (77, 1_798_000_000, true, 3.25, 0.4, 7.12)
+            m.take(busy)
+            let b = m.packed, back = SensorMinute(b[...])
+            check("a minute is 128 bytes and comes back as it was", b.count == 128 && back?.number == 77 && back?.at == m.at && back?.isFirst == true && back?.fast == 3.25 && back?.even == nil && back?.cost == 7.12
+                  && abs((back?[.cpu] ?? 0) - (busy.heat[.cpu]?.average ?? 1)) < 0.06 && back?.bands == m.bands && m.bands.reduce(0, +) == busy.heat.values.reduce(0) { $0 + $1.spots.count })
+            var bad = b
+            bad[60] ^= 4
+            check("a minute with a wrong byte is no minute", SensorMinute(bad[...]) == nil && SensorMinute([UInt8](repeating: 0, count: 128)[...]) == nil && SensorMinute(b[0..<100]) == nil)
+            let ring = SensorRing(folder: FileManager.default.temporaryDirectory.appendingPathComponent("sensors-\(UUID().uuidString)"))
+            defer { try? FileManager.default.removeItem(at: ring.file.deletingLastPathComponent()) }
+            for i in 1...1_500 { m.number = UInt32(i); m.at = 1_798_000_000 + i * 60; ring.keep(m) }
+            let all = ring.load()
+            check("the file stays within a day, and the oldest gives way", ring.bytes() <= 1_440 * 128 && all.last?.number == 1_500 && !all.contains { $0.number == 20 } && all.contains { $0.number == 65 } && zip(all, all.dropFirst()).allSatisfy { $0.number < $1.number }, "\(ring.bytes())")
+            let set = [(1, 100), (2, 160), (3, 220), (4, 130), (5, 190)].map { n, t -> SensorMinute in var x = SensorMinute(); (x.number, x.at) = (UInt32(n), 1_000_000 + t); return x }
+            check("after a clock set back, only what came since is shown", SensorRing.lastDay(set, now: 1_000_200).map(\.number) == [4, 5])
+            typealias K = SensorKeeper
+            check("the background reading stops when it should", K.pace(isAway: true, lowPower: false, charge: 90, onPower: true, costly: false).0 == .off && K.pace(isAway: false, lowPower: true, charge: 90, onPower: true, costly: false).0 == .off
+                  && K.pace(isAway: false, lowPower: false, charge: 10, onPower: false, costly: false).0 == .off && K.pace(isAway: false, lowPower: false, charge: 15, onPower: false, costly: false).0 == .slow
+                  && K.pace(isAway: false, lowPower: false, charge: 5, onPower: true, costly: false).0 == .full && K.pace(isAway: false, lowPower: false, charge: nil, onPower: true, costly: true).0 == .slow)
+            check("the background reading slows down over its limit", K.isCostly([Double](repeating: 13, count: 10), already: false) && !K.isCostly([Double](repeating: 11, count: 10), already: false) && K.isCostly([Double](repeating: 11, count: 10), already: true) && !K.isCostly([99], already: false))
+            let then = busy.then(m)
+            check("a kept minute has the part's figure and none of its sensors'", then.heat[.cpu]?.average != nil && then.heat[.cpu]?.spots.allSatisfy { $0 == 0 } == true && then.levels.links == .init())
+            let day = PanelFixture.sensorDay(now: 1_798_000_000), gap = SensorSeries.gap(day)
+            var d = StackData(ago: day.map { Double(1_798_000_000 - $0.at) }, bands: [.init(name: "a", tint: .red, values: day.map(\.draw))], span: .day, gap: gap)
+            check("a night with the lid closed is a gap, and five minutes on battery is not", d.runs(Array(d.ago.indices)).count == 2 && gap == 390, "\(d.runs(Array(d.ago.indices)).count)")
+            check("fewer columns keep the highest reading", d.columns(100).count <= 101 && d.columns(100).map { day[$0].draw! }.max() == day.map { $0.draw! }.max())
+            d.bands = [.init(name: "a", tint: .red, values: day.map { _ in 2 }), .init(name: "b", tint: .blue, values: day.map { _ in 2 })]
+            d.whole = 5
+            check("the band under the pointer is the one that is there", d.band(at: 0.2, 3) == 0 && d.band(at: 0.7, 3) == 1 && d.band(at: 0.9, 3) == nil)
+        }
+        if hasSensorSource {
+            check("the ports and radios need no permission", !["import " + "IOBluetooth", "Core" + "Bluetooth", ".ssid" + "()", "Core" + "Location"].contains { sensorLinksSource.contains($0) })
         }
         check("a graph stops where nothing was read", Trace(points: [(0, 0), (2, 0), (20, 0), (22, 0)], end: 22, window: 30, gap: 7).runs.map(\.count) == [2, 2] && GraphCursor.age(400) == "6m 40s ago" && GraphCursor.age(120) == "2 min ago")
         check("degrees follow the Mac's own region", SensorsView.degrees(100, fahrenheit: true) == "212\u{00B0}" && SensorsView.degrees(33.6, fahrenheit: false) == "34\u{00B0}")
@@ -2228,6 +2300,8 @@ func runSelfTest() -> Int32 {
             let ms = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e6
             check("this Mac's sensors answer with what a Mac can be", !a.heat.isEmpty && a.heat.values.allSatisfy { ($0.coolest ?? 6) > 5 && ($0.hottest ?? 0) < 130 } && a.fans.allSatisfy { ($0.rpm ?? 0) >= 0 && ($0.rpm ?? 0) < 12_000 }, "\(a)")
             check("one reading costs under 15 ms", ms < 15, String(format: "%.1f ms", ms))
+            let some = live.read(half: 0), other = live.read(half: 1)
+            check("two halves of a large part make the whole of it", a.heat.allSatisfy { p, h in h.spots.count <= 12 ? some.heat[p]?.spots.count == h.spots.count : (some.heat[p]?.spots.count ?? 0) + (other.heat[p]?.spots.count ?? 0) == h.spots.count })
         }
     }
 

@@ -14,6 +14,8 @@ final class MacStage: ObservableObject {
     static let shared = MacStage()
     /// The live layer is wanted even with made-up readings, as in a rehearsal.
     static var isStaged = false
+    /// Nobody draws the way there, so it is there at once: for a picture made to a file.
+    var isInstant = false
     /// Where the eye came to rest. The names and the card are placed by it.
     @Published private(set) var settled = MacCamera.rest
     /// The Mac is being turned, or is on its way somewhere.
@@ -25,12 +27,17 @@ final class MacStage: ObservableObject {
     private(set) var pose = MacCamera.rest
     private var road: (from: MacCamera, to: MacCamera, start: TimeInterval)?
     private(set) var isHeld = false
-    private var size = CGSize(width: 344, height: 286)
+    private var size = CGSize(width: 344.pt, height: 286.pt)
     private var isLaptop = true
     private var home = MacCamera.rest
     static let lid: Float = 1.885
     /// Asks the view for a picture.
     var wake: () -> Void = {}
+    /// What a key asks of the page, which knows where the picked part is.
+    enum Ask { case near, back, nearer, farther }
+    var ask: (Ask) -> Void = { _ in }
+    /// As when the panel is opened: the whole Mac, from the front.
+    func reset() { (pose, settled, road, isHeld, isMoving) = (home, home, nil, false, false) }
 
     /// 1 for the whole Mac, and more the closer the eye is.
     var zoom: Float { home.distance / settled.distance }
@@ -83,12 +90,20 @@ final class MacStage: ObservableObject {
     func travel(to c: MacCamera) {
         let c = c.held()
         isHeld = false
-        guard !Motion.still else { pose = c; road = nil; settle(); return wake() }
+        guard !Motion.still, !isInstant else { pose = c; road = nil; settle(); return wake() }
         road = (pose, c, monoSeconds())
         if !isMoving { isMoving = true }
         wake()
     }
     func goHome() { travel(to: home) }
+    /// There at once, for the tests.
+    func show(_ c: MacCamera) { (pose, settled, road) = (c, c, nil) }
+    /// Close enough to a thing for it to take a good part of the picture.
+    func approach(_ p: SIMD3<Float>, size: Float) {
+        var c = pose
+        (c.target, c.distance) = (p, min(max(size * 1.5 / (2 * tan(MacCamera.lens / 2)), home.distance / 6), home.distance * 0.7))
+        travel(to: c)
+    }
     /// Brings a place to the middle, no nearer and no farther.
     func look(at p: SIMD3<Float>) { var c = pose; c.target = p; travel(to: c) }
     /// A step nearer or farther, from a button or a key, about what is picked.

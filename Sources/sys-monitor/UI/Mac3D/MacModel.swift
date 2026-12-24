@@ -183,7 +183,7 @@ struct MacModel {
         let busy = max(l.cores.isEmpty ? 0 : l.cores.reduce(0, +) / Double(l.cores.count), g ?? 0)
         for i in 0..<9 { let y = y0 + 9 + Float(i) * 4.9; tube([[x0 + 66.5, y, 5.9], [x0 + 69, y, 7.4], [x0 + 71, y, 7.4], [x0 + 73.5, y, 5.9]], 0.32, gold, live: busy, gap: 9, back: i % 2 == 1, spot: .part(.fabric)) }
         beads(.fabric, r, x0 + 68.4, y0 + 52, 4.2, 3.2, 12, columns: 1)
-        things.append(.init(spot: .part(.fabric), place: nil, middle: Self.place(x0 + 70, y0 + 30, 6), size: [3.4, 3, 48]))
+        things.append(.init(spot: .part(.fabric), place: nil, middle: Self.place(x0 + 70, y0 + 29, 6), size: [3.4, 3, 44]))
 
         // Memory: twelve rows to a chip, as many lit as are in use, in the colours of who holds them.
         let ends: [Double] = l.pools.map { p in [p.wired, p.wired + p.app, p.wired + p.app + p.squeezed].map { $0 / p.all } } ?? [0, l.memory ?? 0]
@@ -294,7 +294,7 @@ struct MacModel {
         slab(.lid, 143.3, 206.6, 4.4, 26, 7.4, 0.5, pick([0.05, 0.06, 0.08], [0.20, 0.22, 0.26]), 1, r: 3, kind: 0, edge: 0.5)
         slab(.lid, 46, 5, 1, 220.6, 8, 1.6, pick([0.10, 0.28, 0.28], [0.60, 0.76, 0.74]), 0.8, r: 1, edge: 0.4)
         for x: Float in [64, 242] { slab(.lid, x, 0, 2, 7, 18, 0.5, pick([0.86, 0.60, 0.26], [0.62, 0.40, 0.10]), 0.9, r: 0.5, edge: 0.3) }
-        if h?.spots.count == 15 { shapes.display = h!.spots.map { $0 > 0 ? Float(SensorsView.warmth(.display, $0)) : -1 } }
+        if h?.spots.count == 15, h!.spots.contains(where: { $0 > 0 }) { shapes.display = h!.spots.map { $0 > 0 ? Float(SensorsView.warmth(.display, $0)) : -1 } }
         else if let a = h?.average { shapes.display = .init(repeating: Float(SensorsView.warmth(.display, a)), count: 15) }
         // From the chip, under the hinge and up to the glass.
         let pink = pick([1.00, 0.44, 0.66], [0.74, 0.16, 0.40])

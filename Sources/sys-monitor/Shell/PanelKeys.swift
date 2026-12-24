@@ -39,7 +39,8 @@ enum PanelKeys: String, CaseIterable, Identifiable {
     }
 
     /// The Sensors tab has no rows, so these mean something else there.
-    static let inSensors: [(key: String, does: String)] = [("↑ ↓", "Part to part"), ("← →", "One sensor to the next"), ("↩", "Go close, and back"), ("esc", "Step back, then close")]
+    static let inSensors: [(key: String, does: String)] = [("↑ ↓", "Part to part"), ("← →", "One sensor to the next"), ("↩", "Go to the part, and back"), ("+ − 0", "Closer, farther, the whole Mac"),
+                                                              ("⇧ arrows", "Turn the Mac"), ("⌥ arrows", "Slide it"), ("T", "Ten minutes or the day"), ("esc", "Let go, step back, then close")]
 
     /// What a key press means in the panel. Nil leaves it to the system, which
     /// is how typing reaches the search field and ⌘, and ⌘Q reach the menu.

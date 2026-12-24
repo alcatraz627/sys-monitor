@@ -110,7 +110,7 @@ enum MacShader {
         int part = int(i.tag.x + .5), pick = int(w.pick.x + .5);
         if (pick > 0) {
             bool mine = part == pick && (w.pick.y < -.5 || abs(i.tag.y - w.pick.y) < .5);
-            if (mine) { c = mix(c, dark > .5 ? float3(1) : float3(0), edge * .85); a = max(a, edge); add = glow * .15; } else { float k = 1 - w.pick.z; c = mix(float3(dot(c, float3(.33))) * .6, c, k); a *= mix(.55, 1., k); }
+            if (mine) { c = mix(c, dark > .5 ? float3(1) : float3(0), edge * (w.pick.y < -.5 ? .45 : .9)); a = max(a, edge); add = glow * .15; } else { float k = 1 - w.pick.z; c = mix(float3(dot(c, float3(.33))) * .6, c, k); a *= mix(.55, 1., k); }
         }
         if (i.tag.w > .5) a *= w.look.y;
         return float4(c * a, saturate(a - add * dark));

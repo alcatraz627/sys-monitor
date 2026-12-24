@@ -107,6 +107,8 @@ final class PanelController {
         MineModel.shared.panelClosed()
         SensorModel.shared.stop()
         SensorModel.shared.isClose = false
+        SensorDay.shared.close()
+        MacStage.shared.reset()
         // The pin deliberately SURVIVES close: it's the user's standing
         // preference for how the panel behaves, and resetting it here
         // would force re-pinning on every open.
@@ -443,10 +445,34 @@ final class PanelController {
     /// The one on screen. The one chosen may not be on this Mac.
     private var list: ListView { ListView.shown.contains(settings.listView) ? settings.listView : .processes }
 
+    /// The keys that turn, slide and zoom the Mac in Sensors, and change how far back its graphs go.
+    private func turnMac(_ e: NSEvent, _ mods: NSEvent.ModifierFlags) -> Bool {
+        let stage = MacStage.shared, by = Float(10 * Double.pi / 180)
+        if e.modifierFlags.contains(.shift), mods.isEmpty, (123...126).contains(e.keyCode) {
+            stage.turn(by: e.keyCode == 123 ? by : e.keyCode == 124 ? -by : 0, e.keyCode == 126 ? by : e.keyCode == 125 ? -by : 0)
+            return true
+        }
+        if mods == .option, (123...126).contains(e.keyCode) {
+            stage.slide(e.keyCode == 123 ? 24 : e.keyCode == 124 ? -24 : 0, e.keyCode == 126 ? 24 : e.keyCode == 125 ? -24 : 0)
+            stage.letGo()
+            return true
+        }
+        guard mods.isEmpty else { return false }
+        switch e.charactersIgnoringModifiers {
+        case "+", "=": stage.ask(.nearer)
+        case "-":      stage.ask(.farther)
+        case "0":      stage.goHome()
+        case "t", "T": SensorModel.shared.span = SensorModel.shared.span == .fine ? .day : .fine
+        default:       return false
+        }
+        return true
+    }
+
     /// True when the panel used the key.
     func handle(_ e: NSEvent) -> Bool {
         guard let panel, e.window === panel else { return false }
         let mods = e.modifierFlags.intersection([.command, .option, .control])
+        if list == .sensors, !(panel.firstResponder is NSTextView), turnMac(e, mods) { return true }
         guard mods.isEmpty || mods == .command else { return false }
         let field = panel.firstResponder as? NSTextView, typing = field != nil
         if typedAhead, let field {
@@ -473,7 +499,7 @@ final class PanelController {
             switch key {
             case .up:     SensorModel.shared.step(-1); return true
             case .down:   SensorModel.shared.step(1); return true
-            case .toggle: SensorModel.shared.toggleClose(); return true
+            case .toggle: MacStage.shared.ask(SensorModel.shared.isClose ? .back : .near); return true
             default: break
             }
         }
@@ -483,6 +509,7 @@ final class PanelController {
         case .clear:
             // Cleared first, then left, then the panel closes. A part gone close to is stepped back from.
             if list == .sensors, SensorModel.shared.isClose { SensorModel.shared.isClose = false }
+            else if list == .sensors, !MacStage.shared.isHome { MacStage.shared.goHome() }
             else if !listHasRows { if !isPinned { close() } }   // a search kept for the rows is out of sight here
             else if !panelState.search.isEmpty { panelState.finding = true; panelState.search = "" }
             else if panelState.finding { panelState.endFind(); panel.makeFirstResponder(nil) }

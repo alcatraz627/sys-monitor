@@ -53,7 +53,7 @@ struct StackData {
 /// at is lit and the rest step back, and a press on it picks what it is about.
 struct StackGraph: View {
     let title: String, data: StackData
-    var height: CGFloat = 46
+    var height: CGFloat = 46.pt
     let word: (Double) -> String
     /// What the whole of it is, said at the end of the heading.
     var sum: ((Int) -> String)?
@@ -67,7 +67,7 @@ struct StackGraph: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3.pt) {
             StackHead(title: title, data: data, lit: lit, word: word, sum: sum, cursor: cursor)
-            plot.frame(height: height.pt)
+            plot.frame(height: height)
                 .background(RoundedRectangle(cornerRadius: 4.pt).fill(Color.secondary.opacity(0.06)))
                 .clipShape(RoundedRectangle(cornerRadius: 4.pt))
                 .overlay { if let cursor { MomentLine(cursor: cursor, span: data.span.seconds) } }
@@ -89,7 +89,7 @@ struct StackGraph: View {
                     let ceiling = zip(floor, run).map { $0 + (b.values[$1] ?? 0) }, faint = lit == nil || lit == k ? 1.0 : 0.4
                     defer { floor = ceiling }
                     if run.count == 1 {
-                        c.fill(Path(roundedRect: CGRect(x: x(run[0]) - 1, y: y(ceiling[0]), width: 2, height: max(y(floor[0]) - y(ceiling[0]), 0)), cornerRadius: 1), with: .color(b.tint.opacity(faint)))
+                        c.fill(Path(roundedRect: CGRect(x: x(run[0]) - 1, y: y(ceiling[0]), width: 2.pt, height: max(y(floor[0]) - y(ceiling[0]), 0)), cornerRadius: 1.pt), with: .color(b.tint.opacity(faint)))
                         continue
                     }
                     let edge = Path { p in p.addLines(zip(run, ceiling).map { CGPoint(x: x($0), y: y($1)) }) }
@@ -158,12 +158,12 @@ private struct StackHead: View {
                     Text(b.name).foregroundStyle(.secondary)
                     Text(i.flatMap { b.values[$0] }.map(word) ?? "\u{2013}")
                 }
-                .opacity(lit == nil || lit == k ? 1 : 0.45).fixedSize()
+                .opacity(lit == nil || lit == k ? 1 : 0.45)
             }
             Spacer(minLength: 0)
-            if let sum, let i { Text(sum(i)).fontWeight(.semibold).fixedSize() }
+            if let sum, let i { Text(sum(i)).fontWeight(.semibold) }
         }
-        .font(DesignTokens.numericFont(size: 9)).lineLimit(1).frame(height: 13.pt)
+        .font(DesignTokens.numericFont(size: 9)).lineLimit(1).minimumScaleFactor(0.8).frame(height: 13.pt)
         .onReceive(cursor?.$ago.eraseToAnyPublisher() ?? .init(Just(nil))) { ago = $0.flatMap { $0 <= data.span.seconds ? $0 : nil } }
     }
 }
@@ -175,7 +175,7 @@ struct MomentLine: View {
     var body: some View {
         GeometryReader { g in
             if let ago = cursor.ago, ago <= span {
-                Rectangle().fill(Color.primary.opacity(0.5)).frame(width: 1, height: g.size.height).offset(x: (1 - ago / span) * g.size.width)
+                Rectangle().fill(Color.primary.opacity(0.5)).frame(width: 1.pt, height: g.size.height).offset(x: (1 - ago / span) * g.size.width)
             }
         }
         .allowsHitTesting(false)
@@ -266,8 +266,8 @@ struct HeatLanes: View {
             if let l = last, l - r.ago <= gap { line.addLine(to: p) } else { line.move(to: p) }
             last = r.ago
         }
-        c.stroke(line, with: .color(Color(nsColor: .windowBackgroundColor).opacity(0.8)), style: StrokeStyle(lineWidth: 3.2, lineJoin: .round))
-        c.stroke(line, with: .color(.primary), style: StrokeStyle(lineWidth: 1.3, lineJoin: .round))
+        c.stroke(line, with: .color(Color(nsColor: .windowBackgroundColor).opacity(0.8)), style: StrokeStyle(lineWidth: 2.6, lineJoin: .round))
+        c.stroke(line, with: .color(.primary.opacity(0.9)), style: StrokeStyle(lineWidth: 1, lineJoin: .round))
     }
 
     /// One dot for each part and column, stretched to fit. A picture is far cheaper than two thousand rectangles.

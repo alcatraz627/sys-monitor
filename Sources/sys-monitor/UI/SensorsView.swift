@@ -17,6 +17,7 @@ struct SensorsView: View {
     static var previewClose = false
     static var previewAgo: Double?
     static var previewSpan: SensorSpan?
+    static var previewNear = false
     static var previewFlat = false
 
     @ObservedObject private var stage = MacStage.shared
@@ -45,9 +46,13 @@ struct SensorsView: View {
             .onAppear {
                 model.levels = levels
                 if isSeen || SensorModel.fixture != nil { model.start(for: id); day.open() }
+                stage.ask = asked
+                stage.isInstant = SensorModel.fixture != nil && !MacStage.isStaged
                 guard let s = Self.previewSpot else { return }
                 model.pick(s, tile: Self.previewTile, close: Self.previewClose)
                 if let r = Self.previewSpan { model.span = r }
+                // Once the drawing knows its size.
+                if Self.previewNear { DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { asked(.near) } }
                 if let ago = Self.previewAgo { cursor?.point(at: ago, from: UUID()) }
             }
             .onDisappear { model.stop(for: id); if !model.isReading { day.close() } }
@@ -190,8 +195,8 @@ struct SensorsView: View {
             var p = Path(); p.move(to: start); p.addLine(to: CGPoint(x: end.x + (card.midX < start.x ? 12 : -12), y: end.y)); p.addLine(to: end)
             c.stroke(p, with: .color(Color(nsColor: .windowBackgroundColor).opacity(0.7)), lineWidth: 3)
             c.stroke(p, with: .color(.primary.opacity(0.85)), lineWidth: 1)
-            c.fill(Path(ellipseIn: CGRect(x: start.x - 3, y: start.y - 3, width: 6, height: 6)), with: .color(Color(nsColor: .windowBackgroundColor)))
-            c.stroke(Path(ellipseIn: CGRect(x: start.x - 3, y: start.y - 3, width: 6, height: 6)), with: .color(.primary), lineWidth: 1.2)
+            c.fill(Path(ellipseIn: CGRect(origin: start, size: .zero).insetBy(dx: -3, dy: -3)), with: .color(Color(nsColor: .windowBackgroundColor)))
+            c.stroke(Path(ellipseIn: CGRect(origin: start, size: .zero).insetBy(dx: -3, dy: -3)), with: .color(.primary), lineWidth: 1.2)
         }
         .allowsHitTesting(false)
     }
@@ -220,6 +225,20 @@ struct SensorsView: View {
         }
         .padding(2.pt)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: corner == .bottomRight || corner == nil && false ? .bottomLeading : .bottomTrailing)
+    }
+    private func asked(_ what: MacStage.Ask) {
+        switch what {
+        case .nearer:  near(1.4)
+        case .farther: stage.step(1 / 1.4, about: nil)
+        case .back:    model.isClose = false; stage.goHome()
+        case .near:
+            if let p = over { model.pick(p.spot, tile: p.place, close: true) } else { model.isClose = pinned != .power }
+            model.keyed += 1
+            guard let now = model.now else { return }
+            let mac = MacModel(now, isDark: true), all = mac.things.filter { $0.spot == pinned }
+            guard let p = middle(pinned, model.pinnedTile, mac), let t = all.max(by: { $0.size.x < $1.size.x }) else { return }
+            stage.approach(p, size: max(t.size.x, t.size.z, 14))
+        }
     }
     private func near(_ k: Float) { stage.step(k, about: model.now.flatMap { middle(pinned, model.pinnedTile, MacModel($0, isDark: true)) }) }
 
@@ -295,6 +314,7 @@ struct SensorsView: View {
                     .buttonStyle(PressStyle()).explain(s == .fine ? PanelHints.sensorFine : PanelHints.sensorDay)
                 }
             }
+            .fixedSize()
         }
         .frame(height: Self.stripHeight.pt)
     }
@@ -317,9 +337,10 @@ struct SensorsView: View {
             if s.power.bands.contains(where: { $0.values.contains { $0 != nil } }) {
                 StackGraph(title: "Power", data: s.power, word: Self.watts, hint: PanelHints.sensorPower, pick: pick)
             }
-            StackGraph(title: "Sensors by warmth", data: s.warmth, height: 36, word: { "\(Int($0.rounded()))%" }, hint: PanelHints.sensorBands)
-            StackGraph(title: "Background reading", data: s.cost, height: 28, word: { String(format: "%.1f ms", $0) }, sum: { _ in costWord }, hint: PanelHints.sensorCost)
+            StackGraph(title: "Sensors by warmth", data: s.warmth, height: 36.pt, word: { "\(Int($0.rounded()))%" }, hint: PanelHints.sensorBands)
+            StackGraph(title: "Background reading", data: s.cost, height: 28.pt, word: { String(format: "%.1f ms", $0) }, sum: { _ in costWord }, hint: PanelHints.sensorCost)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.bottom, 4.pt)
     }
     private func pick(_ s: SensorSpot) { model.pick(s); over = nil }
@@ -351,10 +372,10 @@ struct SensorsView: View {
         }()
         let isDay = span == .day
         VStack(spacing: 2.pt) {
-            GraphView(buffer: line, height: 46, scaleMode: scale, showRangeLabels: line.count > 1, tint: tint, readout: word, rangeLabel: word, gap: isDay ? SensorSeries.gap(day.minutes) : SensorModel.gap,
-                      end: isDay ? Double(nowish) : model.past.last?.at, reach: isDay ? 200 : 6)
+            GraphView(buffer: line, height: 46, scaleMode: scale, showRangeLabels: line.count > 1, tint: tint, readout: word, rangeLabel: word, gap: isDay ? max(SensorSeries.gap(day.minutes), 600) : SensorModel.gap,
+                      end: isDay ? Double(nowish) : model.past.last?.at, reach: isDay ? 320 : 6)
                 .explain(PanelHints.sensorMoment)
-                .overlay { if line.count < 2 { Text(isDay && place != nil ? "Kept for the whole part only" : "No history yet").font(.system(size: 10.pt)).foregroundStyle(.secondary).allowsHitTesting(false) } }
+                .overlay { if line.count < 2 { Text(isDay && place != nil ? "Kept for the whole part only" : spot.hasLine ? "No history yet" : "Nothing measured over time").font(.system(size: 10.pt)).foregroundStyle(.secondary).allowsHitTesting(false) } }
             HStack(spacing: 5.pt) {
                 Text(isDay ? "24 h ago" : "10 min ago")
                 Spacer(minLength: 0)
@@ -439,9 +460,9 @@ private struct MacStill: View {
             heat = fine.map { f in (end - f.at, p.map { f.reading.heat[$0]?.average }, f.reading.fans.isEmpty ? nil : f.reading.fans.map(\.share).reduce(0, +) / Double(f.reading.fans.count)) }
             cores = stack(ago, coreBands(r.map { $0.levels.cores.isEmpty ? (nil, nil) : CoreCluster.split($0.levels.cores) }), whole: Double(max(count, 1)))
             let g = r.map(\.levels.graphicsWatts), n = r.map(\.levels.neural)
-            power = stack(ago, [.init(name: "Graphics", tint: green, values: r.indices.map { r[$0].draw == nil ? nil : min(g[$0] ?? 0, r[$0].draw!) }, spot: .part(.gpu)),
+            power = stack(ago, [.init(name: "GPU", tint: green, values: r.indices.map { r[$0].draw == nil ? nil : min(g[$0] ?? 0, r[$0].draw!) }, spot: .part(.gpu)),
                                 .init(name: "Neural", tint: violet, values: r.indices.map { r[$0].draw == nil ? nil : n[$0] ?? 0 }, spot: .neural),
-                                .init(name: "The rest", tint: DesignTokens.powerTint, values: r.indices.map { i in r[i].draw.map { max($0 - (g[i] ?? 0) - (n[i] ?? 0), 0) } }, spot: .power)],
+                                .init(name: "Rest", tint: DesignTokens.powerTint, values: r.indices.map { i in r[i].draw.map { max($0 - (g[i] ?? 0) - (n[i] ?? 0), 0) } }, spot: .power)],
                           lines: r.contains { $0.input != nil } ? [.init(name: "Charger", tint: .primary, values: r.map(\.input))] : [])
             warmth = stack(ago, share(r.map { x in var b = [0.0, 0, 0, 0]; for (p, h) in x.heat { for v in h.spots { b[v > 0 ? p.band(v) : 3] += 1 } }; return b }), whole: 100)
         } else {
