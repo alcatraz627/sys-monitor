@@ -108,8 +108,11 @@ enum MotionProbe {
         while done.wait(timeout: .now()) == .timedOut { wait(0.01) }
         wait(1.5)
         let shots = (0..<18).compactMap { NSImage(contentsOfFile: "\(folder)/\(String(format: "%02d", $0)).png").flatMap(small) }
-        guard shots.count > 12, let first = shots.first, let last = shots.last, apart(first, last) > 0.4 else { return nil }
-        return shots.filter { apart($0, first) > 0.4 && apart($0, last) > 0.4 }.count
+        guard shots.count > 12, let first = shots.first, let last = shots.last else { return nil }
+        // Only where something changed: over the whole window a small strip's movement is lost.
+        let changed = first.indices.filter { abs(Int(first[$0]) - Int(last[$0])) > 8 }
+        guard changed.count > 20 else { return nil }
+        return shots.filter { apart($0, first, changed) > 3 && apart($0, last, changed) > 3 }.count
     }
 
     /// The picture as a small grey grid, which is enough to see a change.
@@ -123,8 +126,8 @@ enum MotionProbe {
         return grey
     }
 
-    /// Mean difference of two pictures, out of 255.
-    private static func apart(_ a: [UInt8], _ b: [UInt8]) -> Double {
-        zip(a, b).reduce(0.0) { $0 + abs(Double($1.0) - Double($1.1)) } / Double(max(a.count, 1))
+    /// Mean difference of two pictures in these places, out of 255.
+    private static func apart(_ a: [UInt8], _ b: [UInt8], _ places: [Int]) -> Double {
+        places.reduce(0.0) { $0 + abs(Double(a[$1]) - Double(b[$1])) } / Double(max(places.count, 1))
     }
 }

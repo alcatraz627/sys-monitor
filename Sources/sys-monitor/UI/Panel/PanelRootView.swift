@@ -143,6 +143,8 @@ struct PanelRootView: View {
         // Opening or closing a section moves everything below it, so the move
         // is animated for the eye to follow.
         .animation(Motion.slow, value: settings.openSections)
+        // Another look of the cores is another height, and what is below goes along with it.
+        .animation(Motion.slow, value: settings.coreLook)
         // Every measurement changes with the size, so the views are made again.
         .id(settings.uiSize)
     }

@@ -14,6 +14,9 @@ Newest first. The version is in `VERSION`. `RELEASING.md` has the release steps.
 ### Changed
 - Looking back in time, the lid stands as it did then, for the ten minutes read while Sensors was open.
 
+### Fixed
+- Choosing another look for the cores in Settings no longer makes the open panel jump.
+
 ## 1.12.0 (2026-12-24)
 
 ### New
