@@ -48,7 +48,8 @@ struct SensorGraphs: View, Equatable {
             switch spot {
             case .part, .cooling:          return (6, .orange, { SensorsView.degrees($0) })
             case .fan:                     return (600, .secondary, { "\(Int(($0 / 10).rounded()) * 10)" })
-            case .power, .neural, .socket: return (8, DesignTokens.powerTint, SensorsView.watts)
+            case .neural:                  return (8, SensorFacts.RGBTint.squeezed.color, SensorsView.watts)
+            case .power, .socket:          return (8, DesignTokens.powerTint, SensorsView.watts)
             case .memory:                  return (0.1, DesignTokens.memTint, { "\(Int(($0 * 100).rounded()))%" })
             default:                       return (0.1, DesignTokens.cpuTint, { "\(Int(($0 * 100).rounded()))%" })
             }

@@ -291,14 +291,19 @@ struct SensorsView: View, Equatable {
     /// Nearer, farther and home, in the corner of the drawing.
     private func corners(isLeft: Bool) -> some View {
         HStack(spacing: 2.pt) {
+            if !isLeft { home }
             IconAction("minus.magnifyingglass", .secondary, PanelHints.sensorOut, quiet: true) { stage.step(1 / 1.5, about: nil) }
             IconAction("plus.magnifyingglass", .secondary, PanelHints.sensorIn, quiet: true) { near(1.5) }
-            if !stage.isHome { IconAction("arrow.counterclockwise", .secondary, PanelHints.sensorHome, quiet: true) { stage.goHome() } }
+            if isLeft { home }
         }
         .padding(2.pt)
         .background(Capsule().fill(Color(nsColor: .windowBackgroundColor).opacity(0.86)))
         .padding(4.pt)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: isLeft ? .bottomLeading : .bottomTrailing)
+    }
+    /// On the open side of the other two, so that they stay under the pointer when it goes.
+    @ViewBuilder private var home: some View {
+        if !stage.isHome { IconAction("arrow.counterclockwise", .secondary, PanelHints.sensorHome, quiet: true) { stage.goHome() } }
     }
     private func asked(_ what: MacStage.Ask) {
         switch what {

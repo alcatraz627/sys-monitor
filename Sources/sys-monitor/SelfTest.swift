@@ -2346,6 +2346,11 @@ func runSelfTest() -> Int32 {
             mute.fans[1].rpm = nil
             mute.heat[.ssd] = R.heat([R.unanswered, R.unanswered])
             check("no answer is neither a stopped fan nor a sleeping sensor", SensorRow(mute, at: 0).fans == nil && SensorFacts.figure(.part(.ssd), nil, mute) == "No answer" && SensorFacts.figure(.part(.ssd), nil, busy.unread) == "Asleep")
+            var held = busy
+            let gb: Double = 1_073_741_824
+            held.levels.pools = .init(app: 30 * gb, wired: 5.4 * gb, squeezed: 8.7 * gb, all: 64 * gb)
+            let said: String = SensorFacts(.memory, nil, held).lines.first ?? ""
+            check("the memory card counts in the gigabytes of the Memory section", said == "44.1 of 64 GB", said)
             let past = busy.then(m)
             check("a kept minute says what it did not keep", SensorFacts.figure(.displayEngine, nil, past) == "Not kept" && SensorFacts.figure(.thunderbolt, nil, past) == "Not kept" && SensorFacts.figure(.part(.cpu), 3, past) == "Not kept" && !SensorFacts(.part(.charger), nil, past).lines.contains("No charger"))
             SensorModel.fixture = busy

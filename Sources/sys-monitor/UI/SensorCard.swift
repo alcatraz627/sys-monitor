@@ -26,7 +26,8 @@ struct SensorFacts: Equatable {
     var lines: [String] = []
 
     private static func percent(_ v: Double) -> String { "\(Int((v * 100).rounded()))%" }
-    private static func gb(_ v: Double) -> String { v < 10e9 ? String(format: "%.1f GB", v / 1e9) : "\(Int((v / 1e9).rounded())) GB" }
+    /// Memory in the same gigabytes as the Memory section above it.
+    private static func gb(_ v: Double) -> String { SizeText.gb(v / 1_073_741_824) }
 
     static func figure(_ s: SensorSpot, _ place: Int?, _ r: SensorReading) -> String {
         let l = r.levels.links, v = SensorModel.value(s, place, in: r)
@@ -89,7 +90,7 @@ struct SensorFacts: Equatable {
         case .memory:
             if let p = l.pools {
                 bars = [("Apps", p.app, RGBTint.memory), ("System", p.wired, .wired), ("Squeezed", p.squeezed, .squeezed)].map { .init(name: $0.0, share: $0.1 / p.all, word: Self.gb($0.1), tint: $0.2) }
-                lines = ["\(Self.gb(p.app + p.wired + p.squeezed)) of \(Int((p.all / 1_073_741_824).rounded())) GB"]
+                lines = [SizeText.of((p.app + p.wired + p.squeezed) / 1_073_741_824, p.all / 1_073_741_824)]
             }
             if m5Pro { lines.append("LPDDR5X · 307 GB/s rated") }
         case .part(.ssd):
