@@ -2,6 +2,14 @@
 
 Newest first. The version is in `VERSION`. `RELEASING.md` has the release steps.
 
+## 1.14.0 (2026-12-24)
+
+### New
+- **Settings > This Mac.** The 3D Mac with more room, its cards and its graphs. Turning it leaves the panel's
+  where it was.
+- **A desktop widget of your Mac in 3D**, small, medium and large. macOS lets a widget show a picture and not a
+  moving one, so the app draws a new one every 15 minutes, only while the widget is on your desktop. A click opens Sensors.
+
 ## 1.13.0 (2026-12-24)
 
 ### New

@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(ClaudeMacKit)
+import ClaudeMacKit   // The widget compiles the one file it needs of it instead.
+#endif
 
 // What the desktop widgets cannot find out for themselves, because macOS runs
 // them in a sandbox that may not look at other processes. The widget compiles
@@ -28,10 +31,28 @@ struct WidgetState: Codable, Equatable, Sendable {
     var headline: String { "\(memory?.pressure ?? 0) \(left?.count ?? -1)" }
 }
 
+/// What stands beside the picture of the Mac, in the words the app uses, and where both are kept.
+struct MacCard: Codable, Equatable, Sendable {
+    /// Seconds since 1970.
+    var at: Int
+    var cpu: String?, watts: String?, fans: String?
+    var warmest: String?, degrees: String?, lid: String?
+    /// macOS is slowing the Mac to cool it.
+    var isHot = false
+
+    static let folder = AppCost.folder.deletingLastPathComponent().appendingPathComponent("widget")
+    static func picture(isDark: Bool) -> URL { folder.appendingPathComponent(isDark ? "mac-dark.png" : "mac-light.png") }
+    private static let file = folder.appendingPathComponent("mac.json")
+    static func read() -> MacCard? { (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(MacCard.self, from: $0) } }
+    func write() -> Bool { (try? JSONEncoder().encode(self).write(to: Self.file, options: .atomic)) != nil }
+    static func forget() { for f in [file, picture(isDark: true), picture(isDark: false)] { try? FileManager.default.removeItem(at: f) } }
+}
+
 enum WidgetKind {
     static let day = "dev.sys-monitor.menubar.overview", week = "dev.sys-monitor.menubar.week"
     static let memory = "dev.sys-monitor.menubar.memory", storage = "dev.sys-monitor.menubar.storage"
     static let apps = "dev.sys-monitor.menubar.apps", left = "dev.sys-monitor.menubar.left"
+    static let mac = "dev.sys-monitor.menubar.mac"
     /// These need the app to look at processes for them.
     static let served: Set<String> = [memory, left]
 }
@@ -39,7 +60,7 @@ enum WidgetKind {
 /// Where a click on a widget goes. A link opens a place and does nothing else,
 /// because any web page could hold the same link.
 enum WidgetPlace: Equatable {
-    case day, week, memory, storage, left, apps, find(String)
+    case day, week, memory, storage, left, apps, sensors, find(String)
 
     var url: URL {
         var c = URLComponents()
@@ -51,6 +72,7 @@ enum WidgetPlace: Equatable {
         case .storage: c.host = "storage"
         case .left: c.host = "left"
         case .apps: c.host = "apps"
+        case .sensors: c.host = "sensors"
         case .find(let name): c.host = "find"; c.path = "/" + name
         }
         return c.url ?? URL(string: "sysmonitor://day")!
@@ -65,6 +87,7 @@ enum WidgetPlace: Equatable {
         case "storage": self = .storage
         case "left": self = .left
         case "apps": self = .apps
+        case "sensors": self = .sensors
         case "find":
             let name = String(url.path.dropFirst()).prefix(60)
             guard !name.isEmpty else { return nil }

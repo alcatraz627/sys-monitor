@@ -1618,7 +1618,7 @@ func runSelfTest() -> Int32 {
         check("the panel hangs under its icon, on another screen as far from the edge",
               hung(small) == NSPoint(x: 820, y: 244) && hung(wide) == NSPoint(x: 4260, y: 704), "\(hung(small)) \(hung(wide))")
 
-        let places: [WidgetPlace] = [.day, .week, .memory, .storage, .left, .apps, .find("Google Chrome"), .find("a/b?c#d")]
+        let places: [WidgetPlace] = [.day, .week, .memory, .storage, .left, .apps, .sensors, .find("Google Chrome"), .find("a/b?c#d")]
         check("a widget's link comes back as the place it named", places.allSatisfy { WidgetPlace($0.url) == $0 }, "\(places.map { WidgetPlace($0.url) })")
         check("any other link is refused", ["sysmonitor://quit", "sysmonitor://find/", "https://memory", "sysmonitor:"].allSatisfy { WidgetPlace(URL(string: $0)!) == nil })
 
@@ -2297,6 +2297,13 @@ func runSelfTest() -> Int32 {
             let near = stage.settled.distance
             stage.zoom(by: 0.01, at: CGPoint(x: 10, y: 10)); stage.letGo()
             check("scrolling goes nearer, and back out keeps the Mac in view", near < before * 0.65 && stage.settled.distance <= before * 1.16)
+            let window = MacStage(), panel = MacStage()
+            window.fit(CGSize(width: 540, height: 430), isLaptop: true); panel.fit(size, isLaptop: true)
+            let panelsEye = panel.pose
+            window.turn(60, 20)
+            check("turning the Mac in Settings leaves the panel's where it is", panel.pose == panelsEye && window.pose != panelsEye)
+            let wrote = MacCard(at: 1, cpu: "81\u{00B0}", lid: "Closed", isHot: true)
+            check("the widget reads the card as the app wrote it", (try? JSONDecoder().decode(MacCard.self, from: JSONEncoder().encode(wrote))) == wrote)
             var path = LidPath(108), ends = 0, steps = 0
             check("one degree of unrest leaves the lid alone", path.step(to: 109) == .rest && path.shown == 108)
             for _ in 0..<60 { steps += 1; if path.step(to: 60) == .ended { ends += 1; break } }

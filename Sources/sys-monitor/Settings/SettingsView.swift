@@ -39,6 +39,7 @@ struct SettingsView: View {
             SettingsKit.About(AppFacts.kit, icon: { LiveIcon(snapshot: store.snapshot, side: 84.pt) }, back: { waves },
                               checker: { SettingsKit.UpdateButton(AppFacts.kit) })
         case .docs: DocsPage()
+        case .mac: MacPage()
         default:
             VStack(alignment: .leading, spacing: 0) {
                 if PagePreview.exists(for: page) {
@@ -63,7 +64,7 @@ struct SettingsView: View {
         case .speed:    speedPage
         case .keyboard: keyboardPage
         case .general:  generalPage
-        case .docs, .about: EmptyView()
+        case .docs, .about, .mac: EmptyView()
         }
     }
 
@@ -336,7 +337,7 @@ struct SettingsView: View {
 
 /// The pages of the settings window, in sidebar order.
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case menubar, panel, history, alerts, safeguard, speed, keyboard, general, docs, about
+    case menubar, panel, mac, history, alerts, safeguard, speed, keyboard, general, docs, about
 
     /// The safeguard has a page only on a Mac that runs one.
     static var shown: [SettingsPage] { allCases.filter { $0 != .safeguard || Safeguard.exists } }
@@ -356,6 +357,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     private var spec: (title: String, symbol: String, tint: Color) {
         switch self {
         case .menubar:   return ("Menu bar", "menubar.rectangle", .blue)
+        case .mac:       return ("This Mac", "laptopcomputer", .cyan)
         case .panel:     return ("Panel", "rectangle.split.1x2", .indigo)
         case .history:   return ("History", "chart.bar.xaxis", .orange)
         case .alerts:    return ("Alerts", "bell.badge", .red)

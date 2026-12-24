@@ -1179,6 +1179,21 @@ MainActor.assumeIsolated {
     // the window is created by AppKit when the item is added to the menu bar.
     // Creates a transient item, reads the accessor, and exits.
     // What the minute's background reading costs on this Mac, taken alone as it is in life, into a file of its own.
+    // Draws the widget's picture of the Mac a few times and says what each one took of the processor.
+    //   --probe-portrait
+    if CommandLine.arguments.contains("--probe-portrait") {
+        func spent() -> Double { var u = rusage(); getrusage(RUSAGE_SELF, &u); return Double(u.ru_utime.tv_sec + u.ru_stime.tv_sec) * 1_000 + Double(u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1_000 }
+        var left = 4
+        Task { @MainActor in
+            while left > 0 {
+                let c = spent(), t = monoSeconds(), ok = await MacPortrait.make()
+                print(String(format: "%@  %.0f ms of processor, %.2f s, %.4f%% of a core every %.0f minutes", ok ? "drawn" : "nothing", spent() - c, monoSeconds() - t, (spent() - c) / 10 / MacPortrait.every, MacPortrait.every / 60))
+                left -= 1
+            }
+        }
+        while left > 0 { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        exit(0)
+    }
     if CommandLine.arguments.contains("--probe-minute") {
         let k = SensorKeeper(), dir = FileManager.default.temporaryDirectory.appendingPathComponent("sys-monitor-minute")
         k.ring = SensorRing(folder: dir)

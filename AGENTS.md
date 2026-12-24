@@ -15,7 +15,7 @@ that it must not add to the load it measures.
 | Model | `Sources/sys-monitor/Model/` | Snapshots, the verdict, the stores the UI reads |
 | UI | `Sources/sys-monitor/UI/`, `Settings/` | The SwiftUI panel, a file a section in `UI/Panel/`, and the pages of the kit's Settings window. `UISize.swift` scales both |
 | Self-test | `Sources/sys-monitor/SelfTest.swift` | The decision and parsing checks, run by `--self-test` |
-| Widgets | `Widget/`, `Vendor/ClaudeMacWidget` (the kit's half) | The six desktop widgets, built into the installed copy and the release only |
+| Widgets | `Widget/`, `Vendor/ClaudeMacWidget` (the kit's half) | The seven desktop widgets, built into the installed copy and the release only |
 | Guide | `docs/guide/` | What Settings > Docs shows, a tab a file. Change it with the feature |
 | Icon | `assets/icon.svg`, `assets/make-icon.sh` | The app icon source and the script that makes the `.icns` |
 | Version | `VERSION` | The one place it is written; `build.sh` stamps it |
@@ -69,6 +69,7 @@ A bare `swift build` fails on `@State` with the command line tools' newest SDK.
 | 1.11.0: a background reading of the sensors, once a minute; closed | 2.3 to 3.5 ms, 0.007% of a core; 0.02% |
 | 1.10.3 and 1.11.0, memory open on Sensors; a minute after closing | 171 MB, 172 MB; 53 MB, 55 MB |
 | 1.11.1 and 1.12.0 side by side, open on Sensors, three rounds; turned by hand; memory open, then closed | 4.8%, 5.0% then 6.4%, 6.1% then 7.4%, 7.0%; 8.6%, 9.0%; 175 MB, 171 MB, then 65 MB, 66 MB |
+| 1.14.0: Settings on This Mac and on General, side by side in time, panel closed; the picture for the widget, every 15 minutes | 3.5%, 3.3%; 35 to 70 ms, under 0.01% of a core |
 | `--sensors`, one call | 0.22 s, 35 ms of processor |
 | Memory with the panel closed | 68 MB |
 | Settings open, 1.3.0 | 1.2%, 146 MB |
@@ -98,6 +99,8 @@ the self-test fails on one that does not.
 
 - The sensors are read in the background once a minute, on the history's own tick, and never by a timer of
   their own: at most 12 ms of processor or 0.02% of a core, or `SensorKeeper` slows itself down.
+- `MacPortrait` draws the widget's picture every 15 minutes, only while that widget is placed, and lets the renderer go. `--probe-portrait` times it.
+- Each view of the 3D Mac that can be up beside another has a `MacStage` of its own. Two sizes on one stage chase each other without end.
 - `LidFollower` reads the hinge 4 times a second while Sensors is on screen, 30 while the lid moves, and never otherwise.
   The motion sensors beside it are marked as restricted by macOS: leave them alone.
 - The Mac in 3D is drawn by `MacPainter` on its own queue. Nothing in `UI/Mac3D` may publish to SwiftUI for each picture.

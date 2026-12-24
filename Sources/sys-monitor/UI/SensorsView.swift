@@ -8,9 +8,13 @@ import SwiftUI
 /// as it was at that moment.
 struct SensorsView: View, Equatable {
     @ObservedObject var model: SensorModel
+    /// Where this one is seen from. The panel's keys turn the shared one.
+    @ObservedObject var stage = MacStage.shared
     /// The panel can be seen. Nothing is read or drawn while it is covered.
     var isSeen = true
     let size: CGFloat
+    /// The most the drawing takes, in points before the text size.
+    var tallest = Self.drawingHeight
     // The parent forwards counters for the next reading. Only the reading itself changes this page.
     static func == (a: Self, b: Self) -> Bool {
         a.model === b.model && a.isSeen == b.isSeen && a.size == b.size
@@ -26,7 +30,6 @@ struct SensorsView: View, Equatable {
     static var previewFlat = false
     @State private var charts = false
 
-    @ObservedObject private var stage = MacStage.shared
     @ObservedObject private var day = SensorDay.shared
     @Environment(\.graphCursor) private var cursor
     @Environment(\.colorScheme) private var scheme
@@ -125,7 +128,7 @@ struct SensorsView: View, Equatable {
                     }
                 }
             } else if room >= 210.pt {
-                let high = min(max(room - (Self.stripHeight + 78 + 12).pt, Self.leastHeight.pt), Self.drawingHeight.pt)
+                let high = min(max(room - (Self.stripHeight + 78 + 12).pt, Self.leastHeight.pt), tallest.pt)
                 VStack(spacing: 5.pt) {
                     drawing(r).frame(height: high)
                     strip(r)

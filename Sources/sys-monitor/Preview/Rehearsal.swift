@@ -52,9 +52,19 @@ enum Rehearsal {
                 print("  -> window \(w.windowNumber), \(w.isVisible ? "visible" : "not visible"), on screen: \(on?[kCGWindowIsOnscreen as String] as? Bool ?? false), alpha \(w.alphaValue)")
             },
             "settings": { _ in
+                MacStage.isStaged = true   // nobody can see this window, and its Mac moves all the same
                 other = KitRehearsal.stage(SettingsView().environmentObject(settings).environmentObject(store), NSSize(width: 780, height: 620))
                 wait(1)
             },
+            // Which page of Settings, before or after `settings`.
+            "page": { UserDefaults.standard.set($0, forKey: "settings.page"); wait(1) },
+            // As a real window: before the others or behind the desktop, and never taking the keyboard.
+            "front": { on in
+                MacStage.isStaged = false
+                other?.level = on == "off" ? NSWindow.Level(Int(CGWindowLevelForKey(.desktopWindow)) - 1) : .floating
+                other?.orderFrontRegardless(); wait(1)
+            },
+            "drawn": { _ in print("  -> \(MacSceneNSView.drawn) pictures of the Mac") },
             "room": { (controller.window as? DropPanel)?.room = Double($0).map { CGFloat($0) }; controller.close(); wait(0.3); controller.show(); wait(1.5) },
             "rows": { settings.processCount = Int($0) ?? 10 },
             "textsize": { settings.uiSize = UISize(rawValue: $0) ?? .medium; wait(1.5) },   // as from Settings, with the panel open

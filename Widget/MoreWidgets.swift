@@ -442,3 +442,75 @@ struct LeftWidget: Widget {
         .supportedFamilies([.systemSmall, .systemMedium])
     }
 }
+
+// MARK: - This Mac
+
+/// The 3D Mac as it was a few minutes ago. The app draws the picture; this only shows it.
+struct MacView: View {
+    struct Value { var card: MacCard?; var dark: NSImage?; var light: NSImage? }
+    let family: WidgetFamily
+    let at: Date
+    let value: Value
+    let cost: AppCost?
+    var running = true
+    @Environment(\.colorScheme) private var scheme
+
+    private func figure(_ name: String, _ v: String?) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(name).font(.system(size: 10)).foregroundStyle(.secondary)
+            Text(v ?? "\u{2013}").font(.system(size: 13, weight: .semibold)).monospacedDigit()
+        }
+        .lineLimit(1).minimumScaleFactor(0.7)
+    }
+    private func head(_ c: MacCard) -> some View {
+        WidgetHead(word: c.isHot ? "Slowed by heat" : "This Mac", color: c.isHot ? .orange : .cyan, at: family == .systemSmall ? nil : Date(timeIntervalSince1970: Double(c.at)))
+    }
+
+    var body: some View {
+        Group {
+            if !running { Nothing(symbol: "laptopcomputer", text: notRunning) } else if let c = value.card, let i = scheme == .dark ? value.dark : value.light {
+                let mac = Image(nsImage: i).resizable().interpolation(.high).scaledToFit().accessibilityLabel("This Mac, drawn with its sensors")
+                switch family {
+                case .systemSmall:
+                    VStack(spacing: 2) {
+                        mac.frame(maxHeight: .infinity)
+                        HStack { Text(c.cpu.map { "CPU " + $0 } ?? ""); Spacer(); Text(c.watts ?? "") }.font(.system(size: 11, weight: .semibold)).monospacedDigit()
+                    }
+                case .systemMedium:
+                    HStack(spacing: 12) {
+                        mac
+                        VStack(alignment: .leading, spacing: 6) { head(c); figure("CPU", c.cpu); figure("Whole Mac", c.watts); figure("Fans", c.fans) }
+                    }
+                default:
+                    VStack(alignment: .leading, spacing: 6) {
+                        head(c)
+                        mac.frame(maxWidth: .infinity, maxHeight: .infinity)
+                        HStack(alignment: .top) {
+                            figure("CPU", c.cpu); Spacer(); figure(c.warmest ?? "Warmest", c.degrees); Spacer()
+                            figure("Whole Mac", c.watts); Spacer(); figure("Fans", c.fans); Spacer(); figure("Lid", c.lid)
+                        }
+                        WidgetFoot(cost: cost)
+                    }
+                }
+            } else { Nothing(symbol: "laptopcomputer", text: "Reading") }
+        }
+        .overlay(alignment: .bottomTrailing) { if running, family == .systemMedium { LookAgainButton() } }
+        .widgetURL(WidgetPlace.sensors.url)
+        .containerBackground(.fill.tertiary, for: .widget)
+    }
+}
+
+struct MacWidget: Widget {
+    static func read() -> MacView.Value {
+        let card = MacCard.read()
+        if card == nil { LookAgain.ask() }
+        return .init(card: card, dark: NSImage(contentsOf: MacCard.picture(isDark: true)), light: NSImage(contentsOf: MacCard.picture(isDark: false)))
+    }
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: WidgetKind.mac, provider: Reader(minutes: 15, empty: .init(), read: Self.read)) { e in
+            Sized { MacView(family: $0, at: e.date, value: e.value, cost: WidgetFiles.cost(of: widgetApp), running: appRuns) }
+        }
+        .configurationDisplayName("This Mac").description("Your Mac in 3D with its heat, fans and watts, drawn again a few times an hour.")
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+    }
+}

@@ -209,6 +209,7 @@ struct SysMonitorWidgets: WidgetBundle {
         StorageWidget()
         AppsWidget()
         LeftWidget()
+        MacWidget()
     }
 }
 #endif

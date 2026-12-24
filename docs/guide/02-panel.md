@@ -70,6 +70,8 @@ what that reading costs. It keeps a figure for each part, not for each sensor.
 The layout is an illustration, and the chip is drawn larger than it is. The Mac does not say
 which sensor sits where, so they stand in the order it lists them.
 
+The same Mac, larger, is in Settings > This Mac.
+
 ## Its height
 
 Drag the foot of the panel, on the edge or just below it. The edge lights up where a drag
@@ -101,8 +103,9 @@ Right-click the desktop, choose Edit Widgets, and search for sys-monitor. They n
 | The week | Which hours are the busiest? A red square with a dot had work waiting | The day |
 | Memory | Is it tight, and who holds it? | Memory, or the process of a row |
 | Storage | How long until the disk is full, at the pace of the last two weeks? | Storage |
+| This Mac | How warm is it, and what does it draw? Your Mac in 3D, drawn again every 15 minutes | Sensors |
 | Your apps | What do my own apps and their widgets cost? | Settings > Speed |
 | Left behind | What is still running that nobody needs? | The list. Quitting is done there |
 
 macOS decides when a widget redraws, a few times an hour, so the panel is always the fresher
-of the two. The round arrow on Memory and Left behind asks for a fresh reading.
+of the two. The round arrow on Memory, This Mac and Left behind asks for a fresh reading.

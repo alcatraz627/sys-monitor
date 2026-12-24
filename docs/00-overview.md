@@ -114,6 +114,7 @@ main thread (AppKit + SwiftUI)                 background serial queue
 | `SensorsView.swift` | The Sensors tab: the 3D Mac, the line under it and its graphs |
 | `SensorCard.swift` | The card about a part, and the names on the Mac |
 | `SensorGraphs.swift` | The stacked graphs and the lanes of heat |
+| `Settings/MacPage.swift` | The same view in Settings, with an eye of its own |
 | `Mac3D/` | The Mac itself: its parts, the eye, the hand on it, and the drawing with Metal |
 | `MacDrawing.swift` | The flat Mac, for one without Metal |
 | `MacDrawing.swift` | The open Mac: where each part is, how it is drawn, the close-up, the fan blades |

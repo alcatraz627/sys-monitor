@@ -104,7 +104,7 @@ Intel build.
 | **Mine** | On a Mac that runs zrecover: has coding agents' heavy jobs give way to you until a time you set. |
 | **Sensors** | Your Mac in 3D, seen through its case: each core, chip, cable and sensor, live. Turn it, go close, or look back over the day. |
 | **Colours that mean trouble** | CPU turns warm when work is queueing, not when it is busy. Memory turns warm when macOS is reclaiming it, not at a percentage. Storage goes by the room left. |
-| **Desktop widgets** | Six: the past day, the week, memory, storage and when it will be full, what your own apps cost, and what was left running. macOS redraws them a few times an hour. |
+| **Desktop widgets** | Seven: your Mac in 3D, the past day, the week, memory, storage and when it will be full, what your own apps cost, and what was left running. macOS redraws them a few times an hour. |
 | **Alerts** | A notification when CPU or memory stays high, off until you switch it on, or when an app or project passes a memory limit you set. |
 | **Looks** | Five ways to draw graphs, four for bars and three for cores, chosen by picture. |
 | **Settings** | A live preview of what each page controls, light or dark, five sizes, the docs as tabs, and search with ⌘F. |

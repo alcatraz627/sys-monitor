@@ -23,6 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var quitSource: DispatchSourceSignal?
     private let historyKeeper = HistoryKeeper()
     private let widgets = WidgetHost(folder: "sys-monitor")
+    private let portrait = MacPortrait()
     private var widgetTimer: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -305,8 +306,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func startWidgets() {
         widgets.start()
+        portrait.onFirst = { [weak self] in self?.widgets.redraw() }
         widgets.on("LookAgain") { [weak self] in
-            self?.serveWidgets()
+            self?.serveWidgets(asked: true)
             self?.historyKeeper.lookAgain()
         }
         serveWidgets()
@@ -317,8 +319,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         widgetTimer = t
     }
 
-    private func serveWidgets() {
+    private func serveWidgets(asked: Bool = false) {
         WidgetHost.placed { [historyKeeper, weak self] kinds in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.portrait.serve(kinds.contains(WidgetKind.mac), now: asked) } }
             historyKeeper.serve(kinds) { [weak self] state in
                 Task { @MainActor [weak self] in self?.publish(state) }
             }
@@ -361,6 +364,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .memory: panelController.show(section: .mem)
         case .storage: panelController.show(section: .storage)
         case .left: panelController.show(section: .leftovers)
+        case .sensors:
+            settings?.listView = .sensors
+            panelController.show(section: nil)
         case .find(let name): panelController.show(section: nil, find: name)
         case .apps:
             SettingsPage.speed.choose()

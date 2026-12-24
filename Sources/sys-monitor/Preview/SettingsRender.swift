@@ -21,6 +21,7 @@ func renderSettings(into dir: String, dark: Bool, size: UISize = .medium) -> Int
     RunLoop.main.run(until: Date().addingTimeInterval(2.3))
     coordinator.shutdown()
     HistoryModel.fixture = PanelFixture.day()
+    (SensorModel.fixture, SensorDay.fixture) = (PanelFixture.sensors(hot: true), PanelFixture.sensorDay())
     let kept = UserDefaults.standard.string(forKey: "settings.page")
     defer { UserDefaults.standard.set(kept, forKey: "settings.page") }
 

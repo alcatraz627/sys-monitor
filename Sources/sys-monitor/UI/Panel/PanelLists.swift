@@ -3,18 +3,7 @@ import SwiftUI
 /// The lists: which one, the find box, the order, and what fills them.
 extension PanelRootView {
     /// The rest of what is known about the parts the Sensors tab draws.
-    private var sensorLevels: SensorReading.Levels {
-        let s = store.snapshot, bare = { (v: Double) in formatBps(v, unit: settings.throughputUnit).trimmingCharacters(in: .whitespaces) }
-        var l = SensorReading.Levels(charge: s.battery?.percent, isPluggedIn: s.battery?.onAC)
-        if case .ok(let m) = s.memory, m.totalBytes > 0 { l.memory = Double(m.usedBytes) / Double(m.totalBytes) }
-        if let d = s.diskSpace, d.totalBytes > 0 { (l.storage, l.free) = (1 - Double(d.freeBytes) / Double(d.totalBytes), formatDisk(d.freeBytes)) }
-        if case .ok(let t) = s.disk { (l.read, l.written) = (bare(t.inPerSec), bare(t.outPerSec)); (l.diskIn, l.diskOut) = (t.inPerSec, t.outPerSec) }
-        l.nets = Dictionary(s.perInterfaceNet.map { ($0.name, $0.inPerSec + $0.outPerSec) }, uniquingKeysWith: +)
-        if case .ok(let c) = s.cpu { l.cores = c.perCore }
-        if case .ok(let m) = s.memory { l.pools = .init(app: Double(m.pools.appBytes), wired: Double(m.pools.wiredBytes), squeezed: Double(m.pools.compressedBytes), all: Double(max(m.totalBytes, 1))) }
-        if case .ok(let p) = s.power { (l.neural, l.graphicsWatts) = (p.aneWatts, p.gpuWatts) }
-        return l
-    }
+    private var sensorLevels: SensorReading.Levels { .init(store.snapshot, unit: settings.throughputUnit) }
 
     var processSection: some View {
         let list = rowMaker.answer(rowRequest, from: store.snapshot.processes)
@@ -324,5 +313,20 @@ extension PanelRootView {
             row.isRestricted = g.members.allSatisfy(\.isRestricted)
             return row
         }
+    }
+}
+
+extension SensorReading.Levels {
+    /// What the rest of the app already knows of the Mac just now.
+    init(_ s: MetricsSnapshot, unit: ThroughputUnit) {
+        let bare = { (v: Double) in formatBps(v, unit: unit).trimmingCharacters(in: .whitespaces) }
+        self.init(charge: s.battery?.percent, isPluggedIn: s.battery?.onAC)
+        if case .ok(let m) = s.memory, m.totalBytes > 0 { memory = Double(m.usedBytes) / Double(m.totalBytes) }
+        if let d = s.diskSpace, d.totalBytes > 0 { (storage, free) = (1 - Double(d.freeBytes) / Double(d.totalBytes), formatDisk(d.freeBytes)) }
+        if case .ok(let t) = s.disk { (read, written) = (bare(t.inPerSec), bare(t.outPerSec)); (diskIn, diskOut) = (t.inPerSec, t.outPerSec) }
+        nets = Dictionary(s.perInterfaceNet.map { ($0.name, $0.inPerSec + $0.outPerSec) }, uniquingKeysWith: +)
+        if case .ok(let c) = s.cpu { cores = c.perCore }
+        if case .ok(let m) = s.memory { pools = .init(app: Double(m.pools.appBytes), wired: Double(m.pools.wiredBytes), squeezed: Double(m.pools.compressedBytes), all: Double(max(m.totalBytes, 1))) }
+        if case .ok(let p) = s.power { (neural, graphicsWatts) = (p.aneWatts, p.gpuWatts) }
     }
 }
