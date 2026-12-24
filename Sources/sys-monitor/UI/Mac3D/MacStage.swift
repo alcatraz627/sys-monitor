@@ -34,7 +34,9 @@ final class MacStage: ObservableObject {
     /// Asks the view for a picture.
     var wake: () -> Void = {}
     /// What a key asks of the page, which knows where the picked part is.
-    enum Ask { case near, back, nearer, farther }
+    enum Ask { case near, back, nearer, farther, earlier, later, now }
+    /// A moment gone by is shown because of a key, and Esc goes back to now.
+    var isLookingBack = false
     var ask: (Ask) -> Void = { _ in }
     /// As when the panel is opened: the whole Mac, from the front.
     func reset() { MacModel.forget(); (pose, settled, road, isHeld, isMoving) = (home, home, nil, false, false) }
@@ -56,7 +58,7 @@ final class MacStage: ObservableObject {
 
     /// The hand took hold, and whatever was on its way stops where it is.
     func hold() { road = nil; isHeld = true; if !isMoving { isMoving = true } }
-    func letGo() { isHeld = false; settle() }
+    func letGo() { isHeld = false; grip = nil; settle() }
     private func settle() {
         guard road == nil, !isHeld else { return }
         if settled != pose { settled = pose }
@@ -64,7 +66,7 @@ final class MacStage: ObservableObject {
     }
     private func put(_ c: MacCamera) {
         var c = c.held()
-        c.distance = min(max(c.distance, home.distance / 7), home.distance * 1.15)
+        c.distance = min(max(c.distance, nearest), home.distance * 1.15)
         pose = c
         wake()
     }
@@ -76,12 +78,27 @@ final class MacStage: ObservableObject {
         put(c)
     }
     func slide(_ dx: CGFloat, _ dy: CGFloat) { put(pose.slid(dx, dy, in: size)) }
-    /// Nearer or farther, with what is under the pointer staying under it.
-    func zoom(by k: CGFloat, at p: CGPoint) {
+    /// As close as the eye comes: a single sensor is then large enough to say its figure.
+    private var nearest: Float { MacCamera.distances.lowerBound }
+    /// What the fingers hold while they zoom: a place on the Mac, and where on screen it was taken.
+    /// Nothing is held beside the Mac: the eye then goes straight at what it looks at.
+    private var grip: (at: SIMD3<Float>?, from: CGPoint)?
+    /// Nearer or farther, with what is under the pointer staying under it, on the board and on the lid alike.
+    func zoom(by k: CGFloat, at p: CGPoint, on things: [MacModel.Thing] = []) {
         var c = pose
-        let before = c.floor(p, in: size)
-        c.distance = min(max(c.distance / Float(k), home.distance / 7), home.distance * 1.15)
-        if let a = before, let b = c.floor(p, in: size), k > 1 || c.distance < home.distance { c.target += a - b }
+        if grip == nil || hypot(grip!.from.x - p.x, grip!.from.y - p.y) > 3 { grip = (surface(p, things) ?? c.floor(p, in: size), p) }
+        let ahead = c.ahead
+        if let held = grip?.at, k > 1 {
+            // What is looked at moves to the depth of what is held, with the eye where it was.
+            let deeper = max(dot(held - c.target, ahead), nearest - c.distance)
+            c.target += ahead * deeper
+            c.distance += deeper
+        }
+        c.distance = min(max(c.distance / Float(k), nearest), max(home.distance * 1.15, k > 1 ? pose.distance : 0))
+        if let held = grip?.at, k > 1 || c.distance < home.distance {
+            let way = c.ray(p, in: size), far = dot(held - c.eye, ahead) / max(dot(way, ahead), 0.01)
+            if far > 0 { c.target += held - (c.eye + way * far) }
+        }
         // Going back out it comes home by itself, so that the Mac is never left in a corner.
         let far = min(max((c.distance / home.distance - 0.55) / 0.45, 0), 1)
         if k < 1 { c.target += (home.target - c.target) * far * 0.35 }
@@ -98,10 +115,10 @@ final class MacStage: ObservableObject {
     func goHome() { travel(to: home) }
     /// There at once, for the tests.
     func show(_ c: MacCamera) { (pose, settled, road) = (c, c, nil) }
-    /// Close enough to a thing for it to take a good part of the picture.
+    /// Close enough to a thing for it to take a good part of the picture. A single sensor is left with its neighbours.
     func approach(_ p: SIMD3<Float>, size: Float) {
         var c = pose
-        (c.target, c.distance) = (p, min(max(size * 1.5 / (2 * tan(MacCamera.lens / 2)), home.distance / 6), home.distance * 0.7))
+        (c.target, c.distance) = (p, min(max(size * 1.5 / (2 * tan(MacCamera.lens / 2)), size < 5 ? 62 : home.distance / 6), home.distance * 0.7))
         travel(to: c)
     }
     /// Brings a place to the middle, no nearer and no farther.
@@ -109,7 +126,7 @@ final class MacStage: ObservableObject {
     /// A step nearer or farther, from a button or a key, about what is picked.
     func step(_ k: Float, about p: SIMD3<Float>?) {
         var c = road?.to ?? pose
-        c.distance = min(max(c.distance / k, home.distance / 7), home.distance * 1.15)
+        c.distance = min(max(c.distance / k, nearest), home.distance * 1.15)
         if k > 1, let p { c.target += (p - c.target) * 0.5 } else if k < 1 { c.target += (home.target - c.target) * 0.4 }
         travel(to: c)
     }
@@ -129,8 +146,22 @@ final class MacStage: ObservableObject {
 
     // MARK: Finding
 
-    /// What is under a point of the picture. A thing too small to hit gives way to the part it belongs to.
-    func find(_ p: CGPoint, in things: [MacModel.Thing]) -> (spot: SensorSpot, place: Int?)? {
+    /// The place on the Mac under a point of the picture.
+    private func surface(_ p: CGPoint, _ things: [MacModel.Thing]) -> SIMD3<Float>? {
+        guard let hit = under(p, things) else { return nil }
+        let q = hit.from + hit.way * hit.t
+        return hit.thing.isOnLid ? (MacRenderer.lid(Self.lid) * SIMD4(q, 1)).xyz : q
+    }
+    /// What is under a point of the picture, and which piece of it was met. A thing too small to hit gives way to the part it belongs to.
+    func find(_ p: CGPoint, in things: [MacModel.Thing]) -> (spot: SensorSpot, place: Int?, piece: SIMD3<Float>)? {
+        guard let found = under(p, things) else { return nil }
+        let hit = found.thing, wide = CGFloat(min(hit.size.x, hit.size.z)) * pose.scale(at: hit.middle, in: size)
+        if case .core = hit.spot, wide < 9 { return (.part(.cpu), nil, hit.middle) }
+        if hit.spot == .part(.display) { return (hit.spot, hit.hasGrid ? cell(found.from, found.way, hit) : nil, hit.middle) }
+        // A place among many is picked only once it is large enough to aim at.
+        return (hit.spot, wide >= 6 ? hit.place : nil, hit.middle)
+    }
+    private func under(_ p: CGPoint, _ things: [MacModel.Thing]) -> (t: Float, thing: MacModel.Thing, from: SIMD3<Float>, way: SIMD3<Float>)? {
         let from = pose.eye, way = pose.ray(p, in: size), back = MacRenderer.lid(Self.lid).inverse
         let lidFrom = (back * SIMD4(from, 1)).xyz, lidWay = (back * SIMD4(way, 0)).xyz
         var best: (t: Float, thing: MacModel.Thing)?
@@ -142,12 +173,7 @@ final class MacStage: ObservableObject {
             guard let t = MacCamera.hit(s.isOnLid ? lidFrom : from, s.isOnLid ? lidWay : way, middle: s.middle, size: s.size + extra), t < best?.t ?? .infinity else { continue }
             best = (t, s)
         }
-        guard let hit = best?.thing else { return nil }
-        let wide = CGFloat(min(hit.size.x, hit.size.z)) * pose.scale(at: hit.middle, in: size)
-        if case .core = hit.spot, wide < 9 { return (.part(.cpu), nil) }
-        if hit.spot == .part(.display) { return (hit.spot, cell(lidFrom, lidWay, hit)) }
-        // A place among many is picked only once it is large enough to aim at.
-        return (hit.spot, wide >= 6 ? hit.place : nil)
+        return best.map { b in b.thing.isOnLid ? (b.t, b.thing, lidFrom, lidWay) : (b.t, b.thing, from, way) }
     }
     private func cell(_ from: SIMD3<Float>, _ way: SIMD3<Float>, _ screen: MacModel.Thing) -> Int? {
         guard let t = MacCamera.hit(from, way, middle: screen.middle, size: screen.size) else { return nil }
@@ -164,7 +190,7 @@ extension MacCamera {
         let from = eye, way = ray(p, in: size)
         guard way.y < -0.05 else { return nil }
         let q = from + way * ((6 - from.y) / way.y)
-        return abs(q.x) < 260 && abs(q.z) < 200 ? q : nil
+        return abs(q.x) < MacModel.width / 2 && abs(q.z) < MacModel.depth / 2 ? q : nil
     }
     func slid(_ dx: CGFloat, _ dy: CGFloat, in size: CGSize) -> MacCamera {
         var c = self
@@ -187,8 +213,8 @@ struct MacSceneView: NSViewRepresentable {
     var fans: [Double]
     /// Scrolling zooms. Off where the page itself has to scroll, and then only with ⌥ held.
     var scrollZooms: Bool
-    var onHover: ((spot: SensorSpot, place: Int?)?, CGPoint?) -> Void
-    var onPick: ((spot: SensorSpot, place: Int?)?, Int) -> Void
+    var onHover: ((spot: SensorSpot, place: Int?, piece: SIMD3<Float>)?, CGPoint?) -> Void
+    var onPick: ((spot: SensorSpot, place: Int?, piece: SIMD3<Float>)?, Int) -> Void
 
     func makeNSView(context: Context) -> MacSceneNSView { MacSceneNSView(stage) }
     func updateNSView(_ v: MacSceneNSView, context: Context) {
@@ -203,7 +229,10 @@ struct MacSceneView: NSViewRepresentable {
 final class MacPainter: @unchecked Sendable {
     private struct State { var shapes = MacShapes(), moment = MacMoment(), spin = [0.0, 0.0], isAlive = false }
     private let queue = DispatchQueue(label: "sys-monitor.mac", qos: .userInitiated), lock = NSLock()
-    private var state = State(), isAsked = false, drawn = 0, slowest = 0.0
+    private var state = State(), isAsked = false, drawn = 0, slowest = 0.0, shown = 0, shownAt = 0.0
+    /// Counts what reaches the screen and not what was drawn. Only while a test looks.
+    nonisolated(unsafe) static var isCounting = false
+    var presented: Int { locked { shown } }
     // Only on the queue.
     private var renderer: MacRenderer?, clock: DispatchSourceTimer?
     private var last = 0.0, seconds = 0.0, pulse = 0.0, turns = [0.0, 0.0]
@@ -246,7 +275,6 @@ final class MacPainter: @unchecked Sendable {
         let s = locked { () -> State in isAsked = false; return state }
         guard let renderer else { return }
         let now = monoSeconds(), gone = min(now - last, 0.1)
-        locked { if now - last < 0.5 { slowest = max(slowest, now - last) } }
         last = now
         if s.isAlive {
             seconds = (seconds + gone).truncatingRemainder(dividingBy: 1_000)
@@ -257,6 +285,12 @@ final class MacPainter: @unchecked Sendable {
         (m.seconds, m.pulse, m.turns) = (Float(seconds), Float(pulse), SIMD2(Float(turns[0]), Float(turns[1])))
         autoreleasepool {
             guard let d = layer.nextDrawable(), let work = renderer.picture(s.shapes, m, into: d.texture) else { return }
+            if Self.isCounting {
+                d.addPresentedHandler { [weak self] d in
+                    guard let self, d.presentedTime > 0 else { return }
+                    self.locked { if self.shownAt > 0 { self.slowest = max(self.slowest, d.presentedTime - self.shownAt) }; self.shownAt = d.presentedTime; self.shown += 1 }
+                }
+            }
             work.present(d)
             work.commit()
             locked { drawn += 1 }
@@ -272,14 +306,15 @@ final class MacSceneNSView: NSView {
     private var link: AnyObject?, clock: Timer?
     private var isClosed = false, flows = false
     private var spin = [0.0, 0.0]
-    var onHover: ((spot: SensorSpot, place: Int?)?, CGPoint?) -> Void = { _, _ in }
-    var onPick: ((spot: SensorSpot, place: Int?)?, Int) -> Void = { _, _ in }
+    var onHover: ((spot: SensorSpot, place: Int?, piece: SIMD3<Float>)?, CGPoint?) -> Void = { _, _ in }
+    var onPick: ((spot: SensorSpot, place: Int?, piece: SIMD3<Float>)?, Int) -> Void = { _, _ in }
     var scrollZooms = true
     var isLive = true
     var isSeen = true
     /// How many pictures were drawn, and the longest wait between two, for the tests.
     static var drawn: Int { current?.painter?.count ?? 0 }
     static var slowest: Double { current?.painter?.longest ?? 0 }
+    static var presented: Int { current?.painter?.presented ?? 0 }
     private static weak var current: MacSceneNSView?
     /// One for every view that is up, and gone with the last of them.
     private static weak var shared: MacRenderer?
@@ -401,7 +436,8 @@ final class MacSceneNSView: NSView {
     // MARK: The hand
 
     private var pressed: CGPoint?, isDragging = false, hovered: CGPoint?
-    private func place(_ e: NSEvent) -> CGPoint { convert(e.locationInWindow, from: nil) }
+    /// An event that came with no window says where it was on the screen.
+    private func place(_ e: NSEvent) -> CGPoint { convert(e.window == nil ? window?.convertPoint(fromScreen: e.locationInWindow) ?? .zero : e.locationInWindow, from: nil) }
     private func hover(_ p: CGPoint?) {
         hovered = p
         guard !stage.isMoving else { return }
@@ -456,13 +492,13 @@ final class MacSceneNSView: NSView {
         guard d != 0 else { return }
         onHover(nil, nil)
         stage.hold()
-        stage.zoom(by: exp(d * 0.006), at: place(e))
+        stage.zoom(by: exp(d * 0.006), at: place(e), on: things)
         endSoon()
     }
     override func magnify(with e: NSEvent) {
         onHover(nil, nil)
         stage.hold()
-        stage.zoom(by: 1 + e.magnification, at: place(e))
+        stage.zoom(by: 1 + e.magnification, at: place(e), on: things)
         endSoon()
     }
 }

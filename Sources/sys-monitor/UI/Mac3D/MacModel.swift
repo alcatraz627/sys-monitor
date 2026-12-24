@@ -17,6 +17,10 @@ struct MacModel {
         var spot: SensorSpot, place: Int?
         var middle: SIMD3<Float>, size: SIMD3<Float>
         var isOnLid = false
+        /// The display has a sensor for each of its fifteen places.
+        var hasGrid = false
+        /// The piece of it that is worth seeing, when something else takes up its middle. A line to it ends there.
+        var face: (middle: SIMD3<Float>, size: SIMD3<Float>)?
     }
     static let width: Float = 312.6, depth: Float = 221.2, base: Float = 11.5
     private(set) var shapes = MacShapes()
@@ -112,7 +116,7 @@ struct MacModel {
 
     init(_ r: SensorReading, isDark: Bool) {
         self.isDark = isDark
-        isLaptop = r.heat[.battery] != nil
+        isLaptop = r.isLaptop
         board(r)
         chip(r)
         row(r)
@@ -148,8 +152,9 @@ struct MacModel {
         slab(.solid, x0, y0, 2.6, 140.6, 69, 1.4, base, r: 2.5, edge: 0.6)
         for i in 0..<24 { for y: Float in [0.8, 67] { slab(.small, x0 + 3 + Float(i) * 5.7, y0 + y, 4, 3.2, 1.2, 0.2, gold, r: 0.2, edge: 0) } }
         let cpu = r.heat[.cpu]?.average, gpu = r.heat[.gpu]?.average
-        if r.heat[.cpu] != nil || !l.cores.isEmpty { slab(.solid, x0 + 18, y0 + 4, 4, 50, 60, 1.4, die, r: 1, edge: 0.6, spot: .part(.cpu)) }
+        if r.heat[.cpu] != nil || !l.cores.isEmpty { slab(.solid, x0 + 18, y0 + 4, 4, 50, 60, 1.4, die, r: 1, edge: 0.6, spot: .part(.cpu)); things[things.count - 1].face = (Self.place(x0 + 43, y0 + 22, 7), [46, 3, 33]) }
         slab(.solid, x0 + 72, y0 + 4, 4, 50, 60, 1.4, die, r: 1, edge: 0.6, spot: .part(.gpu))
+        things[things.count - 1].face = (Self.place(x0 + 97, y0 + 21, 7), [46, 3, 30])
         halo(x0 - 6, y0 - 10, 5.6, 98, 88, warm(.cpu, cpu), cpu.map { SensorsView.warmth(.cpu, $0) } ?? 0)
         halo(x0 + 48, y0 - 10, 5.6, 98, 88, warm(.gpu, gpu), gpu.map { SensorsView.warmth(.gpu, $0) } ?? 0)
 
@@ -161,7 +166,7 @@ struct MacModel {
             shapes.solid[shapes.solid.count - 1].tag = [1, Float(1_000 + i), 0, 0]
         }
         let kinds = CoreCluster.all, fast = pick([1.00, 0.76, 0.26], [0.74, 0.50, 0.04]), even = pick([1.00, 0.50, 0.30], [0.76, 0.28, 0.12])
-        let known = kinds.flatMap(\.cores).count == l.cores.count && !l.cores.isEmpty ? kinds : [CoreCluster(name: "", cores: Array(l.cores.indices))]
+        let known = CoreCluster.fits(l.cores) ? kinds : [CoreCluster(name: "", cores: Array(l.cores.indices))]
         if known.count == 3, known[0].cores.count <= 6 {
             for (n, i) in known[0].cores.enumerated() { core(i, 20 + Float(n) * 7.72, 6, 7.1, 13, fast) }
             for (k, group) in known.dropFirst().enumerated() { for (n, i) in group.cores.enumerated() { core(i, 20 + Float(k) * 23.6 + Float(n % 3) * 7.5, 21 + Float(n / 3) * 8.8, 6.9, 8.2, even) } }
@@ -267,7 +272,7 @@ struct MacModel {
         }
         // The pipes run behind the chip, so that they hide none of it, with a foot on each half.
         let hot = (r.heat[.cpu]?.average).map { SensorsView.warmth(.cpu, $0) } ?? 0
-        for k: Float in [0, 4.6] { tube([[24, 6 + k, 10.6], [110, 6 + k, 11], [200, 6 + k, 11], [r.fans.count > 1 ? 288 : 224, 6 + k, 10.6]], 2, copper, live: hot * 0.5, gap: 60, back: k > 0, spot: .cooling) }
+        for k: Float in [0, 4.6] { tube([[24, 6 + k, 10.6], [110, 6 + k, 11], [200, 6 + k, 11], [r.fans.count > 1 ? 288 : 224, 6 + k, 10.6]], 2, copper * (0.7 + 0.3 * Float(hot)), live: r.fans.map(\.share).max().map { $0 * 0.6 } ?? 0, gap: 60, back: k > 0, spot: .cooling) }
         for x: Float in [129, 183] { slab(.solid, x - 13, 7, 7, 26, 13, 2, copper, r: 2, edge: 0.6, spot: .cooling, isPicked: false) }
         things.append(.init(spot: .cooling, place: nil, middle: Self.place(156, 9, 10.6), size: [140, 5, 11]))
     }
@@ -303,15 +308,16 @@ struct MacModel {
         let ink = pick([0.62, 0.80, 1.00], [0.28, 0.40, 0.54]), h = r.heat[.display]
         slab(.lid, 0, 0, 0, Self.width, Self.depth, 4, ink, r: 10, kind: 9, edge: 0.8)
         slab(.lid, 5.1, 17.6, 4.05, 302.4, 196.4, 0.2, h == nil ? asleep : pick([0.30, 0.42, 0.56], [0.62, 0.70, 0.80]), r: 5, kind: 2, spot: .part(.display))
+        things[things.count - 1].hasGrid = h?.spots.count == 15
         slab(.lid, 143.3, 206.6, 4.4, 26, 7.4, 0.5, pick([0.05, 0.06, 0.08], [0.20, 0.22, 0.26]), 1, r: 3, kind: 0, edge: 0.5)
         slab(.lid, 46, 5, 1, 220.6, 8, 1.6, pick([0.10, 0.28, 0.28], [0.60, 0.76, 0.74]), 0.8, r: 1, edge: 0.4)
         for x: Float in [64, 242] { slab(.lid, x, 0, 2, 7, 18, 0.5, pick([0.86, 0.60, 0.26], [0.62, 0.40, 0.10]), 0.9, r: 0.5, edge: 0.3) }
         if h?.spots.count == 15, h!.spots.contains(where: { $0 > 0 }) { shapes.display = h!.spots.map { $0 > 0 ? Float(SensorsView.warmth(.display, $0)) : -1 } }
         else if let a = h?.average { shapes.display = .init(repeating: Float(SensorsView.warmth(.display, a)), count: 15) }
-        // From the chip, under the hinge and up to the glass.
+        // From the chip, under the hinge and up to the glass. How much goes over them is not known, so they are lit and still.
         let pink = pick([1.00, 0.44, 0.66], [0.74, 0.16, 0.40])
-        bus(3, [1.2, 0, 0], [[172, 18, 4.4], [172, 8, 4], [66, 9, 3.4], [66, 1, 10]], pink, live: 0.35, spot: .displayEngine)
-        bus(3, [1.2, 0, 0], [[196, 18, 4.4], [196, 8, 4], [244, 9, 3.4], [244, 1, 10]], pink, live: 0.35, spot: .displayEngine)
+        bus(3, [1.2, 0, 0], [[172, 18, 4.4], [172, 8, 4], [66, 9, 3.4], [66, 1, 10]], pink, spot: .displayEngine)
+        bus(3, [1.2, 0, 0], [[196, 18, 4.4], [196, 8, 4], [244, 9, 3.4], [244, 1, 10]], pink, spot: .displayEngine)
     }
 
     private static let sockets: [(kind: MacLinks.Socket?, isLeft: Bool, y: Float, w: Float, h: Float)] = [
@@ -327,8 +333,8 @@ struct MacModel {
         }
     }
 
-    /// A picture and power go on all the while. What a USB device sends is not known, so its wire is lit and still.
-    private static func flows(_ carried: String) -> Bool { carried == "DisplayPort" || carried == "Power" }
+    /// Power is measured. What a screen or a USB device is sent is not, so those wires are lit and still.
+    private static func flows(_ carried: String) -> Bool { carried == "Power" }
 
     private mutating func ports(_ l: MacLinks) {
         let metal = pick([0.36, 0.42, 0.50], [0.60, 0.65, 0.71]), plug = pick([0.80, 0.85, 0.92], [0.42, 0.47, 0.54]), jacket = pick([0.34, 0.37, 0.42], [0.34, 0.37, 0.42])
@@ -340,6 +346,15 @@ struct MacModel {
             if s.kind == .magsafe, on { carried = ["Power"] }
             let edge: Float = s.isLeft ? 13.4 : Self.width - 13.4, inner: Float = s.isLeft ? 19 : Self.width - 19
             bus(3, [0, 1, 0], [[edge, s.y - 1, 5], [(edge + inner) / 2, s.y - 1, 5], [(edge + inner) / 2, s.y - 1, 3], [inner, s.y - 1, 3]], carried.first.map { Self.tint($0, dark: isDark) } ?? metal, live: on && carried.contains(where: Self.flows) ? 0.7 : 0, spot: spot)
+            // And on over the board: power to where it is turned into charge, the rest round the fans to the chip.
+            if s.kind != nil, s.kind != .card {
+                let c = on ? carried.first.map { Self.tint($0, dark: isDark) } ?? metal : metal * 0.7, side: Float = s.isLeft ? 1 : -1, lane = Float(shapes.tubes.count % 5) * 0.9
+                let away = inner - side * (1.2 + lane * 0.5), front = 84.9 - lane * 0.5
+                if s.kind == .magsafe { bus(3, [0.8, 0.6, 0], [[inner, s.y, 3], [away - 1, s.y + 6, 3], [away - 1, 90, 3.2], [23, 92, 4]], c, live: on ? 0.7 : 0, r: 0.3, spot: spot) } else {
+                    bus(2, [0.8 * side, -0.7, 0], [[inner, s.y, 3], [away, s.y + 4, 3], [away, front, 3], [s.isLeft ? 96 + lane * 2 : 216 - lane * 2, front, 3]], c, spot: spot)
+                    bus(2, [0.8, 0, 0], [[s.isLeft ? 96 + lane * 2 : 216 - lane * 2, front, 3], [s.isLeft ? 97 + lane * 2 : 215 - lane * 2, front - 0.4, 3], [s.isLeft ? 98 + lane * 2 : 214 - lane * 2, front - 1.2, 3.2], [s.isLeft ? 98 + lane * 2 : 214 - lane * 2, 80, 4.4]], c, spot: spot)
+                }
+            }
             guard on else { continue }
             let out: Float = s.isLeft ? -1 : 1, wall: Float = s.isLeft ? 0 : Self.width, long: Float = s.kind == .card ? 9 : 13
             slab(.solid, s.isLeft ? wall - long - 0.5 : wall + 0.5, s.y - s.w / 2 - 1, 5.8 - s.h / 2 - 0.8, long, s.w + 2, s.h + 1.6, plug, r: 1.6, edge: 0.8, spot: spot)
@@ -348,7 +363,7 @@ struct MacModel {
             let from = wall + out * long, road = { (dy: Float, dz: Float) -> [RGB] in
                 [[from, s.y + dy, 5.8 + dz], [from + out * 12, s.y + dy, 5.8 + dz], [from + out * 16, s.y + 6 + dy, 2 + dz], [from + out * 30, s.y + 16 + dy, 1.6 + dz]] }
             tube(road(0, 0), 2.3, jacket, 0.95, fades: true, spot: spot)
-            for (i, w) in (carried.isEmpty ? ["Plug"] : carried).enumerated() { tube(road((Float(i) - Float(max(carried.count, 1) - 1) / 2) * 1.5, 2.1), 0.75, Self.tint(w, dark: isDark), live: Self.flows(w) ? 0.9 : 0, gap: 16, back: w != "DisplayPort" && w != "Power", fades: true, spot: spot) }
+            for (i, w) in (carried.isEmpty ? ["Plug"] : carried).enumerated() { tube(road((Float(i) - Float(max(carried.count, 1) - 1) / 2) * 1.5, 2.1), 0.75, Self.tint(w, dark: isDark), live: Self.flows(w) ? 0.9 : 0, gap: 16, back: w != "Power", fades: true, spot: spot) }
         }
     }
 
@@ -359,7 +374,7 @@ struct MacModel {
         beads(.wifi, r, 258, 104, 4, 15, 1.6, columns: 1)
         slab(.solid, 276, 88.5, 4, 12, 15, 1.4, blue * 0.5, r: 1, glow: 0.2, edge: 0.6, spot: .bluetooth)
         // Traffic makes the waves travel. With none they stand.
-        let traffic = (r.levels.netIn ?? 0) + (r.levels.netOut ?? 0), moves = l.wifi?.isOn == true && traffic > 10_000 ? min(log10(traffic / 10_000) / 4 + 0.3, 1) : 0
+        let traffic = r.levels.wifiTraffic ?? 0, moves = l.wifi?.isOn == true && traffic > 10_000 ? min(log10(traffic / 10_000) / 4 + 0.3, 1) : 0
         // Two aerials in the hinge. The better the signal, the stronger the waves.
         let on = l.wifi?.isOn == true, signal = l.wifi?.signal.map { min(max(Double($0 + 90) / 45, 0.15), 1) } ?? 0
         slab(.solid, 226, 0.5, 10.4, 60, 3, 1.2, on ? violet * 0.8 : asleep, r: 0.6, glow: on ? 0.4 : 0, edge: 0.5, spot: .part(.wifi), isPicked: false)

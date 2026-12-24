@@ -5,6 +5,8 @@ import Foundation
 ///
 ///   --json [--hours N]   the machine now, plus N hours of history (--dump is the
 ///                        same, under the name every Mac app here answers to)
+///   --sensors [--hours N]   heat, fans, watts, cores, ports and radios now, plus up
+///                        to 24 hours of the background record
 ///   --who <pid|:port>    what one process is, or what holds a port, on one line
 ///   --why <pid|name|:port> [--json]   what happened to it: stopped, crashed, running
 ///   --diagnose [--json]  what is wrong now and what is behind it, as text
@@ -33,6 +35,15 @@ enum Headless {
                 print(String(decoding: d, as: UTF8.self))
             } else { print(w.text) }
             return w.found ? 0 : 1
+        }
+        if args.contains("--sensors") {
+            let hours = value("--hours", in: args).flatMap(Double.init) ?? 0
+            guard let answer = sensors(hours: min(max(hours, 0), 24)) else {
+                FileHandle.standardError.write(Data("this Mac's sensors did not answer\n".utf8))
+                return 1
+            }
+            print(answer)
+            return 0
         }
         if args.contains("--json") || args.contains("--dump") {
             let hours = value("--hours", in: args).flatMap(Double.init) ?? 0
@@ -82,6 +93,48 @@ enum Headless {
     private static func value(_ flag: String, in args: [String]) -> String? {
         guard let i = args.firstIndex(of: flag), i + 1 < args.count else { return nil }
         return args[i + 1]
+    }
+
+    // MARK: - The sensors
+
+    /// What the Sensors tab draws from, on one line. Nil on a Mac that has none or did not answer.
+    static func sensors(hours: Double) -> String? {
+        let cpu = CPUSampler(), c0 = try? cpu.read().perCore, began = monoSeconds()
+        guard let r = SensorReader()?.read(), !r.heat.isEmpty || !r.fans.isEmpty else { return nil }
+        let l = LinkReader().read(), memory = try? MemorySampler().read(), battery = BatterySampler().read()
+        // Long enough for the cores to have done something to count.
+        Thread.sleep(forTimeInterval: max(0.2 - (monoSeconds() - began), 0))
+        let c1 = try? cpu.read().perCore
+        let use = c0.flatMap { a in c1.map { RateMath.cpuPerCore(prev: a, now: $0) } } ?? [], fits = CoreCluster.fits(use)
+        let gigabytes = { (b: UInt64) in number(Double(b) / 1_073_741_824, 1) }, one = { (v: Double?) in orNull(v.map { number($0, 1) }) }
+        let share = { (v: Double?) in orNull(v.map { number($0 * 100, 1) }) }
+        let grid = r.heat[.display].flatMap { $0.spots.count == 15 ? $0.spots.map { $0 > 0 ? number($0, 1) as Any : NSNull() } : nil }
+        var out: [String: Any] = [
+            "version": 1, "at": Int(Date().timeIntervalSince1970), "chip": MacDrawing.chipName, "is_laptop": r.isLaptop,
+            "parts": SensorReading.Part.allCases.compactMap { p -> [String: Any]? in
+                guard let h = r.heat[p] else { return nil }
+                return ["id": p.rawValue, "name": SensorSpot.part(p).name, "c": one(h.average), "max_c": one(h.hottest), "sensors": h.spots.count,
+                        "warmth": orNull(h.average.map { number(p.warmth($0), 2) })]
+            },
+            "display_c": orNull(grid),
+            "fans": r.fans.map { ["rpm": orNull($0.rpm.map { Int($0) }), "max_rpm": Int($0.most)] },
+            "draw_w": one(r.draw), "charger_w": one(r.input),
+            "cores": use.enumerated().map { i, v in ["kind": orNull(fits ? CoreCluster.kinds.first { $0.cores.contains(i) }?.name : nil), "pct": share(v)] },
+            "gpu_pct": share(LinkReader.graphics()?.whole),
+            "memory": orNull(memory.map { ["apps_gb": gigabytes($0.appBytes), "system_gb": gigabytes($0.wiredBytes), "compressed_gb": gigabytes($0.compressedBytes), "total_gb": gigabytes($0.physicalTotalBytes)] }),
+            "battery": orNull(battery.map { ["pct": $0.percent, "amps": orNull(l.batteryAmps.map { number($0, 2) }), "volts": orNull(r.pack.map { number($0.volts, 2) }), "cycles": orNull(r.pack?.cycles), "health_pct": orNull(r.pack?.health)] as [String: Any] }),
+            "ports": MacLinks.Socket.allCases.compactMap { s in l.ports[s].map { ["id": s.rawValue, "name": SensorSpot.socket(s).name, "connected": $0.isConnected, "carries": $0.carries] as [String: Any] } },
+            "wifi": orNull(l.wifi.map { ["on": $0.isOn, "signal_dbm": orNull($0.signal), "rate_mbps": orNull($0.rate), "band": $0.band.isEmpty ? NSNull() : $0.band as Any] as [String: Any] }),
+            "bluetooth_devices": orNull(l.inputs?.count), "screens": orNull(l.screens), "points": NSNull()]
+        if hours > 0 {
+            let now = Int(Date().timeIntervalSince1970), ids = SensorReading.Part.allCases
+            out["points"] = SensorRing.lastDay(SensorRing().load(), now: now).filter { $0.at > now - Int(hours * 3_600) }.map { m -> [String: Any] in
+                ["t": m.at, "every_s": m.pace, "starts": m.isFirst, "c": Dictionary(uniqueKeysWithValues: ids.compactMap { p in m[p].map { (p.rawValue, number($0, 1)) } }), "fans_rpm": m.fans.map { orNull($0.map { Int($0) }) },
+                 "draw_w": one(m.draw), "charger_w": one(m.input), "cores_fast": orNull(m.fast.map { number($0, 2) }), "cores_other": orNull(m.even.map { number($0, 2) }), "gpu_pct": share(m.graphics)]
+            }
+        }
+        guard let d = try? JSONSerialization.data(withJSONObject: out, options: [.sortedKeys, .withoutEscapingSlashes]) else { return nil }
+        return String(decoding: d, as: UTF8.self)
     }
 
     // MARK: - The snapshot

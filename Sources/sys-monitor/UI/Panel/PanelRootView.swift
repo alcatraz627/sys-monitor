@@ -218,7 +218,7 @@ struct PanelRootView: View {
     /// What the hint line says when the pointer is over nothing: how live the
     /// panel is, which is the one thing worth knowing at a glance.
     var restingHint: String {
-        if view == .sensors { return "Live, sensors every \(SensorModel.pause) s" }
+        if view == .sensors { return "Sensors every \(SensorModel.pause) s" }
         let v = settings.openCadenceSeconds
         let every = v == v.rounded() ? "\(Int(v)) s" : String(format: "%.1f s", v)
         return "Live, updating every \(every)"

@@ -17,7 +17,7 @@ struct MacCamera: Equatable {
     static let rest = MacCamera(yaw: -0.42, pitch: 0.87, distance: 800, target: SIMD3(0, 48, -26))
     static let lens: Float = 0.52                    // the angle seen from top to bottom
     static let pitches: ClosedRange<Float> = 0.12...1.52
-    static let distances: ClosedRange<Float> = 46...1_100
+    static let distances: ClosedRange<Float> = 44...1_100
 
     var eye: SIMD3<Float> { target + SIMD3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)) * distance }
 
@@ -26,11 +26,12 @@ struct MacCamera: Equatable {
         var c = self
         c.pitch = min(max(pitch, Self.pitches.lowerBound), Self.pitches.upperBound)
         c.distance = min(max(distance, Self.distances.lowerBound), Self.distances.upperBound)
-        c.target = simd_clamp(target, SIMD3(-200, 0, -150), SIMD3(200, 190, 140))
+        c.target = simd_clamp(target, SIMD3(-240, -60, -240), SIMD3(240, 240, 190))
         c.yaw = remainder(yaw, 2 * .pi)
         return c
     }
 
+    var ahead: SIMD3<Float> { axes.ahead }
     private var axes: (right: SIMD3<Float>, up: SIMD3<Float>, ahead: SIMD3<Float>) {
         let ahead = normalize(target - eye), right = normalize(cross(ahead, SIMD3(0, 1, 0)))
         return (right, cross(right, ahead), ahead)

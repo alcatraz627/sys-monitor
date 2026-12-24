@@ -19,6 +19,7 @@ alias sys-monitor=~/Applications/sys-monitor.app/Contents/MacOS/sys-monitor
 | `--why <pid, name or :port>` | What happened to a process: stopped, slowed or crashed, in the past 7 days |
 | `--who <pid or :port>` | What a process is, in plain words |
 | `--json` | Every reading. Add `--hours 24` for history |
+| `--sensors` | Heat, fans, watts, cores and ports as data. Add `--hours 24` for the background record |
 | `--left-behind` | What closed sessions left running |
 
 `--why` exits 0 when it knows something and 1 when it does not. The keys of the JSON are a

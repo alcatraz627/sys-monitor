@@ -462,6 +462,8 @@ final class PanelController {
         case "+", "=": stage.ask(.nearer)
         case "-":      stage.ask(.farther)
         case "0":      stage.goHome()
+        case ",":      stage.ask(.earlier)
+        case ".":      stage.ask(.later)
         case "t", "T": SensorModel.shared.span = SensorModel.shared.span == .fine ? .day : .fine
         default:       return false
         }
@@ -508,7 +510,8 @@ final class PanelController {
         switch key {
         case .clear:
             // Cleared first, then left, then the panel closes. A part gone close to is stepped back from.
-            if list == .sensors, SensorModel.shared.isClose { SensorModel.shared.isClose = false }
+            if list == .sensors, MacStage.shared.isLookingBack { MacStage.shared.ask(.now) }
+            else if list == .sensors, SensorModel.shared.isClose || SensorModel.shared.pinnedTile != nil { SensorModel.shared.letGo() }
             else if list == .sensors, !MacStage.shared.isHome { MacStage.shared.goHome() }
             else if !listHasRows { if !isPinned { close() } }   // a search kept for the rows is out of sight here
             else if !panelState.search.isEmpty { panelState.finding = true; panelState.search = "" }

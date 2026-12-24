@@ -1255,6 +1255,7 @@ MainActor.assumeIsolated {
         sys-monitor --why <pid, name, :port>   what happened to a process in the past 7 days
         sys-monitor --who <pid, :port>    what a process is, in plain words
         sys-monitor --json [--hours 24]   every reading, with history
+        sys-monitor --sensors [--hours 24]   heat, fans, watts, cores and ports as data
         sys-monitor --left-behind         what closed sessions left running
         sys-monitor --self-test           run every check
         """)

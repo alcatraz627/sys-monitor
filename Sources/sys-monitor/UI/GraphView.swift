@@ -49,6 +49,12 @@ struct GraphView: View {
     let reach: Double
     /// Drawn this way whatever the setting, for the pictures that offer it.
     var fixed: GraphLook?
+    /// Times at which the line starts again.
+    let breaks: [Double]
+    /// Every reading there is, for the figure at the pointer, where the line shows fewer.
+    let exact: RingBuffer?
+    /// A second, fainter line over the first: the highest of each part of it.
+    let highs: [HistoryPoint]
     private var look: GraphLook { fixed ?? looks.graph }
 
     init(
@@ -62,8 +68,12 @@ struct GraphView: View {
         gap: Double? = nil,
         end: Double? = nil,
         reach: Double = 6,
-        fixed: GraphLook? = nil
+        fixed: GraphLook? = nil,
+        breaks: [Double] = [],
+        exact: RingBuffer? = nil,
+        highs: [HistoryPoint] = []
     ) {
+        (self.breaks, self.exact, self.highs) = (breaks, exact, highs)
         self.reach = reach
         (self.rangeLabel, self.gap, self.end) = (rangeLabel, gap, end)
         self.fixed = fixed
@@ -78,7 +88,7 @@ struct GraphView: View {
     var body: some View {
         Canvas { ctx, size in
             let pts = buffer.points
-            guard pts.count >= 2 else { return }
+            guard !pts.isEmpty else { return }
 
             // X maps to the full window even if the buffer hasn't filled
             // yet — that's why a freshly-started graph "grows in from the
@@ -92,12 +102,20 @@ struct GraphView: View {
             let trace = Trace(points: pts.map { p in
                 let v = min(max(p.value, valueRange.lowerBound), valueRange.upperBound)
                 return (p.timestamp, (v - valueRange.lowerBound) / valSpan)
-            }, end: windowEnd, window: span, gap: gap)
-            look.draw(trace, in: &ctx, size: size, tint: tint)
+            }, end: windowEnd, window: span, gap: gap, breaks: breaks)
+            if !highs.isEmpty {
+                let over = Trace(points: highs.map { ($0.timestamp, (min(max($0.value, valueRange.lowerBound), valueRange.upperBound) - valueRange.lowerBound) / valSpan) }, end: windowEnd, window: span, gap: gap, breaks: breaks)
+                let p = Path { p in for run in over.runs { p.addLines(run.map { CGPoint(x: ($0.at - (windowEnd - span)) / span * size.width, y: (size.height - 2) * (1 - $0.height) + 1) }) } }
+                ctx.stroke(p, with: .color(tint.opacity(0.45)), style: StrokeStyle(lineWidth: 0.8, lineJoin: .round))
+            }
+            if pts.count > 1 { look.draw(trace, in: &ctx, size: size, tint: tint) } else {
+                let q = trace.points[0], c = CGPoint(x: min((q.at - (windowEnd - span)) / span * size.width, size.width - 3), y: (size.height - 2) * (1 - q.height) + 1)
+                ctx.fill(Path(ellipseIn: CGRect(origin: c, size: .zero).insetBy(dx: -2.5, dy: -2.5)), with: .color(tint))
+            }
 
             // Says why there is no line, where there is room to.
-            if let gap {
-                for (a, b) in zip(pts, pts.dropFirst()) where b.timestamp - a.timestamp > gap {
+            if gap != nil || !breaks.isEmpty {
+                for (a, b) in zip(pts, pts.dropFirst()) where b.timestamp - a.timestamp > gap ?? .infinity || breaks.contains(where: { $0 > a.timestamp && $0 <= b.timestamp }) {
                     let x = { (t: Double) in (t - (windowEnd - span)) / span * size.width }, from = max(x(a.timestamp), 0), to = x(b.timestamp)
                     let t = ctx.resolve(Text("Not read").font(.system(size: 9.pt)).foregroundColor(.secondary))
                     if to - from > t.measure(in: size).width + 6.pt { ctx.draw(t, at: CGPoint(x: (from + to) / 2, y: size.height / 2)) }
@@ -122,7 +140,7 @@ struct GraphView: View {
         .clipShape(RoundedRectangle(cornerRadius: 3.pt))
         .overlay {
             if let cursor, let readout {
-                GraphMark(cursor: cursor, buffer: buffer, end: end, range: resolvedRange(points: buffer.points),
+                GraphMark(cursor: cursor, buffer: exact ?? buffer, end: end, range: resolvedRange(points: buffer.points),
                           tint: tint, readout: readout, reach: reach)
             }
         }
@@ -136,7 +154,7 @@ struct GraphView: View {
         case .fixed(let r):
             return r
         case .auto(let minSpan):
-            let values = points.map { $0.value }
+            let values = points.map { $0.value } + highs.map(\.value)
             guard let lo = values.min(), let hi = values.max() else { return 0...1 }
             // Guard against minSpan = 0 callers — a true flat trace
             // would otherwise divide by zero downstream.

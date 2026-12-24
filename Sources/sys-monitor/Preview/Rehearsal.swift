@@ -93,14 +93,16 @@ enum Rehearsal {
             switch kind { case .leftMouseDown: v.mouseDown(with: e); case .leftMouseUp: v.mouseUp(with: e); default: v.mouseDragged(with: e) }
         }
         let used = { () -> Double in var u = rusage(); getrusage(RUSAGE_SELF, &u); return Double(u.ru_utime.tv_sec + u.ru_stime.tv_sec) + Double(u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1e6 }
-        let c = used(), t = monoSeconds(), n = MacSceneNSView.drawn
+        let c = used(), t = monoSeconds(), n = MacSceneNSView.presented
+        MacPainter.isCounting = true
+        defer { MacPainter.isCounting = false }
         _ = MacSceneNSView.slowest
         send(.leftMouseDown, 100, 100)
         var i = 0.0
         while monoSeconds() - t < s { i += 1; send(.leftMouseDragged, 100 + i * 2, 100 + 20 * sin(i / 20)); wait(1 / 62) }
         send(.leftMouseUp, 100, 100)
         let gone = monoSeconds() - t
-        print(String(format: "  -> turning: %.2f%% of a core, %.0f pictures a second, slowest gap %.0f ms", (used() - c) / gone * 100, Double(MacSceneNSView.drawn - n) / gone, MacSceneNSView.slowest * 1000))
+        print(String(format: "  -> turning: %.2f%% of a core, %.0f pictures a second on screen, longest wait %.0f ms", (used() - c) / gone * 100, Double(MacSceneNSView.presented - n) / gone, MacSceneNSView.slowest * 1000))
     }
     private static func footprint() -> Double {
         var i = task_vm_info_data_t(), n = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)

@@ -83,12 +83,14 @@ struct Trace {
     var window: Double
     /// Longer than this between two readings, and the line stops and starts again.
     var gap: Double?
+    /// Or it starts again at each of these times, where what is due when is known better than one gap can say.
+    var breaks: [Double] = []
 
     /// The readings in runs, a run for each time without a gap.
     var runs: [[(at: Double, height: Double)]] {
-        guard let gap else { return [points] }
+        guard gap != nil || !breaks.isEmpty else { return [points] }
         return points.reduce(into: []) { r, p in
-            if let last = r.last?.last, p.at - last.at <= gap { r[r.count - 1].append(p) } else { r.append([p]) }
+            if let last = r.last?.last, p.at - last.at <= gap ?? .infinity, !breaks.contains(where: { $0 > last.at && $0 <= p.at }) { r[r.count - 1].append(p) } else { r.append([p]) }
         }
     }
 

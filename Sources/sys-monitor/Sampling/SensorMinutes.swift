@@ -87,7 +87,8 @@ struct SensorMinute: Equatable, Sendable {
         for (i, p) in SensorReading.Part.allCases.enumerated() {
             guard let h = r.heat[p] else { continue }
             (averages[i], highs[i]) = (h.average, h.hottest)
-            for v in h.spots { bands[v > 0 ? p.band(v) : 3] += 1 }
+            // Of a large group every second one was read, and each stands for two.
+            for v in h.spots where v >= 0 { bands[v > 0 ? p.band(v) : 3] += r.halved.contains(p) ? 2 : 1 }
         }
         for i in 0..<min(r.fans.count, 2) { fans[i] = r.fans[i].rpm }
         (draw, input) = (r.draw, r.input)
@@ -100,6 +101,8 @@ struct SensorMinute: Equatable, Sendable {
 struct SensorRow: Equatable, Sendable {
     /// Seconds, on whichever clock the rows beside it use.
     var at: Double
+    /// Seconds until the next was due, and whether nothing before it belongs to it.
+    var pace = 5.6, isFirst = false
     /// In the order of `SensorReading.Part.allCases`.
     var heat: [Double?]
     /// Of their full speed, all fans together.
@@ -113,7 +116,8 @@ struct SensorRow: Equatable, Sendable {
     init(_ r: SensorReading, at: Double) {
         self.at = at
         heat = SensorReading.Part.allCases.map { r.heat[$0]?.average }
-        fans = r.fans.isEmpty ? nil : r.fans.reduce(0) { $0 + $1.share } / Double(r.fans.count)
+        let turning = r.fans.filter { $0.rpm != nil }
+        fans = turning.isEmpty ? nil : turning.reduce(0) { $0 + $1.share } / Double(turning.count)
         if !r.levels.cores.isEmpty { (fast, even) = CoreCluster.split(r.levels.cores) }
         (graphics, neural, draw, input) = (r.levels.graphicsWatts, r.levels.neural, r.draw, r.input)
         var m = SensorMinute()
@@ -124,9 +128,14 @@ struct SensorRow: Equatable, Sendable {
     init(_ m: SensorMinute, at: Double, most: [Double]) {
         self.at = at
         (heat, fast, even, draw, input) = (m.averages, m.fast, m.even, m.draw, m.input)
+        (pace, isFirst) = (Double(m.pace), m.isFirst)
         let f = zip(m.fans, most).compactMap { v, top in v.map { min($0 / max(top, 1), 1) } }
         fans = f.isEmpty ? nil : f.reduce(0, +) / Double(f.count)
         bands = Self.shares(m.bands)
+    }
+    /// For each row, whether it goes on from the one before: no longer after it than a reading was due, and a little.
+    static func joined(_ rows: [SensorRow]) -> [Bool] {
+        rows.indices.map { i in i > 0 && !rows[i].isFirst && rows[i].at - rows[i - 1].at <= 1.25 * max(rows[i].pace, rows[i - 1].pace) }
     }
 }
 
@@ -195,12 +204,25 @@ final class SensorKeeper: @unchecked Sendable {
     static let limit = 12.0
     enum Pace: Equatable, Sendable { case full, slow, off }
     /// Why it is not at its full pace, for the page that shows it.
-    enum Reason: String, Sendable { case battery, lowPower, away, cost, unsaved, off }
+    enum Reason: String, Sendable { case battery, lowPower, away, cost, unsaved, silent, off }
 
+    /// What the page shows of it. The history's queue writes it and the main thread reads it.
+    struct Report: Sendable { var reason: Reason?, share: Double? }
+    private let lock = NSLock()
+    private var told = Report(), listener: (@Sendable (SensorMinute, Report) -> Void)?
+    var report: Report { lock.withLock { told } }
     /// Called with each minute as it is taken, off the main thread.
-    var onMinute: (@Sendable (SensorMinute) -> Void)?
+    func listen(_ f: (@Sendable (SensorMinute, Report) -> Void)?) { lock.withLock { listener = f } }
+    private func tell(_ m: SensorMinute?) {
+        let r = Report(reason: reason, share: share), f = lock.withLock { told = r; return listener }
+        if let m { f?(m, r) }
+    }
+    // Only on the history's queue, from here on.
     private(set) var reason: Reason?
     var ring: SensorRing? = SensorRing()
+    /// Where a reading comes from. The tests put their own here.
+    var desk: (Int) -> SensorReading? = { SensorDesk.shared.half($0) }
+    var tries: Int { costs.count }
 
     private var before: [CPUTicks] = []
     private var number: UInt32?, last = -Double.infinity, half = 0
@@ -238,13 +260,19 @@ final class SensorKeeper: @unchecked Sendable {
         isSlowed = Self.isCostly(costs, already: isSlowed)
         let (pace, why) = Self.pace(isAway: Self.isAway(), lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled, charge: battery?.percent, onPower: battery?.onAC ?? true, costly: isSlowed)
         if reason != .unsaved || why != nil { reason = why }
-        guard pace != .off else { isFirst = true; before = []; return }
+        guard pace != .off else { (isFirst, before, cost) = (true, [], nil); return tell(nil) }
         // A little early counts: the tick has some play.
         guard now - last > (pace == .slow ? 285 : apart) else { return }
-        if now - last > 400 { isFirst = true }
+        if now - last > 400 { (isFirst, cost) = (true, nil) }
         last = now
         half ^= 1
-        guard let reading = SensorDesk.shared.half(half) else { return }
+        // Tried and failed costs as much as tried and read, so both are counted.
+        func count() { let spent = Self.used() - start; cost = spent; costs = costs.suffix(59) + [spent] }
+        guard let reading = desk(half), reading.heat.values.contains(where: { !$0.isSilent }) else {
+            count()
+            reason = .silent
+            return tell(nil)
+        }
         if number == nil { number = ring?.load().last?.number ?? 0 }
         number! &+= 1
         var m = SensorMinute()
@@ -262,22 +290,26 @@ final class SensorKeeper: @unchecked Sendable {
         m.memory = [memory.appBytes, memory.wiredBytes, memory.compressedBytes, memory.physicalTotalBytes].map { Double($0) / 1e9 }
         isFirst = false
         if let ring { reason = ring.keep(m) ? why : .unsaved }
-        let spent = Self.used() - start
-        cost = spent
-        costs = costs.suffix(59) + [spent]
-        onMinute?(m)
+        count()
+        tell(m)
     }
-    func stop() { (reason, before, isFirst) = (.off, [], true) }
+    func stop() { (reason, before, isFirst, cost) = (.off, [], true, nil); tell(nil) }
     /// The last hour, as a share of one core.
     var share: Double? { costs.isEmpty ? nil : costs.reduce(0, +) / Double(costs.count) / 60_000 }
 }
 
 extension CoreCluster {
+    /// The kinds of core, each with all of its cores.
+    static let kinds: [CoreCluster] = all.reduce(into: []) { k, c in
+        if let i = k.firstIndex(where: { $0.name == c.name }) { k[i].cores += c.cores } else { k.append(c) }
+    }
+    /// The Mac's own list of cores fits what was read of them. Where it does not, no core is given a kind.
+    static func fits(_ use: [Double]) -> Bool { !use.isEmpty && Set(all.flatMap(\.cores)) == Set(use.indices) }
     /// Cores in use among the fast ones and among the rest. Without kinds, all are the rest.
     static func split(_ use: [Double]) -> (fast: Double?, even: Double?) {
         guard !use.isEmpty else { return (nil, nil) }
         let first = all.first?.name, fast = Set(all.filter { $0.name == first }.flatMap(\.cores))
-        guard all.contains(where: { $0.name != first }), all.flatMap(\.cores).count == use.count else { return (nil, use.reduce(0, +)) }
+        guard all.contains(where: { $0.name != first }), fits(use) else { return (nil, use.reduce(0, +)) }
         let quick = use.enumerated().filter { fast.contains($0.offset) }.reduce(0) { $0 + $1.element }
         return (quick, use.reduce(0, +) - quick)
     }
@@ -295,7 +327,9 @@ final class SensorDesk: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         if again || reader == nil { reader = SensorReader() ?? (again ? reader : nil) }
-        let r = reader?.read()
+        // A controller that answers to nothing is asked again later, and is not a cold Mac.
+        var r = reader?.read()
+        if let all = r, reader?.isEmpty == false, !all.heat.values.contains(where: { !$0.isSilent }), !all.fans.contains(where: { $0.rpm != nil }) { r = nil }
         last = r.map { ($0, monoSeconds()) }
         return (reader, r)
     }
@@ -319,24 +353,35 @@ final class SensorDay: ObservableObject {
     @Published private(set) var reason: SensorKeeper.Reason?
     static var fixture: [SensorMinute]?
     private var isOpen = false
+    /// Which opening or clearing a file read belongs to: one from before the last is thrown away.
+    private var turn = 0
 
     func open() {
         guard !isOpen else { return }
         isOpen = true
         if let f = Self.fixture { (minutes, share, reason) = (f, 0.00011, nil); return }
-        SensorKeeper.shared.onMinute = { m in Task { @MainActor in SensorDay.shared.add(m) } }
+        turn += 1
+        let mine = turn
+        SensorKeeper.shared.listen { m, r in Task { @MainActor in SensorDay.shared.add(m, r) } }
+        note(SensorKeeper.shared.report)
         Task.detached(priority: .utility) {
             let all = SensorRing.lastDay(SensorRing().load(), now: Int(Date().timeIntervalSince1970))
-            await MainActor.run { let d = SensorDay.shared; guard d.isOpen else { return }; d.minutes = all; d.note() }
+            await MainActor.run {
+                let d = SensorDay.shared, had = d.minutes.last?.number ?? 0
+                guard d.isOpen, d.turn == mine else { return }
+                // One may have come while the file was read.
+                d.minutes = all.last?.number ?? 0 >= had ? all : all + d.minutes.filter { $0.number > all.last?.number ?? 0 }
+                SensorModel.shared.startWhereThereIsHistory(d.minutes)
+            }
         }
     }
-    func close() { (isOpen, minutes) = (false, []); SensorKeeper.shared.onMinute = nil }
+    func close() { (isOpen, minutes) = (false, []); turn += 1; SensorKeeper.shared.listen(nil) }
     /// Forgets the day. The next minute starts a new file.
-    func clear() { SensorRing().clear(); minutes = [] }
-    private func add(_ m: SensorMinute) {
+    func clear() { turn += 1; SensorRing().clear(); minutes = []; SensorModel.shared.forget() }
+    private func add(_ m: SensorMinute, _ r: SensorKeeper.Report) {
         guard isOpen, m.number > minutes.last?.number ?? 0 else { return }
         minutes = SensorRing.lastDay(minutes + [m], now: m.at)
-        note()
+        note(r)
     }
-    private func note() { (share, reason) = (SensorKeeper.shared.share, SensorKeeper.shared.reason) }
+    private func note(_ r: SensorKeeper.Report) { (share, reason) = (r.share, r.reason) }
 }

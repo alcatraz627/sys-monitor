@@ -1,3 +1,4 @@
+import CoreGraphics
 import CoreWLAN
 import Foundation
 import IOKit
@@ -17,6 +18,8 @@ struct MacLinks: Equatable, Sendable {
     }
     struct Wifi: Equatable, Sendable {
         var isOn: Bool
+        /// What the Mac calls it among its networks, to know its traffic from a cable's.
+        var id = ""
         var signal: Int?, noise: Int?, rate: Int?, channel: Int?, width: Int?, power: Int?
         var band = ""
     }
@@ -29,6 +32,8 @@ struct MacLinks: Equatable, Sendable {
     var inputs: [String]?
     var devices: [Device] = []
     var charger: Charger?
+    /// Screens that show a picture now.
+    var screens: Int?
     /// Volts and amps coming in now, and amps into the battery: below nought while it empties.
     var volts: Double?, amps: Double?, batteryAmps: Double?
 }
@@ -76,11 +81,12 @@ enum Registry {
         IORegistryEntrySearchCFProperty(s, kIOServicePlane, key as CFString, kCFAllocatorDefault, IOOptionBits(kIORegistryIterateRecursively | kIORegistryIterateParents))
     }
     /// Every one of a kind. The caller lets each go.
-    static func all(_ kind: String, _ body: (io_object_t) -> Void) {
+    @discardableResult static func all(_ kind: String, _ body: (io_object_t) -> Void) -> Bool {
         var it: io_iterator_t = 0
-        guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching(kind), &it) == KERN_SUCCESS else { return }
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching(kind), &it) == KERN_SUCCESS else { return false }
         defer { IOObjectRelease(it) }
         while case let s = IOIteratorNext(it), s != 0 { body(s) }
+        return true
     }
 }
 
@@ -127,17 +133,19 @@ final class LinkReader: @unchecked Sendable {
             guard let on = Registry.value(s, "ConnectionActive") as? Bool else { continue }
             l.ports[k] = .init(isConnected: on, carries: on ? Self.words(Registry.value(s, "TransportsActive") as? [String] ?? []) : [])
         }
-        // These change slowly or cost more, so they are asked every third time.
-        if count % 3 == 0 {
+        var screens: UInt32 = 0
+        if CGGetActiveDisplayList(0, nil, &screens) == .success { l.screens = Int(screens) }
+        // These change slowly or cost more, so they are asked every third time, and when a plug comes or goes.
+        if count % 3 == 0 || l.ports != last.ports {
             l.wifi = Self.wifi()
             var seen = Set<String>(), inputs: [String] = []
-            Registry.all("IOHIDDevice") { s in
+            let asked = Registry.all("IOHIDDevice") { s in
                 defer { IOObjectRelease(s) }
                 guard (Registry.value(s, "Transport") as? String)?.hasPrefix("Bluetooth") == true, let n = Registry.value(s, "Product") as? String else { return }
                 // One keyboard is several of these, all at one address, which is compared and not kept.
                 if seen.insert(Registry.value(s, "DeviceAddress") as? String ?? n).inserted { inputs.append(n) }
             }
-            l.inputs = inputs
+            l.inputs = asked ? inputs : nil
             Registry.all("IOUSBHostDevice") { s in
                 defer { IOObjectRelease(s) }
                 if let n = Registry.value(s, "USB Product Name") as? String { l.devices.append(.init(name: n.trimmingCharacters(in: .whitespaces), speed: Self.speed(Registry.value(s, "USBSpeed") as? Int))) }
@@ -153,9 +161,9 @@ final class LinkReader: @unchecked Sendable {
 
     private static func wifi() -> MacLinks.Wifi? {
         guard let w = CWWiFiClient.shared().interface() else { return nil }
-        guard w.powerOn() else { return .init(isOn: false) }
+        guard w.powerOn() else { return .init(isOn: false, id: w.interfaceName ?? "") }
         let known = { (v: Int) in v == 0 ? nil : v }, c = w.wlanChannel()
-        return .init(isOn: true, signal: known(w.rssiValue()), noise: known(w.noiseMeasurement()), rate: known(Int(w.transmitRate())), channel: c?.channelNumber,
+        return .init(isOn: true, id: w.interfaceName ?? "", signal: known(w.rssiValue()), noise: known(w.noiseMeasurement()), rate: known(Int(w.transmitRate())), channel: c?.channelNumber,
                      width: c.flatMap { [.width20MHz: 20, .width40MHz: 40, .width80MHz: 80, .width160MHz: 160][$0.channelWidth] }, power: known(w.transmitPower()),
                      band: c.flatMap { [.band2GHz: "2.4 GHz", .band5GHz: "5 GHz", .band6GHz: "6 GHz"][$0.channelBand] } ?? "")
     }

@@ -68,7 +68,9 @@ enum PanelFixture {
         l.cores = (0..<18).map { i in hot ? [0.95, 0.7, 0.32, 0.88, 0.5, 0.12][i % 6] * (i > 11 ? 1 : 0.8) : [0.08, 0.02, 0.15][i % 3] }
         l.graphics = .init(whole: hot ? 0.64 : 0.05, drawing: hot ? 0.6 : 0.05, tiling: hot ? 0.31 : 0.02)
         l.pools = .init(app: hot ? 31e9 : 18e9, wired: hot ? 9e9 : 6e9, squeezed: hot ? 15e9 : 3e9, all: 68.7e9)
-        (l.diskIn, l.diskOut, l.netIn, l.netOut, l.neural) = hot ? (212e6, 48e6, 3.1e6, 220e3, 1.2) : (0, 12e3, 2e3, 1e3, 0)
+        (l.diskIn, l.diskOut, l.neural) = hot ? (212e6, 48e6, 1.2) : (0, 12e3, 0)
+        l.nets = ["en0": hot ? 3.3e6 : 3e3]
+        l.links.screens = hot ? 2 : 1
         l.links.ports = Dictionary(uniqueKeysWithValues: MacLinks.Socket.allCases.map { ($0, .init(isConnected: false)) })
         if hot {
             l.links.ports[.magsafe] = .init(isConnected: true)
@@ -78,7 +80,7 @@ enum PanelFixture {
             l.links.devices = [.init(name: "Desk Hub", speed: "10 Gb/s"), .init(name: "Studio Webcam", speed: "480 Mb/s"), .init(name: "A mouse with a very long name", speed: "12 Mb/s")]
             (l.links.charger, l.links.volts, l.links.amps) = (.init(watts: 94, volts: 20, amps: 4.7), 19.9, 3.6)
         }
-        l.links.wifi = .init(isOn: true, signal: hot ? -52 : -74, noise: -96, rate: hot ? 1_200 : 144, channel: 149, width: 80, power: 16, band: "5 GHz")
+        l.links.wifi = .init(isOn: true, id: "en0", signal: hot ? -52 : -74, noise: -96, rate: hot ? 1_200 : 144, channel: 149, width: 80, power: 16, band: "5 GHz")
         l.links.inputs = hot ? ["Travel Keyboard"] : []
         l.links.batteryAmps = hot ? 0.9 : -0.6
         l.graphicsWatts = hot ? 17.5 : 0.4

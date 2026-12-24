@@ -11,6 +11,7 @@ may call it the same way.
 ```bash
 ~/Applications/sys-monitor.app/Contents/MacOS/sys-monitor --json             # now
 ~/Applications/sys-monitor.app/Contents/MacOS/sys-monitor --json --hours 24  # now, plus history
+~/Applications/sys-monitor.app/Contents/MacOS/sys-monitor --sensors          # heat, fans, watts, cores, ports
 ~/Applications/sys-monitor.app/Contents/MacOS/sys-monitor --who 4312         # one process, one line
 ~/Applications/sys-monitor.app/Contents/MacOS/sys-monitor --who :3000        # what listens on a port
 ~/Applications/sys-monitor.app/Contents/MacOS/sys-monitor --why next-server  # what happened to it
@@ -72,6 +73,28 @@ was off or the app was not running, and a line across it would be made up.
 
 Size: about 2 KB now, about 14 KB with 24 hours. Time: about 1 s, and 3 to 4 s on
 a Mac with five times more work than cores.
+
+## The sensors
+
+`--sensors` prints what the Sensors tab draws from, one JSON object on one line. It reads no
+processes. `--hours N`, up to 24, adds the background record. Exit 1 on a Mac with no
+sensors to read.
+
+| Key | Meaning |
+|---|---|
+| `version`, `at`, `chip`, `is_laptop` | `version` is 1 and follows the rules above |
+| `parts` | `id`, `name`, `c` (average), `max_c`, `sensors` (how many), `warmth` 0 to 1 on that part's own scale: a battery at 45 is as far gone as a chip at 100. Ids: `cpu`, `gpu`, `fabric`, `power`, `board`, `charger`, `ssd`, `wifi`, `battery`, `display`, `airLeft`, `airRight`, `shell`; only those this Mac has |
+| `display_c` | 15 figures, three rows of five, the row by the hinge first. Null where there are not 15 |
+| `fans` | `rpm`, `max_rpm`; left, then right on a laptop with two |
+| `draw_w`, `charger_w` | The whole Mac, and what comes in |
+| `cores` | `kind` ("Super", "Performance", or null when this Mac does not say), `pct` over a fifth of a second |
+| `gpu_pct`, `memory`, `battery` | `memory`: `apps_gb`, `system_gb`, `compressed_gb`, `total_gb`. `battery`: `pct`, `volts`, `amps` (below 0 while it empties), `cycles`, `health_pct`; null without one |
+| `ports` | `id`, `name`, `connected`, `carries` ("Thunderbolt", "DisplayPort", "USB 3", "USB 2") |
+| `wifi`, `bluetooth_devices`, `screens` | `on`, `signal_dbm`, `rate_mbps`, `band`; never the network's name. Bluetooth is a count of keyboards, mice and pads |
+| `points` | Null without `--hours`. Oldest first: `t`, `every_s` (60, or 300 on a low battery), `starts` (nothing before it belongs to it), `c` by part id, `fans_rpm`, `draw_w`, `charger_w`, `cores_fast`, `cores_other`, `gpu_pct` |
+
+Join two points only when they are no further apart than 1.25 times the larger `every_s`
+and the later one does not have `starts`.
 
 ## What happened to a process
 

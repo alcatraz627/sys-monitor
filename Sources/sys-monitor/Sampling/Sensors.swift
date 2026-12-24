@@ -10,8 +10,8 @@ import IOKit
 /// name says what they sit on. The rest are left out, not guessed at.
 struct SensorReading: Equatable, Sendable {
     enum Part: String, CaseIterable, Sendable { case cpu, gpu, fabric, power, board, charger, ssd, wifi, battery, display, airLeft, airRight, shell }
-    /// Every sensor on one part, in the order the Mac lists them. One that is asleep is
-    /// 0 and counts for nothing, so a part whose sensors all sleep has no average.
+    /// Every sensor on one part, in the order the Mac lists them. One that is asleep is 0 and
+    /// one that did not answer is below 0. Neither counts, so a part of only those has no average.
     struct Heat: Equatable, Sendable {
         let spots: [Double]
         let average: Double?, hottest: Double?, coolest: Double?
@@ -26,6 +26,10 @@ struct SensorReading: Equatable, Sendable {
         init(count: Int, average: Double?, hottest: Double?) {
             (spots, self.average, self.hottest, coolest) = (.init(repeating: 0, count: count), average, hottest, nil)
         }
+        /// None of them answered, which is not the same as being asleep.
+        var isSilent: Bool { !spots.isEmpty && spots.allSatisfy { $0 < 0 } }
+        /// This one, or the whole part, did not answer.
+        func silent(_ i: Int?) -> Bool { i.map { spots.indices.contains($0) && spots[$0] < 0 } ?? isSilent }
         /// One sensor, or nil when it sleeps or there is no such one.
         func one(_ i: Int) -> Double? { spots.indices.contains(i) && spots[i] > 0 ? spots[i] : nil }
     }
@@ -55,11 +59,19 @@ struct SensorReading: Equatable, Sendable {
         /// Bytes: what apps hold, what the system keeps, what is squeezed small, and all there is.
         var pools: Pools?
         /// Bytes a second, and watts of the Neural Engine.
-        var diskIn: Double?, diskOut: Double?, netIn: Double?, netOut: Double?, neural: Double?, graphicsWatts: Double?
+        var diskIn: Double?, diskOut: Double?, neural: Double?, graphicsWatts: Double?
+        /// Bytes a second of each network, by the name the Mac gives it.
+        var nets: [String: Double] = [:]
         var links = MacLinks()
+        /// What the radio itself carries, a cable's traffic left out.
+        var wifiTraffic: Double? { links.wifi.flatMap { nets[$0.id] } }
     }
     struct Pools: Equatable, Sendable { var app: Double, wired: Double, squeezed: Double, all: Double }
     var levels = Levels()
+    /// Parts of which only every second sensor was read.
+    var halved: Set<Part> = []
+    /// From a minute that was kept, which holds each part's figure and not each sensor's.
+    private(set) var isKept = false
     /// Nothing was read at that moment: the Mac is drawn without a figure on it.
     private(set) var isUnread = false
     /// The same Mac with nothing known about it.
@@ -69,10 +81,13 @@ struct SensorReading: Equatable, Sendable {
         return r
     }
 
+    /// It has a lid and a battery, whether or not their sensors answer just now.
+    var isLaptop: Bool { heat[.battery] != nil || heat[.display] != nil || levels.charge != nil }
+
     /// The same Mac as it was in a minute gone by, as far as that was kept.
     func then(_ m: SensorMinute) -> SensorReading {
         var r = unread
-        r.isUnread = false
+        (r.isUnread, r.isKept) = (false, true)
         for (p, h) in heat { r.heat[p] = .init(count: h.spots.count, average: m[p], hottest: m.high(p)) }
         r.fans = fans.enumerated().map { .init(rpm: $0.offset < 2 ? m.fans[$0.offset] : nil, most: $0.element.most) }
         (r.draw, r.input, r.pack) = (m.draw, m.input, nil)
@@ -104,9 +119,10 @@ struct SensorReading: Equatable, Sendable {
         }
     }
 
+    static let unanswered = -1.0
     /// What several sensors on one part say. A sensor that is asleep reads zero or nonsense.
     static func heat(_ values: [Double]) -> Heat? {
-        values.isEmpty ? nil : Heat(spots: values.map { $0 > 5 && $0 < 130 ? $0 : 0 })
+        values.isEmpty ? nil : Heat(spots: values.map { $0 > 5 && $0 < 130 ? $0 : $0 == unanswered ? $0 : 0 })
     }
 }
 
@@ -120,7 +136,7 @@ enum SensorSpot: Hashable, Sendable {
         case .part(let p):    return Self.names[p] ?? ""
         case .fan(let i):     return "Fan \(i + 1)"
         case .power:          return "Whole Mac"
-        case .core(let i):    return CoreCluster.all.first { $0.cores.contains(i) }.map { "\($0.name) core \(($0.cores.firstIndex(of: i) ?? 0) + 1)" } ?? "Core \(i + 1)"
+        case .core(let i):    return CoreCluster.kinds.first { $0.cores.contains(i) }.map { "\($0.name) core \(($0.cores.firstIndex(of: i) ?? 0) + 1)" } ?? "Core \(i + 1)"
         case .memory:         return "Memory"
         case .neural:         return "Neural Engine"
         case .media:          return "Media engine"
@@ -218,7 +234,8 @@ final class SensorReader: @unchecked Sendable {
         var r = SensorReading()
         for (part, sensors) in parts {
             let some = half.map { h in sensors.count > 12 ? sensors.enumerated().filter { $0.offset % 2 == h }.map(\.element) : sensors } ?? sensors
-            r.heat[part] = SensorReading.heat(some.map { value($0) ?? 0 })
+            r.heat[part] = SensorReading.heat(some.map { value($0) ?? SensorReading.unanswered })
+            if some.count < sensors.count { r.halved.insert(part) }
         }
         r.fans = fans.map { .init(rpm: value($0.now), most: $0.most) }
         r.draw = draw.flatMap(value).flatMap { $0 > 0.05 && $0 < 1_000 ? $0 : nil }
@@ -296,7 +313,7 @@ final class SensorModel: ObservableObject {
     /// Longer than this between two readings, and nothing was read in between.
     static let gap: TimeInterval = 7
     /// How far from a reading a moment may be and still be that reading.
-    static let reach: TimeInterval = 6
+    nonisolated static let reach: TimeInterval = 6
     static let pause = 2
 
     /// What the caption and the graph are about, and which of its sensors, if one.
@@ -316,7 +333,7 @@ final class SensorModel: ObservableObject {
     /// Everything that can be picked, in the order the arrow keys go.
     var spots: [SensorSpot] {
         guard let r = now else { return [] }
-        let l = r.levels, isLaptop = r.heat[.battery] != nil
+        let l = r.levels, isLaptop = r.isLaptop
         return SensorReading.Part.allCases.filter { r.heat[$0] != nil }.map(SensorSpot.part) + r.fans.indices.map(SensorSpot.fan) + (r.draw == nil ? [] : [.power])
             + [.memory, .neural, .thunderbolt, .displayEngine, .media] + (r.fans.isEmpty ? [] : [.cooling])
             + (isLaptop ? [.bluetooth] + MacLinks.Socket.allCases.map(SensorSpot.socket) + [.headphones] : []) + l.cores.indices.map(SensorSpot.core)
@@ -325,6 +342,8 @@ final class SensorModel: ObservableObject {
         (pinned, pinnedTile) = (s, tile)
         isClose = close && s != .power
     }
+    /// Lets go of what was picked, and of the one sensor of it.
+    func letGo() { (isClose, pinnedTile) = (false, nil) }
     func step(_ by: Int) {
         let all = spots
         guard !all.isEmpty else { return }
@@ -372,25 +391,42 @@ final class SensorModel: ObservableObject {
             for p in (early + fine.points).sorted(by: { $0.timestamp < $1.timestamp }) { b.append(p) }
             return b
         }
+        // One a column of the graph, the middle of it, or the line is as thick as a brush. The highest is a line of its own.
         var b = RingBuffer(windowSeconds: 86_400)
         guard tile == nil else { return b }
-        var last: (slot: Int, at: Int, value: Double)?
+        var last: (slot: Int, sum: Double, count: Double)?
         for m in day {
             guard let v = Self.value(s, in: m) else { continue }
-            // One a column of the graph, the highest, or the line is as thick as a brush.
-            let slot = Int(Double(m.at) / 280)
-            if slot == last?.slot { if v > last!.value { last!.value = v; last!.at = m.at }; continue }
-            if let l = last { b.append(.init(timestamp: Double(l.at), value: l.value)) }
-            last = (slot, m.at, v)
+            let slot = m.at / Self.column
+            if let l = last, l.slot == slot { last = (slot, l.sum + v, l.count + 1); continue }
+            if let l = last { b.append(.init(timestamp: Double(l.slot * Self.column + Self.column / 2), value: l.sum / l.count)) }
+            last = (slot, v, 1)
         }
-        if let l = last { b.append(.init(timestamp: Double(l.at), value: l.value)) }
+        if let l = last { b.append(.init(timestamp: Double(min(l.slot * Self.column + Self.column / 2, now)), value: l.sum / l.count)) }
         return b
+    }
+    /// Seconds of the day to a column of its graph.
+    nonisolated static let column = 280
+    /// Every minute of the day for one thing, for the figure at the pointer.
+    func exact(_ s: SensorSpot, day: [SensorMinute]) -> RingBuffer {
+        var b = RingBuffer(windowSeconds: 86_400)
+        for m in day { if let v = Self.value(s, in: m) { b.append(.init(timestamp: Double(m.at), value: v)) } }
+        return b
+    }
+    /// The highest of each column of the day, for a part.
+    func highs(_ s: SensorSpot, day: [SensorMinute]) -> [HistoryPoint] {
+        guard case .part(let p) = s else { return [] }
+        return day.reduce(into: [HistoryPoint]()) { out, m in
+            guard let v = m.high(p) else { return }
+            let t = Double(m.at / Self.column * Self.column + Self.column / 2)
+            if out.last?.timestamp == t { out[out.count - 1] = .init(timestamp: t, value: max(out.last!.value, v)) } else { out.append(.init(timestamp: t, value: v)) }
+        }
     }
     /// The minutes of the last ten that fall where nothing finer was read, with their time on the clock of the fine readings.
     nonisolated static func between(_ day: [SensorMinute], fine: [TimeInterval], end: TimeInterval, now: Int) -> [(SensorMinute, TimeInterval)] {
         day.suffix(12).compactMap { m in
             let at = end - Double(now - m.at)
-            guard at > end - window, at < end, !fine.contains(where: { abs($0 - at) < 30 }) else { return nil }
+            guard at > end - window, at < end, !fine.contains(where: { abs($0 - at) < Self.reach }) else { return nil }
             return (m, at)
         }
     }
@@ -409,11 +445,28 @@ final class SensorModel: ObservableObject {
     private var memo: (spot: SensorSpot, tile: Int?, at: TimeInterval?, line: RingBuffer)?
 
     /// When the reading nearest to this many seconds before the newest one was taken.
-    func moment(ago: Double) -> TimeInterval? {
+    func moment(ago: Double, reach: Double = SensorModel.reach) -> TimeInterval? {
         guard let last = past.last else { return nil }
         let t = last.at - ago
-        return past.min { abs($0.at - t) < abs($1.at - t) }.flatMap { abs($0.at - t) <= Self.reach ? $0.at : nil }
+        return past.min { abs($0.at - t) < abs($1.at - t) }.flatMap { abs($0.at - t) <= reach ? $0.at : nil }
     }
+    /// How far from what was read a moment of the ten minutes may be, when minutes fill in.
+    nonisolated static let wideReach = 35.0
+    /// The reading a moment stands for, among the very ones the graphs draw, so that no two figures of it differ.
+    func found(ago: Double, day: [SensorMinute], now: Int) -> Found? {
+        if span == .day {
+            let at = now - Int(ago)
+            return day.min { abs($0.at - at) < abs($1.at - at) }.flatMap { abs($0.at - at) <= $0.pace / 2 + 45 ? .minute($0) : nil }
+        }
+        guard let end = past.last?.at else { return nil }
+        let t = end - ago, fine = moment(ago: ago, reach: Self.wideReach)
+        let early = Self.between(day, fine: past.map(\.at), end: end, now: now).min { abs($0.1 - t) < abs($1.1 - t) }
+        if let e = early, abs(e.1 - t) <= Self.wideReach, abs(e.1 - t) < abs((fine ?? -.infinity) - t) { return .minute(e.0) }
+        return fine.map { .fine($0) }
+    }
+    enum Found { case fine(TimeInterval), minute(SensorMinute) }
+    /// Forgets what was read, for when the history is cleared.
+    func forget() { (past, rows, memo) = ([], [], nil) }
     func reading(at t: TimeInterval) -> SensorReading? { past.first { $0.at == t }?.reading }
     static var fixture: SensorReading?
 
@@ -461,6 +514,11 @@ final class SensorModel: ObservableObject {
         if wanted.isEmpty { stop() }
     }
     func stop() { wanted = []; task?.cancel(); task = nil }
+    /// Opened with no ten minutes to show and a day that has some, it starts on the day.
+    func startWhereThereIsHistory(_ day: [SensorMinute]) {
+        guard span == .fine, day.count > 1, let end = day.last, past.count < 2, Int(Date().timeIntervalSince1970) - end.at > 540 else { return }
+        span = .day
+    }
 
     private func take(_ r: SensorReading, at t: TimeInterval) {
         var r = r, l = levels

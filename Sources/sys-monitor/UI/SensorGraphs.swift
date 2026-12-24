@@ -17,33 +17,38 @@ struct SensorGraphs: View, Equatable {
     }
     let model: SensorModel, day: [SensorMinute], now: Int, cost: String, key: Key
     let pick: (SensorSpot) -> Void
+    @Environment(\.graphCursor) private var cursor
+    /// The cost has a time of its own, so a moment pointed at there is not one of the Mac's.
+    @StateObject private var hour = GraphCursor()
     static func == (a: Self, b: Self) -> Bool { a.key == b.key }
 
     var body: some View {
         let s = SensorSeries(model: model, day: day, now: now, span: key.span)
         // Lazy, so that a graph out of sight is not drawn.
         LazyVStack(alignment: .leading, spacing: 9.pt) {
-            selected(s.gap)
-            HeatLanes(parts: s.parts, rows: s.heat, span: key.span, gap: s.gap, pick: pick)
+            selected(s.breaks)
+            HeatLanes(parts: s.parts, rows: s.heat, joined: s.joined, reach: s.reach, span: key.span, pick: pick)
             StackGraph(title: "Cores at work", data: s.cores, word: { String(format: "%.1f", $0) }, sum: { _ in "of \(Int(s.cores.whole ?? 0))" }, hint: PanelHints.sensorCores, pick: pick)
             if s.power.bands.contains(where: { $0.values.contains { $0 != nil } }) {
                 StackGraph(title: "Power", data: s.power, word: SensorsView.watts, hint: PanelHints.sensorPower, pick: pick)
             }
             StackGraph(title: "Sensors by warmth", data: s.warmth, height: 36.pt, word: { "\(Int($0.rounded()))%" }, hint: PanelHints.sensorBands)
             StackGraph(title: "Background reading", data: s.cost, height: 28.pt, word: { String(format: "%.1f ms", $0) }, sum: { _ in cost }, hint: PanelHints.sensorCost)
+                .environment(\.graphCursor, key.span == .day ? cursor : hour)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.bottom, 4.pt)
     }
 
     /// The picked part on its own.
-    private func selected(_ gap: Double) -> some View {
+    private func selected(_ breaks: [Double]) -> some View {
         let spot = key.spot, isDay = key.span == .day, line = model.line(spot, key.place, day: day, now: now)
         let (least, tint, word): (Double, Color, (Double) -> String) = {
             switch spot {
             case .part, .cooling:          return (6, .orange, { SensorsView.degrees($0) })
             case .fan:                     return (600, .secondary, { "\(Int(($0 / 10).rounded()) * 10)" })
             case .power, .neural, .socket: return (8, DesignTokens.powerTint, SensorsView.watts)
+            case .memory:                  return (0.1, DesignTokens.memTint, { "\(Int(($0 * 100).rounded()))%" })
             default:                       return (0.1, DesignTokens.cpuTint, { "\(Int(($0 * 100).rounded()))%" })
             }
         }()
@@ -54,10 +59,10 @@ struct SensorGraphs: View, Equatable {
         }()
         let empty = isDay && key.place != nil ? "Kept for the whole part only" : spot.hasLine ? "No history yet" : "Nothing measured over time"
         return VStack(spacing: 2.pt) {
-            GraphView(buffer: line, height: 46, scaleMode: scale, showRangeLabels: line.count > 1, tint: tint, readout: word, rangeLabel: word, gap: isDay ? max(gap, 600) : key.place == nil ? gap : SensorModel.gap,
-                      end: isDay ? Double(now) : model.past.last?.at, reach: isDay ? 320 : key.place == nil ? 35 : 6)
+            GraphView(buffer: line, height: 46, scaleMode: scale, showRangeLabels: line.count > 1, tint: tint, readout: word, rangeLabel: word, end: isDay ? Double(now) : model.past.last?.at, reach: isDay ? 195 : SensorModel.wideReach,
+                      breaks: breaks, exact: isDay ? model.exact(spot, day: day) : nil, highs: isDay ? model.highs(spot, day: day) : [])
                 .explain(PanelHints.sensorMoment)
-                .overlay { if line.count < 2 { Text(empty).font(.system(size: 10.pt)).foregroundStyle(.secondary).allowsHitTesting(false) } }
+                .overlay { if line.count < 1 { Text(empty).font(.system(size: 10.pt)).foregroundStyle(.secondary).allowsHitTesting(false) } }
             HStack(spacing: 5.pt) {
                 Text(isDay ? "24 h ago" : "10 min ago")
                 Spacer(minLength: 0)
@@ -78,50 +83,69 @@ struct SensorGraphs: View, Equatable {
 @MainActor struct SensorSeries {
     let parts: [SensorReading.Part]
     let heat: [(ago: Double, heat: [Double?], fans: Double?)]
-    let cores: StackData, power: StackData, warmth: StackData, cost: StackData
-    /// Readings further apart than this are not joined.
-    let gap: Double
+    let cores: StackData, power: StackData, cost: StackData
+    private(set) var warmth: StackData
+    /// For each reading, whether the line goes on to it from the one before, and how far from it a moment may be.
+    let joined: [Bool], reach: [Double]
+    /// When a line starts again, on the clock of its graph.
+    let breaks: [Double]
 
-    /// A missed minute is not joined over. While it reads every five, those are.
-    nonisolated static func gap(_ day: [SensorMinute]) -> Double { day.suffix(300).contains { $0.pace > 60 } ? 390 : 130 }
+    /// The readings of a span in order, and the time now, on the same clock.
+    private static func rows(_ model: SensorModel, _ day: [SensorMinute], _ now: Int, _ span: SensorSpan) -> (rows: [SensorRow], last: Double) {
+        let end = model.past.last?.at ?? 0, most = model.now?.fans.map(\.most) ?? []
+        if span == .day { return (day.map { SensorRow($0, at: Double($0.at), most: most) }, Double(now)) }
+        let early = SensorModel.between(day, fine: model.past.map(\.at), end: end, now: now).map { SensorRow($0.0, at: $0.1, most: most) }
+        var rows = early.isEmpty ? model.rows : (early + model.rows).sorted { $0.at < $1.at }
+        // With the minutes to fill in between, a wait no longer than theirs is still no gap.
+        if !day.isEmpty { for i in rows.indices { rows[i].pace = max(rows[i].pace, 60) } }
+        return (rows, end)
+    }
+    private static func breaks(_ rows: [SensorRow], _ joined: [Bool], _ span: SensorSpan) -> [Double] {
+        let column = Double(SensorModel.column)
+        return rows.indices.filter { $0 > 0 && !joined[$0] }.map { span == .day ? (rows[$0].at / column).rounded(.down) * column + column / 2 : rows[$0].at }
+    }
+    static func breaks(model: SensorModel, day: [SensorMinute], now: Int, span: SensorSpan) -> [Double] {
+        let r = rows(model, day, now, span).rows
+        return breaks(r, SensorRow.joined(r), span)
+    }
 
     init(model: SensorModel, day: [SensorMinute], now: Int, span: SensorSpan) {
-        let isDay = span == .day, end = model.past.last?.at ?? 0, most = model.now?.fans.map(\.most) ?? []
-        // With minutes to fill in between, a longer wait is still no gap.
-        let gap = isDay || !day.isEmpty ? Self.gap(day) : SensorModel.gap
-        let rows: [SensorRow], last: Double
-        if isDay {
-            (rows, last) = (day.map { SensorRow($0, at: Double($0.at), most: most) }, Double(now))
-        } else {
-            let early = SensorModel.between(day, fine: model.past.map(\.at), end: end, now: now).map { SensorRow($0.0, at: $0.1, most: most) }
-            (rows, last) = (early.isEmpty ? model.rows : (early + model.rows).sorted { $0.at < $1.at }, end)
-        }
+        let isDay = span == .day, (rows, last) = Self.rows(model, day, now, span)
+        let joined = SensorRow.joined(rows), reach = rows.map { isDay ? $0.pace / 2 + 45 : SensorModel.wideReach }
+        (self.joined, self.reach, breaks) = (joined, reach, Self.breaks(rows, joined, span))
         let ago = rows.map { max(last - $0.at, 0) }, order = SensorReading.Part.allCases, has = order.indices.filter { model.now?.heat[order[$0]] != nil }
-        func stack(_ bands: [StackData.Band], lines: [StackData.Band] = [], whole: Double? = nil) -> StackData { .init(ago: ago, bands: bands, lines: lines, whole: whole, span: span, gap: gap) }
+        func stack(_ bands: [StackData.Band], lines: [StackData.Band] = [], whole: Double? = nil) -> StackData { .init(ago: ago, bands: bands, lines: lines, whole: whole, span: span, joined: joined, reach: reach) }
         func tint(_ t: SensorFacts.RGBTint) -> Color { t.color }
         parts = has.map { order[$0] }
         heat = zip(ago, rows).map { a, r in (a, has.map { r.heat[$0] }, r.fans) }
 
-        let names = SensorFacts.kinds.map(\.name), all = Double(max(model.now?.levels.cores.count ?? 0, 1))
+        let names = CoreCluster.fits(model.now?.levels.cores ?? []) ? CoreCluster.kinds.map(\.name) : [], all = Double(max(model.now?.levels.cores.count ?? 0, 1))
         cores = stack(names.count > 1 ? [.init(name: names[0], tint: tint(.cpu), values: rows.map(\.fast), spot: .part(.cpu)), .init(name: names[1], tint: tint(.even), values: rows.map(\.even), spot: .part(.cpu))]
                                       : [.init(name: "In use", tint: tint(.cpu), values: rows.map(\.even), spot: .part(.cpu))], whole: all)
         let charger: [StackData.Band] = rows.contains { $0.input != nil } ? [.init(name: "Charger", tint: .primary, values: rows.map(\.input))] : []
         if isDay {
             power = stack([.init(name: "Whole Mac", tint: DesignTokens.powerTint, values: rows.map(\.draw), spot: .power)], lines: charger)
         } else {
-            // What is not known of a minute counts with the rest of it.
-            let gpu = rows.map { r in r.draw.map { min(r.graphics ?? 0, $0) } }, neural = rows.map { r in r.draw.map { min(r.neural ?? 0, $0) } }
-            power = stack([.init(name: "GPU", tint: tint(.graphics), values: gpu, spot: .part(.gpu)), .init(name: "Neural", tint: tint(.squeezed), values: neural, spot: .neural),
-                           .init(name: "Rest", tint: DesignTokens.powerTint, values: rows.indices.map { i in rows[i].draw.map { max($0 - gpu[i]! - neural[i]!, 0) } }, spot: .power)], lines: charger)
+            // Only where both are known and fit in the whole is it said where the watts go.
+            let split = rows.map { r -> (gpu: Double, neural: Double, rest: Double)? in
+                guard let all = r.draw, let g = r.graphics, let n = r.neural, g + n <= all else { return nil }
+                return (g, n, all - g - n)
+            }
+            let whole = rows.indices.map { split[$0] == nil ? rows[$0].draw : nil }
+            power = stack([.init(name: "GPU", tint: tint(.graphics), values: split.map { $0?.gpu }, spot: .part(.gpu)), .init(name: "Neural", tint: tint(.squeezed), values: split.map { $0?.neural }, spot: .neural),
+                           .init(name: "Rest", tint: DesignTokens.powerTint, values: split.map { $0?.rest }, spot: .power)]
+                          + (whole.contains { $0 != nil } ? [.init(name: "Whole Mac", tint: DesignTokens.powerTint.opacity(0.75), values: whole, spot: .power)] : []), lines: charger)
         }
         let bands: [(String, Color)] = [("Cool", SensorsView.color(0.05)), ("Warm", SensorsView.color(0.5)), ("Hot", SensorsView.color(1)), ("Asleep", .secondary)]
         warmth = stack(bands.enumerated().map { k, n in .init(name: n.0, tint: n.1, values: rows.map { $0.bands?[k] }) }, whole: 100)
+        warmth.loud = rows.map { $0.bands?[2] ?? 0 }
 
         // What it cost is known only by the minute, so the short span shows the last hour of it.
-        let hour = isDay ? 86_400.0 : 3_600, some = day.map { (ago: max(Double(now - $0.at), 0), cost: $0.cost) }.filter { $0.ago <= hour }
+        let hour = isDay ? 86_400.0 : 3_600, some = zip(day, day.dropFirst()).map { m, next in (ago: max(Double(now - m.at), 0), cost: next.number == m.number + 1 && !next.isFirst ? next.cost : nil, pace: Double(m.pace), isFirst: m.isFirst) }.filter { $0.ago <= hour }
+        // A minute carries what the one before it cost, so each is put back where it was spent.
         cost = .init(ago: some.map { $0.ago / hour * span.seconds }, bands: [.init(name: isDay ? "A minute" : "A minute, last hour", tint: .cyan, values: some.map(\.cost))],
-                     lines: [.init(name: "Limit", tint: .red.opacity(0.7), values: some.map { _ in SensorKeeper.limit })], whole: SensorKeeper.limit * 1.25, span: span, gap: Self.gap(day) / hour * span.seconds)
-        self.gap = gap
+                     lines: [.init(name: "Limit", tint: .red.opacity(0.7), values: some.map { _ in SensorKeeper.limit })], whole: SensorKeeper.limit * 1.25, span: span,
+                     joined: some.indices.map { i in i > 0 && !some[i].isFirst && some[i - 1].ago - some[i].ago <= 1.25 * max(some[i].pace, some[i - 1].pace) }, reach: some.map { ($0.pace / 2 + 45) / hour * span.seconds })
     }
 }
 
@@ -135,8 +159,12 @@ struct StackData {
     /// The height of the plot. Nil takes the largest sum, with a little room.
     var whole: Double?
     var span: SensorSpan
-    /// Readings further apart than this many seconds are not joined.
-    var gap: Double
+    /// For each reading, whether the line goes on to it from the one before.
+    var joined: [Bool]
+    /// How many seconds from each reading a moment may be and still be it.
+    var reach: [Double]
+    /// What makes a reading worth keeping when a column has several. Nil takes the largest sum.
+    var loud: [Double]?
 
     var top: Double {
         if let whole { return whole }
@@ -149,24 +177,24 @@ struct StackData {
         guard ago.count > count, count > 1 else { return Array(ago.indices) }
         var best: [Int: (i: Int, sum: Double)] = [:]
         for i in ago.indices {
-            let c = Int((1 - ago[i] / span.seconds) * Double(count)), sum = bands.reduce(0) { $0 + ($1.values[i] ?? 0) } + (lines.first?.values[i] ?? 0) * 1e-3
+            let c = Int((1 - ago[i] / span.seconds) * Double(count)), sum = loud?[i] ?? bands.reduce(0) { $0 + ($1.values[i] ?? 0) } + (lines.first?.values[i] ?? 0) * 1e-3
             if sum >= best[c]?.sum ?? -1 { best[c] = (i, sum) }
         }
         return best.values.map(\.i).sorted()
     }
-    /// The places of readings that follow one another without a gap, and have a figure in every band.
+    /// The places of readings that follow one another without a gap, and have a figure in some band.
     func runs(_ all: [Int]) -> [[Int]] {
         // Counted over every reading: two columns side by side can be further apart than a gap.
         var holes = 0
-        let before = ago.indices.map { i in if i > 0, ago[i - 1] - ago[i] > gap { holes += 1 }; return holes }
+        let before = ago.indices.map { i in if !joined[i] { holes += 1 }; return holes }
         return all.reduce(into: []) { r, i in
-            guard bands.allSatisfy({ $0.values[i] != nil }) else { return r.append([]) }
+            guard bands.contains(where: { $0.values[i] != nil }) else { return r.append([]) }
             if let last = r.last?.last, before[last] == before[i] { r[r.count - 1].append(i) } else { r.append([i]) }
         }.filter { !$0.isEmpty }
     }
     /// The reading nearest to a moment, if there is one near it.
     func nearest(_ seconds: Double) -> Int? {
-        ago.indices.min { abs(ago[$0] - seconds) < abs(ago[$1] - seconds) }.flatMap { abs(ago[$0] - seconds) <= max(gap / 2, 3) ? $0 : nil }
+        ago.indices.min { abs(ago[$0] - seconds) < abs(ago[$1] - seconds) }.flatMap { abs(ago[$0] - seconds) <= reach[$0] ? $0 : nil }
     }
     /// The band at a height of the plot, 0 at its foot, in one reading.
     func band(at height: Double, _ i: Int) -> Int? {
@@ -279,7 +307,10 @@ private struct StackHead: View {
         let i = ago.map { data.nearest($0) } ?? data.ago.indices.last
         HStack(spacing: 7.pt) {
             Text(title).font(.system(size: 10.pt, weight: .semibold)).layoutPriority(2)
-            ForEach(Array((data.bands + data.lines).enumerated()), id: \.offset) { k, b in
+            // One that is not known just then is left out where the rest say what is.
+            let all = data.bands + data.lines, known = all.indices.filter { k in i.map { all[k].values[$0] != nil } ?? true }
+            ForEach(known.isEmpty ? Array(all.indices) : known, id: \.self) { k in
+                let b = all[k]
                 HStack(spacing: 3.pt) {
                     RoundedRectangle(cornerRadius: 1.5.pt).fill(b.tint).frame(width: 6.pt, height: k < data.bands.count ? 6.pt : 1.5.pt)
                     Text(b.name).foregroundStyle(.secondary)
@@ -315,7 +346,8 @@ struct HeatLanes: View {
     let parts: [SensorReading.Part]
     /// For each reading, oldest first: seconds ago, each part's degrees, and the fans' share of full speed.
     let rows: [(ago: Double, heat: [Double?], fans: Double?)]
-    let span: SensorSpan, gap: Double
+    let joined: [Bool], reach: [Double]
+    let span: SensorSpan
     let pick: (SensorSpot) -> Void
     @Environment(\.graphCursor) private var cursor
     @State private var id = UUID()
@@ -327,8 +359,8 @@ struct HeatLanes: View {
     /// The reading of a moment, or the newest.
     private func row(_ ago: Double?) -> Row? {
         guard let ago else { return rows.last }
-        guard let near = rows.min(by: { abs($0.ago - ago) < abs($1.ago - ago) }), abs(near.ago - ago) <= max(gap / 2, 3) else { return nil }
-        return near
+        guard let near = rows.indices.min(by: { abs(rows[$0].ago - ago) < abs(rows[$1].ago - ago) }), abs(rows[near].ago - ago) <= reach[near] else { return nil }
+        return rows[near]
     }
     private func warmest(_ r: Row) -> Int? {
         var best: (Int, Double)?
@@ -387,13 +419,21 @@ struct HeatLanes: View {
         if let i = picture() { c.draw(Image(decorative: i, scale: 1).interpolation(.none), in: CGRect(origin: .zero, size: size)) }
         for k in 1..<max(parts.count, 2) { c.fill(Path(CGRect(x: 0, y: Double(k) * high - 0.4, width: size.width, height: 0.8)), with: .color(Color(nsColor: .windowBackgroundColor).opacity(0.75))) }
         if let lane { c.stroke(Path(roundedRect: CGRect(x: 0.5, y: Double(lane) * high + 0.5, width: size.width - 1, height: high - 1), cornerRadius: 1), with: .color(.primary), lineWidth: 1) }
-        var line = Path(), last: Double?
-        for r in rows {
-            guard let f = r.fans else { last = nil; continue }
-            let p = CGPoint(x: (1 - r.ago / span.seconds) * size.width, y: size.height - 1.5 - f * (size.height - 3))
-            if let l = last, l - r.ago <= gap { line.addLine(to: p) } else { line.move(to: p) }
-            last = r.ago
+        // One place every two points, the middle of what fell there, or a day of fans going on and off is a black bar.
+        var line = Path(), isOn = false, wide: (at: Int, sum: Double, count: Double)?
+        func put() {
+            guard let w = wide else { return }
+            let p = CGPoint(x: Double(w.at) * 2 + 1, y: size.height - 1.5 - w.sum / w.count * (size.height - 3))
+            if isOn { line.addLine(to: p) } else { line.move(to: p) }
+            (isOn, wide) = (true, nil)
         }
+        for (n, r) in rows.enumerated() {
+            guard let f = r.fans else { put(); isOn = false; continue }
+            if !joined[n] { put(); isOn = false }
+            let at = Int((1 - r.ago / span.seconds) * size.width / 2)
+            if let w = wide, w.at == at { wide = (at, w.sum + f, w.count + 1) } else { put(); wide = (at, f, 1) }
+        }
+        put()
         c.stroke(line, with: .color(Color(nsColor: .windowBackgroundColor).opacity(0.8)), style: StrokeStyle(lineWidth: 2.6, lineJoin: .round))
         c.stroke(line, with: .color(.primary.opacity(0.9)), style: StrokeStyle(lineWidth: 1, lineJoin: .round))
     }
@@ -405,7 +445,7 @@ struct HeatLanes: View {
         var px = [UInt8](repeating: 0, count: w * h * 4)
         for (n, r) in rows.enumerated() {
             let from = Int((1 - r.ago / span.seconds) * Double(w)), next = n + 1 < rows.count ? rows[n + 1].ago : r.ago
-            let to = r.ago - next <= gap ? Int((1 - next / span.seconds) * Double(w)) : from
+            let to = n + 1 < rows.count && joined[n + 1] ? Int((1 - next / span.seconds) * Double(w)) : from
             guard from < w, to >= 0 else { continue }
             for (k, v) in r.heat.enumerated() {
                 guard let v else { continue }

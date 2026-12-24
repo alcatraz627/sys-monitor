@@ -2,7 +2,7 @@
 
 Newest first. The version is in `VERSION`. `RELEASING.md` has the release steps.
 
-## Unreleased
+## 1.11.0 (2026-12-24)
 
 ### New
 - **Sensors is your Mac in 3D**, seen through its case. Drag to turn it, scroll or pinch to go close. Every
@@ -14,7 +14,10 @@ Newest first. The version is in `VERSION`. `RELEASING.md` has the release steps.
 - **A day of sensors.** One small reading a minute with the panel closed, so the graphs are never empty. It
   stops when the Mac is locked, asleep or low on charge.
 - **Graphs of the whole picture:** heat part by part, cores at work, where the watts go, how many sensors are
-  warm, and what the background reading costs. Point at any of them to see the Mac as it was then.
+  warm, and what the background reading costs. Point at any of them to see the Mac as it was then,
+  or step through time with the comma and full stop keys.
+
+- `--sensors` prints all of it as data for other tools, with `--hours 24` for the day.
 
 ### Changed
 - A press in Sensors picks a part and no longer zooms.

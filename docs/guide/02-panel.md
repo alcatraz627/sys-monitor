@@ -51,6 +51,7 @@ a battery is hot at 45 degrees and a chip at 100, so the same colour means the s
 | Point at a part | Open its card |
 | Press a part | Stay with it. Esc or a press beside the Mac lets go |
 | Press twice beside the Mac, or 0 | See the whole Mac again |
+| , and . | Step back and forward in time. Esc is now again |
 | Point at a graph | See the whole Mac as it was at that moment |
 | Press a band or a lane in a graph | Pick the part it is about |
 | 10 min or 24 h | Look back at this visit, or at the day |

@@ -2219,7 +2219,13 @@ func runSelfTest() -> Int32 {
             m.stepSensor(1)
             check("the keys go from sensor to sensor, and past the last to the whole part", whole == nil && m.pinnedTile == 0 && m.isClose)
         }
-        check("the 3D Mac compiles for this Mac's graphics", MTLCreateSystemDefaultDevice() == nil || MacRenderer() != nil)
+        if MTLCreateSystemDefaultDevice() == nil { print("  skip the 3D Mac: no graphics to draw it with here") } else {
+            let stage = MacStage(), mac = MacModel(busy, isDark: true)
+            stage.fit(CGSize(width: 200, height: 190), isLaptop: true)
+            let i = MacRenderer()?.picture(mac.shapes, MacMoment(camera: stage.pose, lid: MacStage.lid, isDark: true), width: 200, height: 190), d = (i?.dataProvider?.data).map { $0 as Data } ?? Data()
+            let drawn = stride(from: 3, to: d.count, by: 4).filter { d[$0] > 40 }.count
+            check("the 3D Mac is drawn by this Mac's graphics", drawn > 8_000 && drawn < 34_000, "\(drawn) of 38000 dots")
+        }
         do {
             let mac = MacModel(busy, isDark: true), stage = MacStage(), size = CGSize(width: 344, height: 327)
             stage.fit(size, isLaptop: true)
@@ -2239,6 +2245,33 @@ func runSelfTest() -> Int32 {
                 if f?.spot != t.spot || t.place != nil && f?.place != t.place { missed.append("\(t.spot) \(t.place ?? -1) found \(f.map { "\($0)" } ?? "nothing")") }
             }
             check("close up, the pointer finds each of them", missed.isEmpty, "\(missed.count) missed: " + missed.prefix(4).joined(separator: "; "))
+            // On the shortest drawing too, going close to a sensor makes it large enough to pick.
+            let short = CGSize(width: 344, height: 170), low = MacStage(), beads = at(.part(.cpu), nil).filter { $0.place != nil }
+            low.fit(short, isLaptop: true)
+            low.isInstant = true
+            check("on a short screen every sensor of the CPU can be picked", beads.count == 61 && beads.allSatisfy { t in
+                low.goHome()
+                low.approach(MacModel.anchor(t, lid: MacStage.lid), size: 4)
+                guard let q = low.pose.point(MacModel.anchor(t, lid: MacStage.lid), in: short), let f = low.find(q, in: mac.things) else { return false }
+                return f.place == t.place
+            })
+            let pane = at(.part(.display), nil)[0], glass = (MacRenderer.lid(MacStage.lid) * SIMD4(pane.middle, 1)).xyz, held = MacStage()
+            held.fit(size, isLaptop: true)
+            let spot = held.pose.point(glass, in: size) ?? .zero
+            for _ in 0..<23 { held.zoom(by: 1.05, at: spot, on: mac.things) }
+            let after = held.pose.point(glass, in: size) ?? .zero
+            held.letGo()
+            check("the display stays under the pointer while it is zoomed", hypot(after.x - spot.x, after.y - spot.y) < 4 && held.zoom > 2, "\(spot) then \(after)")
+            let beside = MacStage()
+            beside.fit(size, isLaptop: true)
+            for _ in 0..<12 { beside.zoom(by: 1.1, at: CGPoint(x: 336, y: 300), on: mac.things) }
+            check("zooming beside the Mac goes to the Mac", beside.pose.point(beside.pose.target, in: size) != nil && distance(beside.pose.target, stage.pose.target) < 1)
+            let cpu = at(.part(.cpu), nil).first { $0.place == nil }?.face.flatMap { stage.pose.point($0.middle, in: size) }.flatMap { stage.find($0, in: mac.things) }
+            check("the line to the CPU ends on its cores", cpu.map { f in if case .core = f.spot { return true }; return f.spot == .part(.cpu) } == true, "\(String(describing: cpu))")
+            check("nothing beats on a Mac where nothing is measured to flow", !MacModel(R(heat: [.battery: R.heat([30, 30, 30])!]), isDark: true).flows)
+            var lone = busy
+            lone.heat[.display] = R.heat([32])
+            check("one sensor in the display is not said to be fifteen", stage.pose.point(glass, in: size).flatMap { stage.find($0, in: MacModel(lone, isDark: true).things) }.map { $0.spot == .part(.display) && $0.place == nil } == true)
             let screen = at(.part(.display), nil)[0], up = MacRenderer.lid(MacStage.lid)
             check("each of the display's fifteen places answers", (0..<15).allSatisfy { i in
                 let q = up * SIMD4(screen.middle + screen.size * SIMD3((Float(i % 5) + 0.5) / 5 - 0.5, 0.5, (Float(i / 5) + 0.5) / 3 - 0.5), 1)
@@ -2248,10 +2281,14 @@ func runSelfTest() -> Int32 {
             stage.zoom(by: 2, at: CGPoint(x: 172, y: 200)); stage.letGo()
             let near = stage.settled.distance
             stage.zoom(by: 0.01, at: CGPoint(x: 10, y: 10)); stage.letGo()
-            check("scrolling goes nearer, and back out keeps the Mac in view", abs(near * 2 - before) < 1 && stage.settled.distance <= before * 1.16)
+            check("scrolling goes nearer, and back out keeps the Mac in view", near < before * 0.65 && stage.settled.distance <= before * 1.16)
             let desk = MacModel(PanelFixture.desktopSensors, isDark: true)
             check("a Mac with no battery has no lid, no ports and no cells", desk.shapes.lid.isEmpty && !desk.things.contains { if case .socket = $0.spot { return true }; return $0.spot == .part(.battery) })
             let room = CGSize(width: 344, height: 327), card = CGSize(width: 178, height: 96)
+            check("no card covers its part, on the shortest drawing either", (0..<60).allSatisfy { i in
+                let part = CGRect(x: 10 + Double(i % 10) * 32, y: 10 + Double(i / 10) * 24, width: 26, height: 20), s = SensorCard.stand(for: part, card: card, room: CGSize(width: 344, height: 170), was: nil, inset: 6), hit = s.frame.intersection(part)
+                return hit.isNull || hit.width * hit.height <= part.width * part.height * 0.12
+            })
             check("the card stands clear of its part, and stays where it was while it can", (0..<40).allSatisfy { i in
                 let part = CGRect(x: 20 + Double(i % 8) * 40, y: 20 + Double(i / 8) * 60, width: 20, height: 16), c = SensorCard.corner(for: part, card: card, room: room, was: nil, inset: 6)
                 return !c.frame(card, in: room, inset: 6).intersects(part) && SensorCard.corner(for: part, card: card, room: room, was: c, inset: 6) == c
@@ -2279,14 +2316,56 @@ func runSelfTest() -> Int32 {
                   && K.pace(isAway: false, lowPower: false, charge: 10, onPower: false, costly: false).0 == .off && K.pace(isAway: false, lowPower: false, charge: 15, onPower: false, costly: false).0 == .slow
                   && K.pace(isAway: false, lowPower: false, charge: 5, onPower: true, costly: false).0 == .full && K.pace(isAway: false, lowPower: false, charge: nil, onPower: true, costly: true).0 == .slow)
             check("the background reading slows down over its limit", K.isCostly([Double](repeating: 13, count: 10), already: false) && !K.isCostly([Double](repeating: 11, count: 10), already: false) && K.isCostly([Double](repeating: 11, count: 10), already: true) && !K.isCostly([99], already: false))
+            let day = PanelFixture.sensorDay(now: 1_798_000_000), dayRows = day.map { SensorRow($0, at: Double($0.at), most: [7_826, 7_826]) }
+            let k = SensorKeeper()
+            (k.ring, k.desk) = (nil, { _ in nil })
+            if let held = try? MemorySampler().read() { for _ in 0..<3 { k.tick(memory: held, apart: -1) } }
+            check("a reading that fails is counted as one that worked is", k.tries == 3 && k.report.reason == .silent || [.away, .lowPower, .battery].contains(k.report.reason), "\(k.tries) \(String(describing: k.report.reason))")
+            var part = busy
+            part.halved = [.cpu]
+            var whole = SensorMinute(), halved = SensorMinute()
+            whole.take(busy); halved.take(part)
+            check("where every second sensor was read, each stands for two", halved.bands.reduce(0, +) == whole.bands.reduce(0, +) + 61)
+            var mute = busy
+            mute.fans[0].rpm = nil
+            mute.fans[1].rpm = nil
+            mute.heat[.ssd] = R.heat([R.unanswered, R.unanswered])
+            check("no answer is neither a stopped fan nor a sleeping sensor", SensorRow(mute, at: 0).fans == nil && SensorFacts.figure(.part(.ssd), nil, mute) == "No answer" && SensorFacts.figure(.part(.ssd), nil, busy.unread) == "Asleep")
+            let past = busy.then(m)
+            check("a kept minute says what it did not keep", SensorFacts.figure(.displayEngine, nil, past) == "Not kept" && SensorFacts.figure(.thunderbolt, nil, past) == "Not kept" && SensorFacts.figure(.part(.cpu), 3, past) == "Not kept" && !SensorFacts(.part(.charger), nil, past).lines.contains("No charger"))
+            SensorModel.fixture = busy
+            let shown = SensorModel()
+            shown.start(for: UUID())
+            SensorModel.fixture = nil
+            let agree = [SensorSpan.fine, .day].allSatisfy { span in
+                shown.span = span
+                return stride(from: 5.0, to: span.seconds, by: span.seconds / 97).allSatisfy { ago in
+                    let line = span == .day ? shown.exact(.part(.cpu), day: day) : shown.line(.part(.cpu), nil, day: day, now: 1_798_000_000)
+                    let near = GraphCursor.reading(in: line.points, ago: ago, end: span == .day ? 1_798_000_000 : shown.past.last?.at, reach: span == .day ? 195 : SensorModel.wideReach)?.value
+                    let strip: Double? = switch shown.found(ago: ago, day: day, now: 1_798_000_000) { case .fine(let t)?: shown.reading(at: t)?.heat[.cpu]?.average; case .minute(let m)?: m[.cpu]; case nil: nil }
+                    return strip == nil || near == nil || abs(near! - strip!) < 1e-9
+                }
+            }
+            check("the strip and the graph say one figure for one moment", agree)
+            var tight = busy
+            (tight.draw, tight.levels.graphicsWatts, tight.levels.neural) = (10, 8, 5)
+            SensorModel.fixture = tight
+            let small = SensorModel()
+            small.start(for: UUID())
+            SensorModel.fixture = nil
+            let power = SensorSeries(model: small, day: [], now: 0, span: .fine).power, last = power.ago.count - 1
+            check("parts that add up to more than the whole are not stacked", power.bands.prefix(3).allSatisfy { $0.values[last] == nil } && abs((power.bands.last?.values[last] ?? 0) - 10) < 0.01, "\(power.bands.map { $0.values[last] ?? -1 })")
             let then = busy.then(m)
             check("a kept minute has the part's figure and none of its sensors'", then.heat[.cpu]?.average != nil && then.heat[.cpu]?.spots.allSatisfy { $0 == 0 } == true && then.levels.links == .init())
-            let day = PanelFixture.sensorDay(now: 1_798_000_000), gap = SensorSeries.gap(day)
-            var d = StackData(ago: day.map { Double(1_798_000_000 - $0.at) }, bands: [.init(name: "a", tint: .red, values: day.map(\.draw))], span: .day, gap: gap)
-            check("a night with the lid closed is a gap, and five minutes on battery is not", d.runs(Array(d.ago.indices)).count == 2 && gap == 390, "\(d.runs(Array(d.ago.indices)).count)")
+            var d = StackData(ago: day.map { Double(1_798_000_000 - $0.at) }, bands: [.init(name: "a", tint: .red, values: day.map(\.draw))], span: .day, joined: SensorRow.joined(dayRows), reach: day.map { Double($0.pace) / 2 + 45 })
+            check("a night with the lid closed is a gap, and five minutes on battery is not", d.runs(Array(d.ago.indices)).count == 2, "\(d.runs(Array(d.ago.indices)).count)")
+            func row(_ at: Double, _ pace: Double, _ isFirst: Bool = false) -> SensorRow { var r = SensorRow(m, at: at, most: []); (r.pace, r.isFirst) = (pace, isFirst); return r }
+            check("a missed minute is a gap, a slow one is not, and a new start always is", SensorRow.joined([row(0, 60), row(120, 60), row(180, 300), row(480, 300), row(540, 60), row(600, 60, true)]) == [false, false, true, true, true, false])
             check("one minute a column still makes one line on each side of the night", d.runs(d.columns(200)).count == 2, "\(d.runs(d.columns(200)).count)")
             check("fewer columns keep the highest reading", d.columns(100).count <= 101 && d.columns(100).map { day[$0].draw! }.max() == day.map { $0.draw! }.max())
             d.bands = [.init(name: "a", tint: .red, values: day.map { _ in 2 }), .init(name: "b", tint: .blue, values: day.map { _ in 2 })]
+            let loud = StackData(ago: [3, 2, 1, 0], bands: [.init(name: "a", tint: .red, values: [100, 0, 100, 100]), .init(name: "hot", tint: .red, values: [0, 100, 0, 0])], span: .fine, joined: [false, true, true, true], reach: [3, 3, 3, 3], loud: [0, 100, 0, 0])
+            check("a moment of heat is not thinned away", loud.columns(2).contains(1), "\(loud.columns(2))")
             d.whole = 5
             check("the band under the pointer is the one that is there", d.band(at: 0.2, 3) == 0 && d.band(at: 0.7, 3) == 1 && d.band(at: 0.9, 3) == nil)
         }

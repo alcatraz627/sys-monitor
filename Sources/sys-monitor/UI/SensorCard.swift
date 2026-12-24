@@ -30,8 +30,16 @@ struct SensorFacts: Equatable {
 
     static func figure(_ s: SensorSpot, _ place: Int?, _ r: SensorReading) -> String {
         let l = r.levels.links, v = SensorModel.value(s, place, in: r)
+        // A minute that was kept has no word on what was plugged in or how busy a core was.
+        if r.isKept, v == nil {
+            switch s {
+            case .media, .headphones: return ""
+            case .fan: break
+            default: return "Not kept"
+            }
+        }
         switch s {
-        case .part:          return v.map { SensorsView.degrees($0) + (SensorsView.isFahrenheit ? "F" : "C") } ?? "Asleep"
+        case .part(let p):   return v.map { SensorsView.degrees($0) + (SensorsView.isFahrenheit ? "F" : "C") } ?? (r.isKept ? "Not kept" : r.heat[p]?.silent(place) == true ? "No answer" : "Asleep")
         case .fan:           return v.map { $0 < 1 ? "Off" : "\(Int(($0 / 10).rounded()) * 10) rpm" } ?? "No answer"
         case .power, .neural: return v.map(SensorsView.watts) ?? "\u{2013}"
         case .core, .memory: return v.map(percent) ?? "\u{2013}"
@@ -40,7 +48,7 @@ struct SensorFacts: Equatable {
         case .socket(.magsafe) where l.ports[.magsafe]?.isConnected == true: return r.input.map(SensorsView.watts) ?? "Connected"
         case .socket(let k): return l.ports[k].map { $0.isConnected ? "Connected" : "Empty" } ?? "Not known"
         case .thunderbolt:   return "\(l.ports.values.filter { $0.carries.contains("Thunderbolt") }.count) in use"
-        case .displayEngine: return l.ports.values.contains { $0.carries.contains("DisplayPort") } ? "2 screens" : "1 screen"
+        case .displayEngine: return l.screens.map { $0 == 1 ? "1 screen" : "\($0) screens" } ?? "\u{2013}"
         case .media, .headphones: return ""
         }
     }
@@ -58,13 +66,13 @@ struct SensorFacts: Equatable {
         }
         switch s {
         case .part(.cpu):
-            for g in Self.kinds where !l.cores.isEmpty {
-                let use = g.cores.reduce(0) { $0 + (l.cores.indices.contains($1) ? l.cores[$1] : 0) } / Double(max(g.cores.count, 1))
-                bars.append(.init(name: g.name, share: use, word: Self.percent(use), tint: g.name == Self.kinds.first?.name ? .cpu : .even))
+            for g in CoreCluster.kinds where CoreCluster.fits(l.cores) {
+                let use = g.cores.reduce(0) { $0 + l.cores[$1] } / Double(max(g.cores.count, 1))
+                bars.append(.init(name: g.name, share: use, word: Self.percent(use), tint: g.name == CoreCluster.kinds.first?.name ? .cpu : .even))
             }
             lines = [among, MacDrawing.chipName].compactMap { $0 }
         case .core(let i):
-            if let g = CoreCluster.all.first(where: { $0.cores.contains(i) }), !l.cores.isEmpty {
+            if CoreCluster.fits(l.cores), let g = CoreCluster.all.first(where: { $0.cores.contains(i) }) {
                 let all = g.cores.compactMap { l.cores.indices.contains($0) ? l.cores[$0] : nil }, mean = all.reduce(0, +) / Double(max(all.count, 1))
                 lines = ["Its cluster of \(g.cores.count) is at \(Self.percent(mean))"]
             }
@@ -92,14 +100,14 @@ struct SensorFacts: Equatable {
         case .part(.charger), .socket(.magsafe):
             if let w = r.input, let c = k.charger { bars = [.init(name: "Input", share: w / Double(max(c.watts, 1)), word: SensorsView.watts(w), tint: .power)] }
             if let v = k.volts, let a = k.amps { lines.append(String(format: "%.1f V, %.1f A", v, a)) }
-            if let c = k.charger { lines.append("\(c.watts) W charger") } else { lines.append(l.isPluggedIn == true ? "Plugged in" : "No charger") }
+            if let c = k.charger { lines.append("\(c.watts) W charger") } else if let on = l.isPluggedIn { lines.append(on ? "Plugged in" : "No charger") }
         case .part(.wifi):
             if let w = k.wifi, w.isOn {
                 if let g = w.signal { bars = [.init(name: "Signal", share: min(max(Double(g + 95) / 60, 0), 1), word: "\(g) dBm", tint: .squeezed)] }
                 lines = [[w.rate.map { "\($0) Mb/s" }, w.band.isEmpty ? nil : w.band].compactMap { $0 }.joined(separator: ", "), [w.channel.map { "Channel \($0)" }, w.width.map { "\($0) MHz wide" }].compactMap { $0 }.joined(separator: ", ")].filter { !$0.isEmpty }
             } else if k.wifi != nil { lines = ["Turned off"] }
         case .bluetooth:
-            lines = Array((k.inputs ?? []).prefix(3)) + ["Keyboards, mice and pads only"]
+            lines = r.isKept ? [] : Array((k.inputs ?? []).prefix(3)) + ["Keyboards, mice and pads only"]
         case .socket(let port):
             let p = k.ports[port]
             if let c = p?.carries, !c.isEmpty { lines.append(c.joined(separator: ", ")) }
@@ -126,33 +134,32 @@ struct SensorFacts: Equatable {
         case .part:          lines = [among ?? (count == 1 ? "1 sensor" : nil)].compactMap { $0 }
         }
     }
-    /// The kinds of core, each with all of its cores.
-    static let kinds: [CoreCluster] = CoreCluster.all.reduce(into: []) { k, c in
-        if let i = k.firstIndex(where: { $0.name == c.name }) { k[i].cores += c.cores } else { k.append(c) }
-    }
 }
 
 /// The card about a part: in a corner of the drawing, away from the part, with a line to it.
 struct SensorCard: View {
     let facts: SensorFacts, line: RingBuffer, tint: Color
-    static let width: CGFloat = 178
+    var breaks: [Double] = []
+    /// Only the name and the figure, where the whole card would cover its part.
+    var isShort = false
+    static let width: CGFloat = 178, shortHeight: CGFloat = 32
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4.pt) {
             HStack(alignment: .firstTextBaseline, spacing: 6.pt) {
-                Text(facts.title).font(.system(size: 11.pt, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+                Text(facts.title).font(.system(size: 11.pt, weight: .semibold)).lineLimit(isShort ? 1 : 2).minimumScaleFactor(0.8).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 Text(facts.figure).font(DesignTokens.numericFont(size: 13, weight: .bold)).foregroundStyle(tint).fixedSize()
             }
-            if line.count > 1 {
+            if !isShort, line.count > 1 {
                 Canvas { c, size in
                     let p = line.points, low = p.map(\.value).min() ?? 0, high = max(p.map(\.value).max() ?? 1, low + 1e-6)
-                    (scheme == .dark ? GraphLook.neon : .area).draw(Trace(points: p.map { ($0.timestamp, ($0.value - low) / (high - low) * 0.8 + 0.1) }, end: p.last!.timestamp, window: line.windowSeconds, gap: SensorModel.gap), in: &c, size: size, tint: tint)
+                    (scheme == .dark ? GraphLook.neon : .area).draw(Trace(points: p.map { ($0.timestamp, ($0.value - low) / (high - low) * 0.8 + 0.1) }, end: p.last!.timestamp, window: line.windowSeconds, breaks: breaks), in: &c, size: size, tint: tint)
                 }
                 .frame(height: 18.pt)
             }
-            ForEach(Array(facts.bars.enumerated()), id: \.offset) { _, b in
+            if !isShort { ForEach(Array(facts.bars.enumerated()), id: \.offset) { _, b in
                 HStack(spacing: 5.pt) {
                     Text(b.name).foregroundStyle(.secondary).frame(width: 62.pt, alignment: .leading)
                     GeometryReader { g in
@@ -163,7 +170,7 @@ struct SensorCard: View {
                 }
                 .font(DesignTokens.numericFont(size: 9))
             }
-            ForEach(facts.lines, id: \.self) { Text($0).font(DesignTokens.numericFont(size: 9)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+            ForEach(facts.lines, id: \.self) { Text($0).font(DesignTokens.numericFont(size: 9)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) } }
         }
         .padding(8.pt)
         .frame(width: Self.width.pt, alignment: .leading)
@@ -179,12 +186,27 @@ struct SensorCard: View {
             CGRect(x: self == .topLeft || self == .bottomLeft ? inset : room.width - card.width - inset, y: self == .topLeft || self == .topRight ? inset : room.height - card.height - inset, width: card.width, height: card.height)
         }
     }
-    /// The corner the card stands in: where it was, unless the part has come under it, else the one farthest away.
+    /// Where the card stands, and whether only its first line has room to. A part in the way of every
+    /// corner is not covered for the sake of a longer card.
+    static func stand(for part: CGRect, card: CGSize, room: CGSize, was: Corner?, inset: CGFloat) -> (corner: Corner, frame: CGRect, isShort: Bool) {
+        let c = corner(for: part, card: card, room: room, was: was, inset: inset), f = c.frame(card, in: room, inset: inset)
+        guard covered(part, by: f) > most else { return (c, f, false) }
+        let small = CGSize(width: card.width, height: shortHeight.pt), k = corner(for: part, card: small, room: room, was: nil, inset: inset)
+        return (k, k.frame(small, in: room, inset: inset), true)
+    }
+    /// The share of a part a card may stand on.
+    private static let most = 0.12
+    private static func covered(_ part: CGRect, by card: CGRect) -> Double {
+        let hit = part.intersection(card), all = max(part.width * part.height, 1)
+        return hit.isNull ? 0 : hit.width * hit.height / all
+    }
+    /// The corner the card stands in: where it was, unless the part has come under it, else the one
+    /// that covers least of the part, and of those the farthest away.
     static func corner(for part: CGRect, card: CGSize, room: CGSize, was: Corner?, inset: CGFloat) -> Corner {
-        let near = part.insetBy(dx: -8, dy: -8)
-        if let was, !was.frame(card, in: room, inset: inset).intersects(near) { return was }
-        let far = { (c: Corner) -> CGFloat in let f = c.frame(card, in: room, inset: inset), hit = f.intersection(near); return hypot(f.midX - part.midX, f.midY - part.midY) - (hit.isNull ? 0 : hit.width * hit.height) }
-        return Corner.allCases.max { far($0) < far($1) } ?? .topRight
+        let near = part.insetBy(dx: -6, dy: -6)
+        if let was, covered(near, by: was.frame(card, in: room, inset: inset)) < most / 2 { return was }
+        let worth = { (c: Corner) -> Double in let f = c.frame(card, in: room, inset: inset); return hypot(f.midX - part.midX, f.midY - part.midY) - covered(near, by: f) * 10_000 }
+        return Corner.allCases.max { worth($0) < worth($1) } ?? .topRight
     }
 }
 
@@ -239,7 +261,7 @@ struct MacLabels: View {
                 let p = MacModel.anchor(t, lid: MacStage.lid), wide = CGFloat(t.size.x) * camera.scale(at: p, in: size)
                 if case .core(let i) = t.spot, wide > 20, reading.levels.cores.indices.contains(i), let q = camera.point(p, in: size) {
                     out.append(.init(text: Text("\(Int((reading.levels.cores[i] * 100).rounded()))%").font(DesignTokens.numericFont(size: 8, weight: .semibold)), at: q, isLit: t.spot == spot))
-                } else if case .part(let part) = t.spot, let n = t.place, wide > 22, let v = reading.heat[part]?.one(n), part != .battery, part != .ssd, let q = camera.point(p, in: size) {
+                } else if case .part(let part) = t.spot, let n = t.place, wide > 20, let v = reading.heat[part]?.one(n), part != .battery, part != .ssd, let q = camera.point(p, in: size) {
                     out.append(.init(text: Text(SensorsView.degrees(v)).font(DesignTokens.numericFont(size: 8, weight: .semibold)), at: q, isLit: false))
                 }
             }

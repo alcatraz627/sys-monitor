@@ -31,7 +31,9 @@ struct SensorsView: View {
     /// The moment pointed at in a graph: when it was read, or that nothing was.
     @State private var then: Moment = .now
     private enum Moment: Equatable { case now, at(TimeInterval), minute(UInt32), unread }
-    private struct Pick: Equatable { var spot: SensorSpot, place: Int? }
+    private struct Pick: Equatable { var spot: SensorSpot, place: Int?; var piece: SIMD3<Float>? }
+    /// Which piece of the picked part was pressed, for one that has several.
+    @State private var pressed: SIMD3<Float>?
 
     private var pinned: SensorSpot { model.spots.contains(model.pinned) ? model.pinned : model.spots.first ?? model.pinned }
     private var spot: SensorSpot { over?.spot ?? pinned }
@@ -55,13 +57,13 @@ struct SensorsView: View {
                 if Self.previewNear { DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { asked(.near) } }
                 if let ago = Self.previewAgo { cursor?.point(at: ago, from: UUID()) }
             }
-            .onDisappear { model.stop(for: id); if !model.isReading { day.close() } }
+            .onDisappear { cursor?.leave(id); stage.isLookingBack = false; model.stop(for: id); if !model.isReading { day.close() } }
             .onChange(of: isSeen) { if $0 { model.start(for: id); day.open() } else { model.stop(for: id) } }
             .onChange(of: levels) { model.levels = $0 }
             .onReceive(cursor?.$ago.eraseToAnyPublisher() ?? .init(Just(nil))) { find($0) }
             .onChange(of: model.now) { _ in find(cursor?.ago) }
             // The keyboard has moved on, and the pointer has not. It counts again once it moves.
-            .onChange(of: model.keyed) { _ in over = nil }
+            .onChange(of: model.keyed) { _ in (over, pressed) = (nil, nil) }
             .onChange(of: over) { model.pointed = $0?.spot }
     }
 
@@ -69,9 +71,11 @@ struct SensorsView: View {
     private func find(_ ago: Double?) {
         let next: Moment = {
             guard let ago, ago <= span.seconds else { return .now }
-            if span == .fine, let t = model.moment(ago: ago) { return .at(t) }
-            let at = nowish - Int(ago)
-            return day.minutes.min { abs($0.at - at) < abs($1.at - at) }.flatMap { abs($0.at - at) <= $0.pace / 2 + 45 ? .minute($0.number) : nil } ?? .unread
+            switch model.found(ago: ago, day: day.minutes, now: nowish) {
+            case .fine(let t)?:   return .at(t)
+            case .minute(let m)?: return .minute(m.number)
+            case nil:             return .unread
+            }
         }()
         if next != then { then = next }
     }
@@ -119,17 +123,18 @@ struct SensorsView: View {
                 if isFlat { flat(r) } else {
                     scene(mac, r, g.size, lit: (lit.part, place.map(Float.init) ?? lit.place), inScroll: inScroll)
                         .opacity(stage.isReady ? (then == .unread ? 0.55 : 1) : 0).animation(Motion.fast, value: stage.isReady)
-                    let part = shown(spot, place, mac, g.size), hasCard = over != nil || model.isClose
-                    let card = hasCard ? part.map { p in SensorCard.corner(for: p, card: CGSize(width: SensorCard.width.pt, height: cardHeight), room: g.size, was: corner, inset: 6.pt) } : nil
-                    let frame = card?.frame(CGSize(width: SensorCard.width.pt, height: cardHeight), in: g.size, inset: 6.pt)
-                    if let frame, let part, !stage.isMoving { leader(from: part, to: frame) }
+                    let look = shown(spot, place, mac, g.size), part = look?.box, hasCard = over != nil || model.isClose
+                    let stand = hasCard ? part.map { SensorCard.stand(for: $0, card: CGSize(width: SensorCard.width.pt, height: cardHeight), room: g.size, was: corner, inset: 6.pt) } : nil
+                    let card = stand?.corner, frame = stand?.frame
+                    let road = frame.flatMap { f in look.map { road(from: $0.end, to: f, in: g.size) } } ?? []
+                    if !stage.isMoving { leader(road) }
                     MacLabels(model: mac, reading: r, camera: stage.settled, zoom: stage.zoom, spot: spot, hasCard: frame != nil,
-                              taken: (frame.map { [$0] } ?? []) + [CGRect(x: card == .bottomRight ? 0 : g.size.width - 90.pt, y: g.size.height - 28.pt, width: 90.pt, height: 28.pt)])
+                              taken: (frame.map { [$0] } ?? []) + [CGRect(x: card == .bottomRight ? 0 : g.size.width - 90.pt, y: g.size.height - 28.pt, width: 90.pt, height: 28.pt)] + beside(road))
                         .opacity(stage.isMoving ? 0 : 1).animation(Motion.fast, value: stage.isMoving)
                     if let frame, !stage.isMoving {
                         let line = model.line(spot, place, day: day.minutes, now: nowish)
-                        SensorCard(facts: .init(spot, place, r), line: line, tint: tint(r))
-                            .background(GeometryReader { c in Color.clear.preference(key: CardHeight.self, value: c.size.height) })
+                        SensorCard(facts: .init(spot, place, r), line: line, tint: tint(r), breaks: breaks, isShort: stand?.isShort == true)
+                            .background(GeometryReader { c in Color.clear.preference(key: CardHeight.self, value: stand?.isShort == true ? 0 : c.size.height) })
                             .frame(width: frame.width, height: frame.height, alignment: .top)
                             .position(x: frame.midX, y: frame.midY)
                             .transition(.opacity)
@@ -159,16 +164,20 @@ struct SensorsView: View {
             MacStill(mac: mac, stage: stage, seenFrom: stage.settled, size: size, isDark: scheme == .dark, lit: lit, isFocused: model.isClose)
         } else {
             MacSceneView(model: mac, stage: stage, isDark: scheme == .dark, isSeen: isSeen, lit: lit, isFocused: model.isClose, isLive: then == .now, fans: r.fans.map(\.share), scrollZooms: !inScroll,
-                         onHover: { found, _ in let next = found.map { Pick(spot: $0.spot, place: $0.place) }; if next != over { over = next } },
+                         onHover: { found, _ in let next = found.map { Pick(spot: $0.spot, place: $0.place, piece: $0.piece) }; if next != over { over = next } },
                          onPick: { found, clicks in
-                             if let f = found { choose(f.spot, f.place, mac) } else if clicks == 2 { stage.goHome() } else { model.isClose = false; model.pinnedTile = nil }
+                             if let f = found { choose(f.spot, f.place, mac, f.piece) } else if clicks == 2 { stage.goHome() } else { model.letGo() }
                          })
         }
     }
 
     /// Stays with a part. From close up it also comes to the middle; from afar the Mac stands still.
-    private func choose(_ s: SensorSpot, _ place: Int?, _ mac: MacModel) {
+    private func choose(_ s: SensorSpot, _ place: Int?, _ mac: MacModel, _ at: SIMD3<Float>? = nil) {
+        let isSame = model.isClose && model.pinned == s && model.pinnedTile == place && pressed == at
         model.pick(s, tile: place, close: true)
+        pressed = at
+        // Pressed again it is already there.
+        guard !isSame else { return }
         if stage.zoom > 1.35, let p = middle(s, place, mac) { stage.look(at: p) }
     }
     private func middle(_ s: SensorSpot, _ place: Int?, _ mac: MacModel) -> SIMD3<Float>? {
@@ -178,14 +187,17 @@ struct SensorsView: View {
     /// the battery's cells, the one nearest to what is being looked at.
     private func piece(_ s: SensorSpot, _ place: Int?, _ mac: MacModel) -> MacModel.Thing? {
         let mine = mac.things.filter { $0.spot == s }, one = mine.filter { place != nil && $0.place == place }, all = one.isEmpty ? mine : one
-        let large = all.map { $0.size.x * $0.size.z }.max() ?? 0, target = stage.settled.target
+        let large = all.map { $0.size.x * $0.size.z }.max() ?? 0, met = over?.spot == s ? over?.piece : over == nil ? pressed : nil, target = met ?? stage.settled.target
+        // The very piece the pointer met, when it is one of these.
+        if let hit = all.first(where: { $0.middle == met }) { return hit }
         return all.filter { $0.size.x * $0.size.z > large * 0.5 }.min { distance(MacModel.anchor($0, lid: MacStage.lid), target) < distance(MacModel.anchor($1, lid: MacStage.lid), target) }
     }
-    /// Where a part is in the picture, as a box round its corners.
-    private func shown(_ s: SensorSpot, _ place: Int?, _ mac: MacModel, _ size: CGSize) -> CGRect? {
+    /// Where a part is in the picture, as a box round its corners, and where a line to it ends.
+    private func shown(_ s: SensorSpot, _ place: Int?, _ mac: MacModel, _ size: CGSize) -> (box: CGRect, end: CGPoint)? {
         let up = MacRenderer.lid(MacStage.lid)
         guard var t = piece(s, place, mac) else { return nil }
-        if s == .part(.display), let place {
+        if let f = t.face, place == nil { (t.middle, t.size) = f }
+        if s == .part(.display), t.hasGrid, let place {
             t.middle += t.size * SIMD3((Float(place % 5) + 0.5) / 5 - 0.5, 0, (Float(place / 5) + 0.5) / 3 - 0.5)
             t.size *= SIMD3(0.2, 1, 1 / 3)
         }
@@ -195,14 +207,24 @@ struct SensorsView: View {
             guard let q = stage.settled.point(t.isOnLid ? (up * SIMD4(p, 1)).xyz : p, in: size) else { continue }
             box = box.union(CGRect(origin: q, size: .zero))
         }
-        return box.isNull ? nil : box
+        let top = t.middle + SIMD3(0, t.size.y / 2, 0), end = stage.settled.point(t.isOnLid ? (up * SIMD4(top, 1)).xyz : top, in: size)
+        return box.isNull ? nil : (box, end ?? CGPoint(x: box.midX, y: box.midY))
     }
-    private func leader(from part: CGRect, to card: CGRect) -> some View {
-        Canvas { c, size in
-            let room = CGRect(origin: .zero, size: size).insetBy(dx: 4, dy: 4), start = CGPoint(x: min(max(part.midX, room.minX), room.maxX), y: min(max(part.midY, room.minY), room.maxY))
-            let end = CGPoint(x: card.midX < start.x ? card.maxX : card.minX, y: min(max(start.y, card.minY + 14), card.maxY - 14))
-            guard !card.contains(start) else { return }
-            var p = Path(); p.move(to: start); p.addLine(to: CGPoint(x: end.x + (card.midX < start.x ? 12 : -12), y: end.y)); p.addLine(to: end)
+    /// The turns of the line from a part to its card. None when the card stands on its end.
+    private func road(from part: CGPoint, to card: CGRect, in size: CGSize) -> [CGPoint] {
+        let room = CGRect(origin: .zero, size: size).insetBy(dx: 4, dy: 4), start = CGPoint(x: min(max(part.x, room.minX), room.maxX), y: min(max(part.y, room.minY), room.maxY))
+        guard !card.contains(start) else { return [] }
+        let isLeft = card.midX < start.x, end = CGPoint(x: isLeft ? card.maxX : card.minX, y: min(max(start.y, card.minY + 14), card.maxY - 14))
+        return [start, CGPoint(x: end.x + (isLeft ? 12 : -12), y: end.y), end]
+    }
+    /// Small squares along the line, which no name may stand on.
+    private func beside(_ road: [CGPoint]) -> [CGRect] {
+        zip(road, road.dropFirst()).flatMap { a, b in (0...12).map { i in CGRect(x: a.x + (b.x - a.x) * Double(i) / 12 - 3, y: a.y + (b.y - a.y) * Double(i) / 12 - 3, width: 6.pt, height: 6.pt) } }
+    }
+    private func leader(_ road: [CGPoint]) -> some View {
+        Canvas { c, _ in
+            guard let start = road.first else { return }
+            let p = Path { $0.addLines(road) }
             c.stroke(p, with: .color(Color(nsColor: .windowBackgroundColor).opacity(0.7)), lineWidth: 3)
             c.stroke(p, with: .color(.primary.opacity(0.85)), lineWidth: 1)
             c.fill(Path(ellipseIn: CGRect(origin: start, size: .zero).insetBy(dx: -3, dy: -3)), with: .color(Color(nsColor: .windowBackgroundColor)))
@@ -240,15 +262,27 @@ struct SensorsView: View {
         switch what {
         case .nearer:  near(1.4)
         case .farther: stage.step(1 / 1.4, about: nil)
-        case .back:    model.isClose = false; stage.goHome()
+        case .back:    model.letGo(); stage.goHome()
+        case .earlier: look(back: 1)
+        case .later:   look(back: -1)
+        case .now:     cursor?.leave(id); stage.isLookingBack = false
         case .near:
             if let p = over { model.pick(p.spot, tile: p.place, close: true) } else { model.isClose = pinned != .power }
             model.keyed += 1
             guard let now = model.now else { return }
             guard let t = piece(pinned, model.pinnedTile, MacModel.of(now, isDark: scheme == .dark)) else { return }
-            stage.approach(MacModel.anchor(t, lid: MacStage.lid), size: max(t.size.x, t.size.z, 14))
+            stage.approach(MacModel.anchor(t, lid: MacStage.lid), size: model.pinnedTile != nil && t.size.x < 5 ? 4 : max(t.size.x, t.size.z, 14))
         }
     }
+    /// A sixtieth of the graph back or forward, for a hand on the keys. Past the newest it is now again.
+    private func look(back steps: Double) {
+        let next = (cursor?.ago ?? 0) + steps * span.seconds / 60
+        guard next > 0.5 else { return asked(.now) }
+        cursor?.point(at: min(next, span.seconds), from: id)
+        stage.isLookingBack = true
+    }
+    /// When the lines start again, so that the card's own line has the same holes as the graphs.
+    private var breaks: [Double] { SensorSeries.breaks(model: model, day: day.minutes, now: nowish, span: span) }
     private func near(_ k: Float) { stage.step(k, about: model.now.flatMap { middle(pinned, model.pinnedTile, MacModel.of($0, isDark: scheme == .dark)) }) }
 
     private func past(_ age: String) -> some View {
@@ -282,7 +316,7 @@ struct SensorsView: View {
         switch spot {
         case .part(let p):              return SensorModel.value(spot, place, in: r).map { Self.color(Self.warmth(p, $0)) } ?? .secondary
         case .cooling:                  return SensorModel.value(spot, nil, in: r).map { Self.color(Self.warmth(.cpu, $0)) } ?? .secondary
-        case .core(let i):              return (CoreCluster.all.first { $0.cores.contains(i) }?.name == CoreCluster.all.first?.name ? SensorFacts.RGBTint.cpu : .even).color
+        case .core(let i):              return (CoreCluster.kinds.first?.cores.contains(i) == true ? SensorFacts.RGBTint.cpu : .even).color
         case .memory:                   return DesignTokens.memTint
         case .power, .socket(.magsafe): return DesignTokens.powerTint
         case .neural:                   return SensorFacts.RGBTint.squeezed.color
@@ -300,7 +334,7 @@ struct SensorsView: View {
                 Image(systemName: t > 0 ? "arrow.up.right" : "arrow.down.right").font(.system(size: 9.pt, weight: .bold)).foregroundStyle(.secondary)
                     .explain("\(t > 0 ? "Up" : "Down") \(Int((Self.isFahrenheit ? abs(t) * 1.8 : abs(t)).rounded()))\u{00B0} in the last minute")
             }
-            if over == nil, model.isClose || model.pinnedTile != nil { IconAction("xmark.circle.fill", .secondary, PanelHints.sensorBack, quiet: true) { model.isClose = false; model.pinnedTile = nil } }
+            if over == nil, model.isClose || model.pinnedTile != nil { IconAction("xmark.circle.fill", .secondary, PanelHints.sensorBack, quiet: true) { model.letGo() } }
             Spacer(minLength: 0)
             if model.now?.draw != nil {
                 HStack(spacing: 4.pt) {
