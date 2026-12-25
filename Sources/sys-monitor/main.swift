@@ -1266,7 +1266,7 @@ MainActor.assumeIsolated {
     }
 
     // What was asked for is none of the above, and starting the app is no answer to it.
-    if let what = CommandLine.arguments.dropFirst().first(where: { $0 == "-h" || ($0.hasPrefix("--") && $0 != "--dev-autoquit") }) {
+    if let what = CommandLine.arguments.dropFirst().first(where: { $0 == "-h" || ($0.hasPrefix("--") && $0 != "--dev-autoquit" && $0 != "--here") }) {
         if what != "-h", what != "--help" { FileHandle.standardError.write(Data("sys-monitor: no such command as \(what)\n\n".utf8)) }
         print("""
         sys-monitor                       start the app, or show the one that runs
@@ -1281,7 +1281,7 @@ MainActor.assumeIsolated {
         exit(what == "-h" || what == "--help" ? 0 : 2)
     }
 
-    if SingleInstance.handOver() { exit(0) }
+    if SingleInstance.handOver() || SingleInstance.gaveWay() { exit(0) }
 
     let app = NSApplication.shared
     let delegate = AppDelegate()

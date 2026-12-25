@@ -10,7 +10,8 @@ import AppKit
 /// opening the panel.
 ///
 /// The app's own window is outside too, and macOS reports a press there
-/// separately, so it is watched on its own.
+/// separately, so it is watched on its own. A question asked from the panel is
+/// not outside: while one waits for its answer, the panel stays.
 public final class OutsideClick {
     private let item: NSStatusItem, close: () -> Void
     private var monitors: [Any] = []
@@ -27,7 +28,7 @@ public final class OutsideClick {
         stop()
         let presses: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown]
         let own = NSEvent.addLocalMonitorForEvents(matching: presses) { [weak self] e in
-            if Self.isAppWindow(e.window) { self?.close() }
+            if Self.isAppWindow(e.window), !Self.isAsking { self?.close() }
             return e
         }
         let others = NSEvent.addGlobalMonitorForEvents(matching: presses) { [weak self] e in
@@ -39,13 +40,22 @@ public final class OutsideClick {
 
     /// A press somewhere outside the panel.
     func pressed(left: Bool, onIcon: Bool) {
-        if left, onIcon { return }
+        if left && onIcon || Self.isAsking { return }
         (closedAt, closedBy) = (left ? ProcessInfo.processInfo.systemUptime : -1, presses())
         close()
     }
 
     /// A window with a title bar. The panel, the icon and a menu have none.
     static func isAppWindow(_ w: NSWindow?) -> Bool { w?.styleMask.contains(.titled) ?? false }
+
+    /// A question is up: an alert, or a sheet on a window with no title bar, which is the panel.
+    /// A sheet on the app's own window is that window's business.
+    static var isAsking: Bool {
+        MainActor.assumeIsolated {
+            let app = NSApplication.shared
+            return app.modalWindow != nil || app.windows.contains { $0.attachedSheet != nil && !isAppWindow($0) }
+        }
+    }
 
     /// Call when the panel closes, however it closes.
     public func stop() {

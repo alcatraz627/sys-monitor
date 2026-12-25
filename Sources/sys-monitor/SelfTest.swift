@@ -1603,6 +1603,31 @@ func runSelfTest() -> Int32 {
         check("only the real app writes the history and the costs",
               !SingleInstance.trial(id: "dev.sys-monitor.menubar", arguments: ["x"]) && SingleInstance.trial(id: "dev.sys-monitor.menubar.dev", arguments: ["x"])
               && SingleInstance.trial(id: nil, arguments: ["x"]))
+        let build = URL(fileURLWithPath: "/w/sys-monitor.app"), kept = URL(fileURLWithPath: "/h/Applications/sys-monitor.app"), us = "dev.sys-monitor.menubar"
+        func gives(_ at: URL, _ id: String = us, _ args: [String] = ["x"], there: Bool = true) -> Bool {
+            SingleInstance.better(than: at, id: id, arguments: args, installed: kept) { _ in there } == kept
+        }
+        check("a build folder's copy gives way to the installed one", gives(build))
+        check("and stays when it is the only one, was asked for, or is a trial",
+              !gives(build, there: false) && !gives(build, us, ["x", "--here"]) && !gives(build, us + ".dev"))
+        check("an installed copy never gives way", !gives(kept) && !gives(URL(fileURLWithPath: "/Applications/sys-monitor.app")))
+
+        // Ten processes a shell started and saw end, one of them running at the last reading.
+        typealias Seen = HistoryKeeper.Seen
+        func proc(_ pid: Int32, _ name: String, ended: UInt64) -> ProcRaw {
+            ProcRaw(pid: pid, ppid: 1, name: name, cpuTimeNs: 0, residentBytes: 0, footprintBytes: 0, diskBytes: 0, energyNanojoules: 0, endedNs: ended)
+        }
+        let sec: UInt64 = 1_000_000_000
+        let was: [Int32: Seen] = [10: .init(cpuNs: 0, endedNs: 5 * sec, name: "agent", parent: 1), 11: .init(cpuNs: 2 * sec, endedNs: 0, name: "sh", parent: 10),
+                                  12: .init(cpuNs: sec, endedNs: 0, name: "rg", parent: 11), 20: .init(cpuNs: 0, endedNs: 7 * sec, name: "other", parent: 1)]
+        let gone = HistoryKeeper.ended(since: was, now: [proc(10, "agent", ended: 15 * sec), proc(20, "other", ended: 7 * sec), proc(30, "fresh", ended: 4 * sec)])
+        check("time spent in processes that came and went belongs to what started them", gone[10] == 7 && gone[30] == 4, "\(gone)")
+        check("and one that started nothing is given nothing", gone[20] == nil)
+        check("a reused number does not carry the time of the process before it",
+              HistoryKeeper.ended(since: [10: .init(cpuNs: 0, endedNs: 9 * sec, name: "old", parent: 1)], now: [proc(10, "new", ended: 2 * sec)])[10] == 2)
+        check("starts a second are counted through the wrap", HistoryKeeper.started(from: 99_000, to: 5_100, span: 60) == 100
+              && HistoryKeeper.started(from: 100, to: 700, span: 60) == 10 && HistoryKeeper.started(from: 0, to: 700, span: 60) == nil)
+
         // Half a core in the morning from one, half in the afternoon from the other.
         let halves = [0..<12, 12..<24].map { $0.map { Together.Hour(h: $0, c: 1800, s: 3600) } }
         check("two apps that never ran together are not added up as if they had", Together.share(halves) == 0.5 && Together.share([]) == 0, "\(Together.share(halves))")

@@ -2,6 +2,19 @@
 
 Newest first. The version is in `VERSION`. `RELEASING.md` has the release steps.
 
+## 1.15.0 (2026-12-25)
+
+### New
+- **Starts per second** in the day's readout, from 50 up. Thousands of short commands can keep a Mac busy with
+  nothing in the list to show for it.
+
+### Fixed
+- **The day credits work done in processes that came and went to the app that started them.** An agent or a script
+  running many short commands used to show a small part of what it really used.
+- After a restart, macOS could start a copy from a build folder, which has no widgets. That copy now opens the
+  installed one and leaves.
+- A panel stays open while a question it asked is on screen, and Settings page names stay whole at large text sizes.
+
 ## 1.14.1 (2026-12-24)
 
 ### New

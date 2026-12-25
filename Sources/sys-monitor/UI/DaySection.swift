@@ -197,6 +197,7 @@ struct DayDetail: View {
         let who = m.who.prefix(2).map(\.n).joined(separator: ", ")
         return "\(clock(m.t, days: history.range == .week)) \u{00B7} CPU \(Int((m.cpu * 100).rounded()))%"
             + (who.isEmpty ? "" : " \u{00B7} \(who)")
+            + (m.new.map { $0 >= 50 ? " \u{00B7} \($0) starts/s" : "" } ?? "")
     }
 
     /// What the line above the chart says: the minute under the pointer, or

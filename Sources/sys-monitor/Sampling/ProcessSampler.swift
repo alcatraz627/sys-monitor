@@ -38,7 +38,7 @@ public final class ProcessSampler: Sampler {
     /// Names already read, by pid, each with a mark that tells a reused pid
     /// from the process that had it before: the short name in `read`, the start
     /// time in `readUsage`. One sampler uses one of the two.
-    private var names: [Int32: (short: UInt64, name: String)] = [:]
+    private var names: [Int32: (short: UInt64, name: String, parent: Int32)] = [:]
 
     /// Drop the names of processes that have ended.
     public func forget(except live: Set<Int32>) {
@@ -76,20 +76,22 @@ public final class ProcessSampler: Sampler {
             }
             guard ok else { continue }
             // When it started tells a reused number from the process before it.
-            let name: String
+            let name: String, parent: Int32
             if let known = names[pid], known.short == u.ri_proc_start_abstime {
-                name = known.name
+                (name, parent) = (known.name, known.parent)
             } else {
                 // A process that has ended but not been cleared away still
                 // answers with its last figures, memory included, and no name.
                 guard let found = ProcessIntrospection.name(for: pid) else { continue }
-                name = found
-                names[pid] = (u.ri_proc_start_abstime, name)
+                (name, parent) = (found, ProcessIntrospection.parent(of: pid) ?? 0)
+                names[pid] = (u.ri_proc_start_abstime, name, parent)
             }
-            out.append(ProcRaw(pid: pid, ppid: 0, name: name,
+            out.append(ProcRaw(pid: pid, ppid: parent, name: name,
                                cpuTimeNs: Self.machTicksToNs(u.ri_user_time &+ u.ri_system_time),
                                residentBytes: u.ri_resident_size, footprintBytes: u.ri_phys_footprint,
-                               diskBytes: 0, energyNanojoules: 0))
+                               diskBytes: 0, energyNanojoules: 0,
+                               endedNs: Self.machTicksToNs(u.ri_child_user_time &+ u.ri_child_system_time),
+                               startedTicks: u.ri_proc_start_abstime))
         }
         forget(except: Set(pids))
         return out
@@ -163,7 +165,7 @@ public final class ProcessSampler: Sampler {
                     proc_name(pid, buf.baseAddress, UInt32(buf.count))
                 }
                 name = (nameLen > 0) ? String(cString: nameBuf) : ""
-                names[pid] = (short, name)
+                names[pid] = (short, name, 0)
             }
 
             // The kernel reports these in mach ticks, not nanoseconds. On Intel

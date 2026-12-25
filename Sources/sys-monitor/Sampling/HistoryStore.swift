@@ -33,6 +33,8 @@ public struct HistoryMinute: Codable, Sendable, Equatable {
     public var who: [HistoryUser]
     /// The same, added up by project. Absent before 1.4.
     public var p: [HistoryUser]?
+    /// Processes started each second. Absent before 1.15.
+    public var new: Int?
     /// Room left on the startup disk, in gigabytes. Absent before 1.4.
     public var free: Int?
 }

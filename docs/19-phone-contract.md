@@ -64,7 +64,7 @@ for the minutes in which it was.
 | `cpu_avg_pct` | Null when nothing was recorded |
 | `minutes_hot` | Minutes in which the Mac was slowed by heat |
 | `longest_busy` | `from`, `to`, `who`; null when no queue lasted five minutes |
-| `apps` | Up to 8: `name`, `cpu_minutes`, `mem_peak_gb` |
+| `apps` | Up to 8: `name`, `cpu_minutes`, `mem_peak_gb`. From 1.15 the minutes take in short processes the app started |
 | `projects` | The same as `apps`, by project. Recorded from 1.4 on |
 | `points` | Up to 288, oldest first: `t`, `cpu_pct`, `mem_pct`. A long stretch is thinned by keeping the busiest minute of each group, so spikes survive |
 

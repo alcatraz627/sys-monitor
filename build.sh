@@ -174,5 +174,6 @@ if [[ "${RUN_AFTER}" -eq 1 ]]; then
     echo "[build] Launching ${APP_DIR}"
     pkill -f "${APP_DIR}/Contents/MacOS/${EXEC_NAME}" 2>/dev/null || true
     sleep 0.3
-    open "${APP_DIR}"
+    # Without --here it opens the installed copy and leaves, as it does at login.
+    open "${APP_DIR}" --args --here
 fi

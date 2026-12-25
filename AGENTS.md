@@ -104,6 +104,8 @@ the self-test fails on one that does not.
 - `LidFollower` reads the hinge 4 times a second while Sensors is on screen, 30 while the lid moves, and never otherwise.
   The motion sensors beside it are marked as restricted by macOS: leave them alone.
 - The Mac in 3D is drawn by `MacPainter` on its own queue. Nothing in `UI/Mac3D` may publish to SwiftUI for each picture.
+- A copy opened from outside an Applications folder opens the installed one and leaves, so login never keeps a build.
+  `--here` keeps it: `build.sh --run` passes that.
 - Listing processes runs only while the panel is open, once a minute for the history, and once
   for a notice about to be sent, which names the app behind it.
 - Process arguments can hold passwords and whole prompts. Only a script's file name, a

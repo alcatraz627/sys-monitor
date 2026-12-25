@@ -131,6 +131,11 @@ public struct ProcRaw: Sendable {
     /// through `ps` instead. Its CPU time and resident memory are real; its
     /// disk, energy and footprint are unknown, not zero.
     public var isRestricted: Bool = false
+    /// CPU time of everything it started that has since ended, and of what those
+    /// started. macOS adds it up in the parent. Read for the minute history only.
+    public var endedNs: UInt64 = 0
+    /// When it started, in the machine's own ticks. Read for the minute history only.
+    public var startedTicks: UInt64 = 0
 
     /// The memory figure to display: footprint when it was readable, else
     /// RSS. Kept here rather than at the call site so every consumer makes

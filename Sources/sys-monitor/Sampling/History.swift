@@ -39,8 +39,13 @@ final class HistoryKeeper: @unchecked Sendable {
         var cpu: CPUTicks
         var net: NetCounters?
         var disk: DiskCounters?
-        var used: [Int32: (cpuNs: UInt64, name: String)]
+        var used: [Int32: Seen]
+        /// The process started last, whose number says how many started before it.
+        var newest: Int32
     }
+
+    /// A process as the last reading left it.
+    struct Seen: Equatable { var cpuNs: UInt64, endedNs: UInt64, name: String, parent: Int32 }
 
     static let interval: TimeInterval = 60
     /// Names kept for each minute. The rest is the difference from the total.
@@ -100,8 +105,8 @@ final class HistoryKeeper: @unchecked Sendable {
                 return
             }
             guard let now = read() else { return done([]) }
-            let span = now.reading.at - before.at
-            done(Self.totals(now.procs.map { (namer.identity(pid: $0.pid, name: $0.name).owner, Self.spent($0, since: before.used), $0.displayMemoryBytes) }, keep: .max)
+            let span = now.reading.at - before.at, ended = Self.ended(since: before.used, now: now.procs)
+            done(Self.totals(now.procs.map { (namer.identity(pid: $0.pid, name: $0.name).owner, Self.spent($0, since: before.used) + (ended[$0.pid] ?? 0), $0.displayMemoryBytes) }, keep: .max)
                 .map { AppUse(name: $0.n, cores: $0.c / span, bytes: UInt64($0.m) << 20, processes: 1) })
         }
     }
@@ -205,11 +210,12 @@ final class HistoryKeeper: @unchecked Sendable {
     private func read() -> Now? {
         guard let ticks = try? cpu.readOverallTicks(), let mem = try? memory.read() else { return nil }
         let procs = (try? processes.readUsage()) ?? []
-        var used: [Int32: (cpuNs: UInt64, name: String)] = [:]
+        var used: [Int32: Seen] = [:]
         used.reserveCapacity(procs.count)
-        for p in procs { used[p.pid] = (p.cpuTimeNs, p.name) }
+        for p in procs { used[p.pid] = Seen(cpuNs: p.cpuTimeNs, endedNs: p.endedNs, name: p.name, parent: p.ppid) }
         return Now(reading: Reading(at: monoSeconds(), cpu: ticks, net: try? net.read(),
-                                    disk: try? disk.read(), used: used),
+                                    disk: try? disk.read(), used: used,
+                                    newest: procs.max { $0.startedTicks < $1.startedTicks }?.pid ?? 0),
                    memory: mem, procs: procs)
     }
 
@@ -242,13 +248,15 @@ final class HistoryKeeper: @unchecked Sendable {
             span: Int(span.rounded()),
             who: who.apps,
             p: who.projects.isEmpty ? nil : who.projects,
+            new: Self.started(from: a.newest, to: b.newest, span: span),
             free: DiskSpaceSampler().read().map { Int($0.freeBytes / 1_000_000_000) })
     }
 
-    private static func users(before: [Int32: (cpuNs: UInt64, name: String)],
+    private static func users(before: [Int32: Seen],
                               now: [ProcRaw], namer: ProcessNamer) -> (apps: [HistoryUser], projects: [HistoryUser]) {
         namer.forget(except: Set(now.map(\.pid)))
-        let rows = now.map { (id: namer.identity(pid: $0.pid, name: $0.name), seconds: spent($0, since: before), bytes: $0.displayMemoryBytes) }
+        let ended = ended(since: before, now: now)
+        let rows = now.map { (id: namer.identity(pid: $0.pid, name: $0.name), seconds: spent($0, since: before) + (ended[$0.pid] ?? 0), bytes: $0.displayMemoryBytes) }
         return (worthKeeping(rows.map { ($0.id.owner, $0.seconds, $0.bytes) }),
                 worthKeeping(rows.compactMap { r in r.id.project.map { ($0, r.seconds, r.bytes) } }))
     }
@@ -263,9 +271,43 @@ final class HistoryKeeper: @unchecked Sendable {
 
     /// CPU seconds since the last reading. A process that was not there a
     /// minute ago did all its work since.
-    private static func spent(_ p: ProcRaw, since before: [Int32: (cpuNs: UInt64, name: String)]) -> Double {
+    private static func spent(_ p: ProcRaw, since before: [Int32: Seen]) -> Double {
         let old = before[p.pid].flatMap { $0.name == p.name ? $0.cpuNs : nil } ?? 0
         return p.cpuTimeNs > old ? Double(p.cpuTimeNs - old) / 1e9 : 0
+    }
+
+    /// CPU seconds of what each process started and saw end since the last reading.
+    ///
+    /// A script that runs a hundred short commands does its work in processes that
+    /// are gone before a minute is up, and no list of processes ever shows them.
+    /// macOS keeps their time in the parent. What had already been counted, for one
+    /// that was running at the last reading, is taken off.
+    static func ended(since before: [Int32: Seen], now: [ProcRaw]) -> [Int32: Double] {
+        var alive: [Int32: ProcRaw] = [:]
+        alive.reserveCapacity(now.count)
+        for p in now { alive[p.pid] = p }
+        func same(_ pid: Int32) -> Bool { alive[pid]?.name == before[pid]?.name }
+        var counted: [Int32: UInt64] = [:]
+        for (pid, was) in before where alive[pid] == nil || !same(pid) {
+            // Up to the first ancestor still running. A loop in the numbers cannot trap it.
+            var up = was.parent, steps = 0
+            while let old = before[up], alive[up] == nil || !same(up), steps < 32 { up = old.parent; steps += 1 }
+            if alive[up] != nil { counted[up, default: 0] += was.cpuNs &+ was.endedNs }
+        }
+        var out: [Int32: Double] = [:]
+        for p in now where p.endedNs > 0 {
+            let old = before[p.pid].flatMap { $0.name == p.name ? $0.endedNs : nil } ?? 0
+            let gone = old &+ (counted[p.pid] ?? 0)
+            if p.endedNs > gone { out[p.pid] = Double(p.endedNs - gone) / 1e9 }
+        }
+        return out
+    }
+
+    /// Processes started each second. macOS hands out their numbers in order, up
+    /// to 99999 and round again, so how far the newest one moved is the count.
+    static func started(from a: Int32, to b: Int32, span: TimeInterval) -> Int? {
+        guard a > 0, b > 0, span > 0 else { return nil }
+        return Int((Double(b >= a ? b - a : b - a + 99_900) / span).rounded())
     }
 
     /// Add up what each app used, busiest first.

@@ -174,16 +174,27 @@ extension SettingsKit {
         @State private var over: String?
         @Environment(\.settingsKitScale) private var k
 
+        /// Whole names matter more than their pictures, so in a tight row the pictures go first.
         var body: some View {
-            HStack(spacing: 6 * k) {
+            ViewThatFits(in: .horizontal) {
+                row(pictures: true).fixedSize(horizontal: true, vertical: false)
+                row(pictures: false)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .animation(SettingsKit.fast, value: chosen)
+            .animation(SettingsKit.fast, value: over)
+        }
+
+        private func row(pictures: Bool) -> some View {
+            HStack(spacing: (pictures ? 6 : 4) * k) {
                 ForEach(all) { p in
                     let on = p.id == chosen
                     Button { chosen = p.id } label: {
                         HStack(spacing: 5 * k) {
-                            Image(systemName: p.symbol).font(.system(size: 10 * k, weight: .semibold)).foregroundStyle(on ? Color.white : p.tint)
-                            Text(p.title).font(.system(size: 12 * k, weight: .medium)).foregroundStyle(on ? Color.white : Color.primary)
+                            if pictures { Image(systemName: p.symbol).font(.system(size: 10 * k, weight: .semibold)).foregroundStyle(on ? Color.white : p.tint) }
+                            Text(p.title).font(.system(size: 12 * k, weight: .medium)).foregroundStyle(on ? Color.white : Color.primary).lineLimit(1)
                         }
-                        .padding(.horizontal, 10 * k).padding(.vertical, 4.5 * k)
+                        .padding(.horizontal, (pictures ? 10 : 8) * k).padding(.vertical, 4.5 * k)
                         .background(Capsule().fill(on ? Color.accentColor : Color.primary.opacity(over == p.id ? 0.12 : 0.06)))
                         .contentShape(Capsule())
                     }
@@ -192,10 +203,7 @@ extension SettingsKit {
                     .accessibilityLabel(p.title)
                     .accessibilityAddTraits(on ? .isSelected : [])
                 }
-                Spacer(minLength: 0)
             }
-            .animation(SettingsKit.fast, value: chosen)
-            .animation(SettingsKit.fast, value: over)
         }
     }
 

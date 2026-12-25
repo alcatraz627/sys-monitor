@@ -18,6 +18,10 @@ sets a new start.
 | A process's percent | Its own CPU time. 100% is one whole core, so a row can pass 100% |
 | Colour | Two things together: the CPU is past "Busy above", and work is waiting |
 
+In the day's list, an app is also credited with what it started and saw end within the
+minute, which macOS keeps for the parent. The live list shows each process's own time only,
+as Activity Monitor does, so a script made of short commands looks smaller there.
+
 Waiting work is the one-minute load average for each core. From 1 it is orange, from 2 it is
 red. The average lags, so a hitch of a few seconds stays green.
 
