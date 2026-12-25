@@ -45,6 +45,8 @@ enum Rehearsal {
             "blank": { _ in },
             "open": { _ in controller.show(); wait(1) },
             "close": { _ in controller.close() },
+            // As a row of the What happened widget opens it: the day, at a moment this many minutes ago.
+            "ago": { controller.show(section: .day, range: .day, at: Int(Date().timeIntervalSince1970) - (Int($0) ?? 60) * 60); wait(2) },
             // Whether the window server has it, and not only the app.
             "there": { _ in
                 guard let w = controller.window else { return print("  -> no window") }

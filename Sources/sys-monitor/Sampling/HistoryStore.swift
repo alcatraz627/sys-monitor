@@ -37,6 +37,12 @@ public struct HistoryMinute: Codable, Sendable, Equatable {
     public var new: Int?
     /// Room left on the startup disk, in gigabytes. Absent before 1.4.
     public var free: Int?
+    /// 1 when nobody had touched the Mac for five minutes. Absent before 1.16, and when somebody was there.
+    public var away: Int?
+    /// The fans, in percent of their full speed. Absent when they were not read.
+    public var fan: Int?
+    /// macOS's own word for memory when it is short: 2, or 4 when very short. Absent when it is not.
+    public var low: Int?
 }
 
 /// One app or job's share of a minute.

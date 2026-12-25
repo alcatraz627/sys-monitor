@@ -203,6 +203,7 @@ struct SysMonitorWidget: Widget {
 @main
 struct SysMonitorWidgets: WidgetBundle {
     var body: some Widget {
+        FeltWidget()
         SysMonitorWidget()
         WeekWidget()
         MemoryWidget()

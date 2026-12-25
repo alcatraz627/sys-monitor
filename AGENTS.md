@@ -15,7 +15,7 @@ that it must not add to the load it measures.
 | Model | `Sources/sys-monitor/Model/` | Snapshots, the verdict, the stores the UI reads |
 | UI | `Sources/sys-monitor/UI/`, `Settings/` | The SwiftUI panel, a file a section in `UI/Panel/`, and the pages of the kit's Settings window. `UISize.swift` scales both |
 | Self-test | `Sources/sys-monitor/SelfTest.swift` | The decision and parsing checks, run by `--self-test` |
-| Widgets | `Widget/`, `Vendor/ClaudeMacWidget` (the kit's half) | The seven desktop widgets, built into the installed copy and the release only |
+| Widgets | `Widget/`, `Vendor/ClaudeMacWidget` (the kit's half) | The eight desktop widgets, built into the installed copy and the release only |
 | Guide | `docs/guide/` | What Settings > Docs shows, a tab a file. Change it with the feature |
 | Icon | `assets/icon.svg`, `assets/make-icon.sh` | The app icon source and the script that makes the `.icns` |
 | Version | `VERSION` | The one place it is written; `build.sh` stamps it |
@@ -118,6 +118,7 @@ the self-test fails on one that does not.
 - No sandbox, no root, no entitlements in the app. The widget is sandboxed, as macOS
   requires, and may read only the app's own folder. Its button asks for a fresh reading and
   its links open a place; neither ever acts, because anything on the Mac can send the same.
+- The What happened widget holds only what a person there would have noticed, never a figure the panel shows on opening: `docs/22-what-happened-widget.md`.
 - The panel hangs on the screen the pointer is on, and never outgrows it: `DropPanel.ceiling`, then
   `PanelState.tight`. `--rehearse <dir> "room 640; shot tight"` shows it on a short screen.
 - Every measurement in `UI/` and `Settings/` is written `12.pt`, so the size setting reaches

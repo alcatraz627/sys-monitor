@@ -69,6 +69,20 @@ a command line can hold passwords, so it is never shown or stored.
 One line a minute, on this Mac only, for 14 days. That is about half a megabyte a day. It
 keeps the figures and the names of the busiest apps.
 
+It also keeps whether a key was pressed or the pointer moved in the last five minutes: yes or
+no, and never which key. The What happened widget leaves out what nobody was there for.
+
+| It says | When |
+|---|---|
+| Slow | Every core taken and work waiting, for 3 minutes or more |
+| Memory short | macOS says it is very short, or a gigabyte goes to swap within 5 minutes |
+| Hot | macOS slows the Mac to cool it, or the fans pass 60%, for 3 minutes or more |
+| Battery | It falls 10% or more within half an hour |
+| Stopped, crashed, froze | The safeguard stopped it, or macOS wrote a report about it |
+| Missing | One of your apps ran until the restart and has not been back |
+
+Behind each is what did more than it does the rest of the day.
+
 ## What macOS does not say
 
 - System processes belong to another user, so their figures come from macOS's own tools and

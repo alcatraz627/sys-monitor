@@ -100,6 +100,7 @@ Right-click the desktop, choose Edit Widgets, and search for sys-monitor. They n
 
 | Widget | The question it answers | A click opens |
 |---|---|---|
+| What happened | What felt wrong today, when, and what was behind it? Slow, memory short, hot, battery, stopped, crashed, froze, missing | The day at that minute |
 | The past day | How hard did this Mac work, and for what? | The day |
 | The week | Which hours are the busiest? A red square with a dot had work waiting | The day |
 | Memory | Is it tight, and who holds it? | Memory, or the process of a row |

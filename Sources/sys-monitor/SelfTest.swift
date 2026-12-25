@@ -1643,9 +1643,9 @@ func runSelfTest() -> Int32 {
         check("the panel hangs under its icon, on another screen as far from the edge",
               hung(small) == NSPoint(x: 820, y: 244) && hung(wide) == NSPoint(x: 4260, y: 704), "\(hung(small)) \(hung(wide))")
 
-        let places: [WidgetPlace] = [.day, .week, .memory, .storage, .left, .apps, .sensors, .find("Google Chrome"), .find("a/b?c#d")]
+        let places: [WidgetPlace] = [.day, .week, .memory, .storage, .left, .apps, .sensors, .find("Google Chrome"), .find("a/b?c#d"), .at(1_800_000_000)]
         check("a widget's link comes back as the place it named", places.allSatisfy { WidgetPlace($0.url) == $0 }, "\(places.map { WidgetPlace($0.url) })")
-        check("any other link is refused", ["sysmonitor://quit", "sysmonitor://find/", "https://memory", "sysmonitor:"].allSatisfy { WidgetPlace(URL(string: $0)!) == nil })
+        check("any other link is refused", ["sysmonitor://quit", "sysmonitor://find/", "sysmonitor://at/", "sysmonitor://at/-5", "sysmonitor://at/noon", "https://memory", "sysmonitor:"].allSatisfy { WidgetPlace(URL(string: $0)!) == nil })
 
         let app2 = AppDelegate()
         app2.application(NSApplication.shared, open: [WidgetPlace.memory.url])
@@ -1660,6 +1660,10 @@ func runSelfTest() -> Int32 {
         panel.history.range = .hours6
         panel.show(section: .day, range: .week)
         check("the week's link shows the week", panel.history.range == .week && set.expandedSections == [.day])
+        panel.show(section: .day, range: .day, at: 1_800_000_000)
+        check("a row's link points the day at its minute", panel.history.pointed == 1_800_000_000 && panel.history.range == .day)
+        panel.show(section: .day, range: .week)
+        check("the next link points at nothing", panel.history.pointed == nil)
         // Once as the panel is first drawn, and once with it on screen.
         store.snapshot.diskSpace = DiskSpaceSampler().read()
         let quiet = (0..<2).map { _ in
@@ -1692,6 +1696,76 @@ func runSelfTest() -> Int32 {
         let grid = WeekGrid([.init(t: t, cpu: 0.2, queue: 0, span: 60), .init(t: t - 60, cpu: 0.6, queue: 2, span: 60), .init(t: t - 86_400, cpu: 0.5, queue: 0, span: 60)], now: noon, calendar: utc)
         check("the week puts each minute in its hour, today last",
               grid.rows.count == 7 && grid.rows[6].hours[12] == .init(cpu: 0.4, queued: true) && grid.rows[5].hours[12]?.queued == false && grid.rows[6].hours[11] == nil && grid.peakHour == 12)
+    }
+
+    print("What happened")
+    do {
+        let start = 1_800_000_000
+        /// Ten hours of quiet minutes with the emulator always at work, changed where a check says so.
+        func day(_ change: (Int, inout HistoryMinute) -> Void) -> [HistoryMinute] {
+            (0..<600).map { i in
+                var m = HistoryMinute(t: start + i * 60, cpu: 0.3, mem: 0.5, swap: 0, down: 0, up: 0, read: 0, write: 0, bat: nil, queue: 0.4, hot: nil, span: 60,
+                                      who: [.init(n: "Emulator", c: 200, m: 4_000), .init(n: "Chrome", c: 10, m: 2_000)])
+                change(i, &m)
+                return m
+            }
+        }
+        func busy(_ m: inout HistoryMinute) { (m.cpu, m.queue) = (0.95, 3); m.who[1].c = 300 }
+        let end = start + 599 * 60
+        func felt(_ m: [HistoryMinute], gone: [Felt.Gone] = []) -> [Felt] { Felt.all(m, gone: gone, now: end) }
+
+        check("an ordinary day has no rows", felt(day { _, _ in }).isEmpty && felt([]).isEmpty)
+        let slow = felt(day { i, m in if [100..<110, 112..<115, 300..<305, 400..<402].contains(where: { $0.contains(i) }) { busy(&m) } })
+        check("slow is one row: a short pause does not split a spell, and two minutes are none",
+              slow.map(\.kind) == [.slow] && slow[0].spells.count == 2 && slow[0].minutes == 20, "\(slow)")
+        check("behind it is who did more than usual, not who is always the busiest", slow.first?.who == ["Chrome"], "\(slow.first?.who ?? [])")
+        check("away minutes are left out", felt(day { i, m in if (100..<110).contains(i) { busy(&m); (m.away, m.hot, m.low) = (1, 1, 4) } }).isEmpty)
+        check("busy without a queue is not slow", felt(day { i, m in if (100..<110).contains(i) { m.cpu = 0.97 } }).isEmpty)
+        let now = felt(day { i, m in if i >= 590 { busy(&m) } else if (570..<580).contains(i) { m.fan = 70 } })
+        check("what is going on now comes first", now.map(\.kind) == [.slow, .heat] && now.map(\.isNow) == [true, false], "\(now)")
+
+        let swapped = felt(day { i, m in m.swap = i < 200 ? 500 : i < 203 ? 500 + (i - 199) * 600 : 2_300; if (200..<203).contains(i) { m.who[1].m = 20_000 } })
+        check("a gigabyte to swap in five minutes is memory short, with who grew", swapped.map(\.kind) == [.memory] && swapped[0].who == ["Chrome"] && swapped[0].spells.count == 1, "\(swapped)")
+        check("the same gigabyte over an hour is not", felt(day { i, m in m.swap = min(i * 17, 1_020) }).isEmpty)
+        check("macOS's very short is, and its first warning is not", felt(day { i, m in m.low = i == 200 ? 4 : i == 300 ? 2 : nil }).map(\.spells.count) == [1])
+        let warm = felt(day { i, m in if (100..<110).contains(i) { m.fan = 75 } }), cooled = felt(day { i, m in if (100..<110).contains(i) { m.hot = 1 } })
+        check("hot tells the fans from the Mac slowing down", warm.first?.detail == "fans loud" && cooled.first?.detail == "slowed to cool")
+
+        let fell = felt(day { i, m in m.bat = i < 200 ? 80 : i < 220 ? 80 - (i - 199) : 60 })
+        check("the battery row covers the fall and not the time before it", fell.map(\.kind) == [.battery] && fell[0].detail == "80 to 60%" && fell[0].minutes <= 45, "\(fell)")
+        check("a slow fall is no row", felt(day { i, m in m.bat = 90 - i / 10 }).isEmpty)
+
+        let gone = GoneFinder.together([.init(kind: .stopped, name: "a", at: end - 60, times: 1), .init(kind: .stopped, name: "a", at: end - 600, times: 1),
+                                        .init(kind: .crashed, name: "a", at: end - 90_000, times: 1)])
+        let shown = felt(day { _, _ in }, gone: gone)
+        check("a program stopped twice is one row with the latest time, and a day later none", shown.map(\.times) == [2] && shown[0].last == end - 60, "\(shown)")
+
+        let hour = start / 3600, booted = hour * 3600 + 60
+        func app(_ id: String, _ hours: [Int]) -> AppCost { AppCost(id: id, name: id, cpu: 0, mem: 0, hours: hours.map { .init(h: $0, c: 1, w: 0, s: 3_500) }) }
+        func lost(_ after: Int) -> [String] {
+            GoneFinder.missing([app("gone", [hour - 1]), app("back", [hour - 1, hour + 1]), app("old", [hour - 5]), app("up", [hour - 1])],
+                               booted: booted, now: Date(timeIntervalSince1970: Double(booted + after))) { $0 == "up" }.map(\.name)
+        }
+        check("after a restart, only an app that was there and never came back is missing", lost(1_800) == ["gone"], "\(lost(1_800))")
+        check("not while login settles, nor a day later", lost(120).isEmpty && lost(90_000).isEmpty)
+
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("sysmon-felt-\(getpid())")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        for f in ["Finder_2026-12-25-134012_This-Mac.hang", "My-App-2026-12-25-134012.ips", "notes.txt"] {
+            try? Data("{\"bundleID\":\"com.a.b\"}\n{\"more\":1}".utf8).write(to: dir.appendingPathComponent(f))
+        }
+        let found = GoneFinder.files(in: dir, since: .distantPast) { _ in true }
+        check("a report's file name gives the program and the time", Set(found.map(\.name)) == ["Finder", "My-App"] && Set(found.map(\.at)).count == 1, "\(found)")
+        check("and its first line the app", GoneFinder.app(in: dir.appendingPathComponent("My-App-2026-12-25-134012.ips")) == "com.a.b" && GoneFinder.app(in: dir.appendingPathComponent("none")) == nil)
+
+        var a = WidgetState()
+        (a.now, a.gone) = ([], [gone[0]])
+        var b = a
+        b.gone?[0].times = 9
+        let same = a.headline == b.headline
+        b.now = [.slow]
+        check("the widget is drawn again for something new, not for one more of the same", same && a.headline != b.headline)
     }
 
     print("Left behind")

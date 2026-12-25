@@ -1,3 +1,4 @@
+import CoreGraphics
 import Darwin
 import Foundation
 
@@ -33,6 +34,10 @@ final class HistoryKeeper: @unchecked Sendable {
     private var onWidgets: (@Sendable (WidgetState) -> Void)?
     /// Looking for what was left behind starts a program, so it is rare.
     static let leftEvery: TimeInterval = 30 * 60
+    /// The last quarter of an hour, to know what is going on now without reading the file.
+    private var lately: [HistoryMinute] = []
+    private var finder = GoneFinder()
+    private var goneLookedAt = -Double.infinity
 
     private struct Reading {
         var at: TimeInterval
@@ -115,7 +120,7 @@ final class HistoryKeeper: @unchecked Sendable {
     func lookAgain() { queue.async { [self] in lookNow() } }
 
     private func lookNow() {
-        leftLookedAt = -.infinity
+        (leftLookedAt, goneLookedAt) = (-.infinity, -.infinity)
         // Without an earlier reading there is no CPU rate, and the minute does it.
         guard let before, let now = read(), now.reading.at - before.at > 2 else { return }
         feedWidgets(since: before, now: now)
@@ -141,6 +146,13 @@ final class HistoryKeeper: @unchecked Sendable {
                 }
             }
         } else { state.left = nil }
+        if serving.contains(WidgetKind.felt) {
+            state.now = Felt.all(lately, now: Int(Date().timeIntervalSince1970)).filter(\.isNow).map(\.kind)
+            if now.reading.at - goneLookedAt >= GoneFinder.every {
+                goneLookedAt = now.reading.at
+                state.gone = finder.find(costs: Array(costs.apps.values))
+            }
+        } else { (state.now, state.gone) = (nil, nil) }
         onWidgets?(state)
     }
 
@@ -149,6 +161,11 @@ final class HistoryKeeper: @unchecked Sendable {
     static func family(_ procs: [ProcRaw], cpu: (ProcRaw) -> Double) -> [ProcSample] {
         procs.map { ProcSample(pid: $0.pid, ppid: ProcessIntrospection.parent(of: $0.pid) ?? 0, name: $0.name, cpu: cpu($0),
                                memBytes: $0.displayMemoryBytes, diskBps: 0, netBps: 0) }
+    }
+
+    /// Nobody has pressed a key or moved the pointer for five minutes. Only the hardware counts: agents type too.
+    private static func isUntouched() -> Bool {
+        CGEventType(rawValue: ~0).map { CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: $0) >= 300 } ?? false
     }
 
     private static func pressure() -> Int {
@@ -182,9 +199,10 @@ final class HistoryKeeper: @unchecked Sendable {
     private func tick() {
         guard let now = read() else { before = nil; return }
         defer { before = now.reading }
-        guard let before, let minute = Self.minute(from: before, to: now, namer: namer, hot: heat.read() >= .slowed) else { return }
+        guard let before, var minute = Self.minute(from: before, to: now, namer: namer, hot: heat.read() >= .slowed) else { return }
         if records {
             SensorKeeper.shared.tick(memory: now.memory)
+            minute.fan = SensorKeeper.shared.fan
             store.append(minute)
             costs.add(now.procs.compactMap { p in
                 ProcessIntrospection.executablePath(for: p.pid).map {
@@ -193,6 +211,7 @@ final class HistoryKeeper: @unchecked Sendable {
             }, span: now.reading.at - before.at)
             costs.save()
         }
+        lately = lately.suffix(14) + [minute]
         feedWidgets(since: before, now: now)
         guard !watch.limits.isEmpty else { return }
         var held: [String: Double] = [:]
@@ -232,7 +251,7 @@ final class HistoryKeeper: @unchecked Sendable {
         var load = [0.0]
         getloadavg(&load, 1)
         let total = Double(max(now.memory.physicalTotalBytes, 1))
-        let who = users(before: a.used, now: now.procs, namer: namer)
+        let who = users(before: a.used, now: now.procs, namer: namer), pressure = pressure()
         return HistoryMinute(
             t: Int(Date().timeIntervalSince1970),
             cpu: round3(RateMath.cpuUtilization(prev: a.cpu, now: b.cpu)),
@@ -249,7 +268,9 @@ final class HistoryKeeper: @unchecked Sendable {
             who: who.apps,
             p: who.projects.isEmpty ? nil : who.projects,
             new: Self.started(from: a.newest, to: b.newest, span: span),
-            free: DiskSpaceSampler().read().map { Int($0.freeBytes / 1_000_000_000) })
+            free: DiskSpaceSampler().read().map { Int($0.freeBytes / 1_000_000_000) },
+            away: isUntouched() ? 1 : nil,
+            low: pressure > 1 ? pressure : nil)
     }
 
     private static func users(before: [Int32: Seen],

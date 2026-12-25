@@ -2,6 +2,17 @@
 
 Newest first. The version is in `VERSION`. `RELEASING.md` has the release steps.
 
+## 1.16.0 (2026-12-25)
+
+### New
+- **What happened, a desktop widget.** What felt wrong in the past day, when, and what was behind it: the Mac slow,
+  memory short, loud fans or slowed to cool, the battery falling fast, a program stopped, crashed or frozen, and one
+  of your apps not back after a restart. With nothing to tell, it says so. Small and medium.
+  - Only what a person there would have noticed. A night of agents working is not on it.
+  - It names what did more than usual, not what is always the busiest.
+  - A click opens the day at that minute.
+- The minute history also keeps whether anybody was at the Mac, the fans, and macOS's own warning about memory.
+
 ## 1.15.0 (2026-12-25)
 
 ### New

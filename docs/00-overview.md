@@ -69,6 +69,7 @@ main thread (AppKit + SwiftUI)                 background serial queue
 | `DiskSpaceSampler.swift` · `LoadSampler.swift` | Free space as Finder counts it · `getloadavg` and uptime |
 | `ProcessNaming.swift` · `SystemProcesses.swift` | What a process is in plain words, from its path, arguments and working folder; the table of macOS services |
 | `CostBook.swift` · `WidgetState.swift` | What each app costs; what the widgets need from the app, their links, and the week and storage sums |
+| `Felt.swift` · `GoneFinder.swift` | What went wrong that a person would notice (the widget compiles it); what was stopped, crashed, froze or is missing. `22-what-happened-widget.md` |
 | `History.swift` · `HistoryStore.swift` | The minute recorder; the files, their totals and the thinning (the widget compiles the second) |
 | `HeatSampler.swift` | How far macOS is slowing the Mac to cool it |
 | `Leftovers.swift` | Which processes a closed session left behind: the signs, the reading, the quit |

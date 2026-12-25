@@ -229,6 +229,8 @@ final class SensorKeeper: @unchecked Sendable {
     private var isFirst = true
     private var cost: Double?, costs: [Double] = []
     private var isSlowed = false
+    /// How fast the fans turned at the last tick, in percent of full speed. Nil when that tick read nothing.
+    private(set) var fan: Int?
 
     /// How often to read, by how the Mac is powered and used. Pure, for the tests.
     static func pace(isAway: Bool, lowPower: Bool, charge: Int?, onPower: Bool, costly: Bool) -> (Pace, Reason?) {
@@ -256,6 +258,7 @@ final class SensorKeeper: @unchecked Sendable {
     /// Called once a minute by the history, on its own queue.
     func tick(memory: MemoryRaw, apart: Double = 45) {
         guard SensorReader.isThere else { return }
+        fan = nil
         let start = Self.used(), battery = BatterySampler().read(), now = monoSeconds()
         isSlowed = Self.isCostly(costs, already: isSlowed)
         let (pace, why) = Self.pace(isAway: Self.isAway(), lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled, charge: battery?.percent, onPower: battery?.onAC ?? true, costly: isSlowed)
@@ -278,6 +281,7 @@ final class SensorKeeper: @unchecked Sendable {
         var m = SensorMinute()
         (m.number, m.at, m.pace, m.isFirst, m.cost) = (number!, Int(Date().timeIntervalSince1970), pace == .slow ? 300 : 60, isFirst, cost)
         m.take(reading)
+        fan = reading.fans.filter { $0.rpm != nil }.map(\.share).max().map { Int(($0 * 100).rounded()) }
         if let ticks = try? CPUSampler().read().perCore {
             if before.count == ticks.count {
                 let use = RateMath.cpuPerCore(prev: before, now: ticks)

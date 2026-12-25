@@ -137,9 +137,10 @@ final class PanelController {
 
     /// Opens the panel where a link points: a section, a stretch of the history,
     /// or a search for an app.
-    func show(section: SettingsStore.PanelSection?, range: HistoryModel.Range? = nil, find name: String? = nil) {
+    func show(section: SettingsStore.PanelSection?, range: HistoryModel.Range? = nil, at moment: Int? = nil, find name: String? = nil) {
         panelState.openedByLink = true
         if let range { history.range = range }
+        history.pointed = moment
         if let section { settings.openSection(section) }
         show()
         if let name {

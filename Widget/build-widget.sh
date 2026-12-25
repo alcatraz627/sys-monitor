@@ -35,6 +35,7 @@ W_SOURCES=(
     "${SRC}/Sampling/BatterySampler.swift"
     "${SRC}/Sampling/HistoryStore.swift"
     "${SRC}/Sampling/WidgetState.swift"
+    "${SRC}/Sampling/Felt.swift"
 )
 
 if [[ "${1:-}" == "--preview" ]]; then

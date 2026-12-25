@@ -26,9 +26,17 @@ struct WidgetState: Codable, Equatable, Sendable {
     var memory: Memory?
     /// Nil until it has looked. Empty means it looked and found nothing.
     var left: [Left]?
+    /// What is going on this minute, so the widget is redrawn when it starts and when it ends.
+    var now: [Felt.Kind]?
+    /// Nil until it has looked.
+    var gone: [Felt.Gone]?
 
     /// What a person would act on. The widgets redraw at once when it changes.
-    var headline: String { "\(memory?.pressure ?? 0) \(left?.count ?? -1)" }
+    /// How often something was stopped changes all day, so only what it was is in here.
+    var headline: String {
+        let felt = (now ?? []).map(\.rawValue) + (gone ?? []).map { "\($0.kind.rawValue):\($0.name)" }.sorted()
+        return "\(memory?.pressure ?? 0) \(left?.count ?? -1) \(gone == nil ? "-" : felt.joined(separator: ","))"
+    }
 }
 
 /// What stands beside the picture of the Mac, in the words the app uses, and where both are kept.
@@ -52,15 +60,17 @@ enum WidgetKind {
     static let day = "dev.sys-monitor.menubar.overview", week = "dev.sys-monitor.menubar.week"
     static let memory = "dev.sys-monitor.menubar.memory", storage = "dev.sys-monitor.menubar.storage"
     static let apps = "dev.sys-monitor.menubar.apps", left = "dev.sys-monitor.menubar.left"
-    static let mac = "dev.sys-monitor.menubar.mac"
+    static let mac = "dev.sys-monitor.menubar.mac", felt = "dev.sys-monitor.menubar.felt"
     /// These need the app to look at processes for them.
-    static let served: Set<String> = [memory, left]
+    static let served: Set<String> = [memory, left, felt]
 }
 
 /// Where a click on a widget goes. A link opens a place and does nothing else,
 /// because any web page could hold the same link.
 enum WidgetPlace: Equatable {
     case day, week, memory, storage, left, apps, sensors, find(String)
+    /// The day, pointed at one moment: seconds since 1970.
+    case at(Int)
 
     var url: URL {
         var c = URLComponents()
@@ -74,6 +84,7 @@ enum WidgetPlace: Equatable {
         case .apps: c.host = "apps"
         case .sensors: c.host = "sensors"
         case .find(let name): c.host = "find"; c.path = "/" + name
+        case .at(let t): c.host = "at"; c.path = "/\(t)"
         }
         return c.url ?? URL(string: "sysmonitor://day")!
     }
@@ -92,6 +103,9 @@ enum WidgetPlace: Equatable {
             let name = String(url.path.dropFirst()).prefix(60)
             guard !name.isEmpty else { return nil }
             self = .find(String(name))
+        case "at":
+            guard let t = Int(url.path.dropFirst()), t > 0 else { return nil }
+            self = .at(t)
         default: return nil
         }
     }

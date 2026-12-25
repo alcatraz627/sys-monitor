@@ -361,6 +361,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         switch place {
         case .day: panelController.show(section: .day, range: .day)
         case .week: panelController.show(section: .day, range: .week)
+        case .at(let t): panelController.show(section: .day, range: .day, at: t)
         case .memory: panelController.show(section: .mem)
         case .storage: panelController.show(section: .storage)
         case .left: panelController.show(section: .leftovers)

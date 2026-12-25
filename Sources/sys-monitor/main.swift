@@ -437,6 +437,8 @@ MainActor.assumeIsolated {
             var scan: DiskUsageScanner.Preview? = nil
             /// Where along the day chart the pointer rests, 0 to 1.
             var pointer: Double? = nil
+            /// The moment a widget's row asked for, in minutes ago.
+            var asked: Int? = nil
             var emptyDay = false
             var view = ListView.processes
             /// How many seconds back the graphs are pointed at.
@@ -587,6 +589,7 @@ MainActor.assumeIsolated {
         cases.append(PanelCase(name: "day-expanded", snap: busy2, expanded: [.day], sort: .cpu))
         cases.append(PanelCase(name: "day-pointed", snap: snapshot(reclaim: calm, severity: .normal, pressure: .normal),
                                expanded: [.day], sort: .mem, pointer: 0.62))
+        cases.append(PanelCase(name: "day-from-widget", snap: snapshot(reclaim: calm, severity: .normal, pressure: .normal), expanded: [.day], sort: .mem, asked: 360))
         cases.append(PanelCase(name: "day-empty", snap: snapshot(reclaim: calm, severity: .normal, pressure: .normal),
                                expanded: [.day], sort: .cpu, emptyDay: true))
         cases.append(PanelCase(name: "by-app", snap: snapshot(reclaim: calm, severity: .normal, pressure: .normal),
@@ -700,6 +703,7 @@ MainActor.assumeIsolated {
             PauseModel.shared.show(c.paused ? [.init(pid: 102, title: "server.js", members: [.init(pid: 102, started: 0)])] : [])
             let history = HistoryModel()
             history.load()
+            history.pointed = c.asked.map { Int(Date().timeIntervalSince1970) - $0 * 60 }
             let panelState = PanelState()
             DiskUsageScanner.preview = c.scan
             PanelRootView.skeletonDelayNanos = 0
@@ -1192,6 +1196,23 @@ MainActor.assumeIsolated {
             }
         }
         while left > 0 { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        exit(0)
+    }
+    // What the What happened widget would say on this Mac now, and what looking for it costs.
+    //
+    //   --probe-felt
+    if CommandLine.arguments.contains("--probe-felt") {
+        func spent() -> Double { var u = rusage(); getrusage(RUSAGE_SELF, &u); return Double(u.ru_utime.tv_sec + u.ru_stime.tv_sec) * 1_000 + Double(u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1_000 }
+        var finder = GoneFinder(), gone: [Felt.Gone] = []
+        for _ in 0..<4 {
+            let c = spent()
+            gone = finder.find(costs: Array(CostBook().apps.values))
+            print(String(format: "%.1f ms of processor, %.4f%% of a core every %.0f minutes", spent() - c, (spent() - c) / 10 / GoneFinder.every, GoneFinder.every / 60))
+        }
+        let now = Date()
+        for f in Felt.all(HistoryStore().load(HistoryMinute.self, since: now.addingTimeInterval(-86_400), now: now), gone: gone, now: Int(now.timeIntervalSince1970)) {
+            print("\(f.word)\(f.isNow ? " now" : ""), \(f.who.joined(separator: ", ")), \(f.spells.count) spells, \(f.minutes) min, \(f.times) times, last \(Date(timeIntervalSince1970: Double(f.last)).formatted(date: .omitted, time: .shortened)), \(f.detail ?? "")")
+        }
         exit(0)
     }
     if CommandLine.arguments.contains("--probe-minute") {

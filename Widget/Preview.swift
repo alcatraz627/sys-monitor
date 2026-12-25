@@ -16,6 +16,7 @@ struct Preview {
             WidgetShots.draw("day-\(name)", [.systemSmall, .systemMedium, .systemLarge], to: out) { SysMonitorWidgetView(family: $0, reading: reading) }
         }
         let cost = AppCost(id: "a", name: "sys-monitor", cpu: 0.004, mem: 68, hours: [.init(h: 1, c: 11, w: 1, s: 3600)])
+        felt(to: out, now: now, cost: cost)
         for (name, grid) in [("live", WeekWidget.read()), ("none", WeekGrid([], now: now))] {
             WidgetShots.draw("week-\(name)", [.systemMedium, .systemLarge], to: out) { WeekView(family: $0, at: now, grid: grid, cost: cost) }
         }
@@ -49,6 +50,31 @@ struct Preview {
                     .init(title: "esbuild", detail: nil, started: old - 3 * 86_400, mb: 88), .init(title: "chrome-headless-shell", detail: "sys-monitor", started: old - 2400, mb: 310)]
         for (name, l) in [("some", left), ("none", []), ("unread", nil), ("noapp", nil)] as [(String, [WidgetState.Left]?)] {
             WidgetShots.draw("left-\(name)", [.systemSmall, .systemMedium], to: out) { LeftView(family: $0, at: now, left: l, cost: cost, running: name != "noapp") }
+        }
+    }
+
+    /// The states of the What happened widget: a bad day, one thing, trouble now, this Mac's own day, and nothing to say.
+    @MainActor static func felt(to out: String, now: Date, cost: AppCost) {
+        let t = Int(now.timeIntervalSince1970)
+        func at(_ ago: Double, _ long: Double) -> Felt.Spell { .init(from: t - Int((ago + long) * 60), to: t - Int(ago * 60)) }
+        let bad: [Felt] = [
+            .init(kind: .slow, who: ["Android emulator", "Gradle"], spells: [at(1100, 12), at(700, 40), at(95, 26)]),
+            .init(kind: .heat, who: ["Android emulator"], spells: [at(690, 60), at(100, 40)], detail: "slowed to cool"),
+            .init(kind: .stopped, who: ["a-very-long-script-name-that-will-not-fit.py"], spells: [at(160, 0)], times: 222, detail: "used too much memory"),
+            .init(kind: .memory, who: ["Google Chrome"], spells: [at(300, 7)]),
+            .init(kind: .battery, who: ["Test browser"], spells: [at(640, 38)], detail: "60 to 23%"),
+            .init(kind: .crashed, who: ["Google Chrome"], spells: [at(900, 0)], times: 1),
+        ]
+        var going = bad[0]; going.isNow = true; going.spells[2] = at(0, 9)
+        let missing = Felt(kind: .missing, who: ["Audio Doctor"], spells: [at(70, 0)], isNow: true, times: 1)
+        let froze = Felt(kind: .froze, who: ["Finder"], spells: [at(20, 0)], times: 3)
+        let states: [(String, FeltView.Value, Bool)] = [
+            ("bad", .init(felt: bad, minutes: 1440, isRecording: true), true), ("now", .init(felt: [going, missing, froze], minutes: 1440, isRecording: true), true),
+            ("one", .init(felt: [missing], minutes: 1440, isRecording: true), true), ("live", FeltWidget.read(), true),
+            ("none", .init(minutes: 1440, isRecording: true), true), ("new", .init(minutes: 190, isRecording: true), true),
+            ("off", .init(), true), ("noapp", .init(), false)]
+        for (name, v, runs) in states {
+            WidgetShots.draw("felt-\(name)", [.systemSmall, .systemMedium], to: out) { FeltView(family: $0, at: now, value: v, cost: cost, running: runs) }
         }
     }
 

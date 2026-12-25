@@ -368,6 +368,165 @@ struct LeftView: View {
     }
 }
 
+// MARK: - What happened
+
+/// What went wrong that a person here would have noticed, when, and what was behind it.
+struct FeltView: View {
+    struct Value { var felt: [Felt] = []; var minutes = 0; var isRecording = false }
+    let family: WidgetFamily
+    let at: Date
+    let value: Value
+    let cost: AppCost?
+    var running = true
+
+    private var head: (word: String, color: Color) {
+        guard running, value.isRecording else { return ("What happened", .secondary) }
+        // A missing app is a fact about today, not something going on.
+        if let f = value.felt.first(where: { $0.isNow && $0.kind != .missing }) { return ("\(f.word) now", tint(f.kind)) }
+        return (value.felt.isEmpty ? "Nothing happened" : "Fine now", .green)
+    }
+    private var room: Int { family == .systemSmall ? 2 : 4 }
+    /// Up to three rows have space for how long and why. A fourth takes it.
+    private var isRoomy: Bool { value.felt.count <= 3 }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            WidgetHead(word: head.word, color: head.color, at: family == .systemSmall ? nil : at)
+            if !running { Nothing(symbol: "clock.badge.questionmark", text: notRunning) }
+            else if !value.isRecording { Nothing(symbol: "clock.badge.questionmark", text: "Needs history, in Settings") }
+            else if value.felt.isEmpty { Nothing(symbol: "checkmark.circle", text: value.minutes >= 1_380 ? "Past 24 hours" : "Past \(max(1, value.minutes / 60)) h recorded") }
+            else {
+                VStack(alignment: .leading, spacing: family == .systemSmall || !isRoomy ? 12 : 8) {
+                    ForEach(value.felt.prefix(room)) { f in WidgetLink(to: place(f).url) { row(f) } }
+                }
+                Spacer(minLength: 0)
+            }
+            // Three rows of two lines leave no space for it.
+            if family == .systemMedium, value.felt.count < 3 { WidgetFoot(cost: cost) }
+        }
+        .widgetURL((value.felt.first.map(place) ?? .day).url)
+        .containerBackground(.fill.tertiary, for: .widget)
+    }
+
+    private func place(_ f: Felt) -> WidgetPlace {
+        // The middle of the last spell, where the chart shows it best.
+        f.kind == .missing ? .apps : .at(f.spells.last.map { ($0.from + $0.to) / 2 } ?? 0)
+    }
+
+    @ViewBuilder private func row(_ f: Felt) -> some View {
+        let who = f.who.joined(separator: ", ")
+        switch family {
+        case .systemSmall:
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 5) { mark(f); word(f); Spacer(minLength: 2); when(f) }
+                Text(who.isEmpty ? more(f) : who).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).padding(.leading, 21)
+            }
+        case .systemMedium where !isRoomy:
+            HStack(spacing: 6) {
+                mark(f)
+                word(f).frame(width: 84, alignment: .leading)
+                Text(f.who.first ?? "").font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                strip(f).frame(width: 64, height: 10)
+                when(f).frame(width: 40, alignment: .trailing)
+            }
+        default:
+            HStack(alignment: .top, spacing: 6) {
+                mark(f).padding(.top, 1)
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 6) {
+                        word(f)
+                        Text(who).font(.system(size: 11)).lineLimit(1)
+                        Spacer(minLength: 2)
+                        when(f)
+                    }
+                    HStack(spacing: 6) {
+                        Text(more(f)).font(.system(size: 10)).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
+                        Spacer(minLength: 6)
+                        strip(f).frame(width: 110, height: 9)
+                    }
+                }
+            }
+        }
+    }
+
+    private func word(_ f: Felt) -> some View { Text(f.word).font(.system(size: 12, weight: .semibold)).lineLimit(1) }
+    private func mark(_ f: Felt) -> some View {
+        Image(systemName: symbol(f.kind)).font(.system(size: f.kind == .battery ? 8.5 : 11, weight: .semibold)).foregroundStyle(tint(f.kind)).frame(width: 16)
+    }
+    @ViewBuilder private func when(_ f: Felt) -> some View {
+        let t = Date(timeIntervalSince1970: Double(f.last))
+        Group { if f.isNow && f.kind != .missing { Text("now").fontWeight(.semibold) } else { Text(t, format: .dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits)).foregroundStyle(.secondary) } }
+            .font(.system(size: 10.5)).monospacedDigit().fixedSize()
+    }
+
+    /// "52 min in 3 spells", "too much memory, 222 times", "60 to 23% in 38 min".
+    private func more(_ f: Felt) -> String {
+        let m = max(1, f.minutes), long = m >= 60 ? "\(m / 60) h \(m % 60) min" : "\(m) min"
+        let often = f.times > 1 ? "\(f.times) times" : f.detail == nil ? "once" : nil
+        switch f.kind {
+        case .stopped, .crashed, .froze: return [f.detail, often].compactMap { $0 }.joined(separator: ", ")
+        case .missing: return "not back since the restart"
+        case .battery: return (f.detail.map { "\($0) in " } ?? "") + "\(max(1, ((f.spells.last?.to ?? 0) - (f.spells.last?.from ?? 0)) / 60)) min"
+        default: return [f.detail, long + (f.spells.count > 1 ? " in \(f.spells.count) spells" : "")].compactMap { $0 }.joined(separator: ", ")
+        }
+    }
+
+    /// The past day from left to right, filled where it happened.
+    private func strip(_ f: Felt) -> some View {
+        GeometryReader { g in
+            let end = at.timeIntervalSince1970, w = g.size.width
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.primary.opacity(0.09)).frame(height: 3).frame(maxHeight: .infinity)
+                ForEach(Array(f.spells.enumerated()), id: \.offset) { _, s in
+                    let a = min(max(1 - (end - Double(s.from)) / 86_400, 0), 1), b = min(max(1 - (end - Double(s.to)) / 86_400, 0), 1)
+                    let long = max(3, w * (b - a))
+                    RoundedRectangle(cornerRadius: 1.5).fill(tint(f.kind)).frame(width: long).offset(x: min(w * a, w - long))
+                }
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func symbol(_ k: Felt.Kind) -> String {
+        switch k {
+        case .slow: return "hourglass"
+        case .memory: return "memorychip.fill"
+        case .heat: return "fanblades.fill"
+        case .battery: return "battery.25percent"
+        case .stopped: return "stop.circle.fill"
+        case .crashed: return "bolt.trianglebadge.exclamationmark.fill"
+        case .froze: return "snowflake"
+        case .missing: return "questionmark.app.fill"
+        }
+    }
+    private func tint(_ k: Felt.Kind) -> Color {
+        switch k {
+        case .slow, .stopped, .crashed: return .red
+        case .heat, .battery: return .orange
+        case .memory: return .teal
+        case .froze: return .blue
+        case .missing: return .purple
+        }
+    }
+}
+
+struct FeltWidget: Widget {
+    static func read(now: Date = Date()) -> FeltView.Value {
+        let state = served()
+        if state != nil, state?.gone == nil { LookAgain.ask() }
+        let day = store.load(since: now.addingTimeInterval(-86_400), now: now), t = Int(now.timeIntervalSince1970)
+        return .init(felt: Felt.all(day, gone: state?.gone ?? [], now: t), minutes: day.reduce(0) { $0 + $1.span } / 60,
+                     isRecording: day.last.map { t - $0.t < 600 } ?? false)
+    }
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: WidgetKind.felt, provider: Reader(minutes: 15, empty: .init(isRecording: true), read: { Self.read() })) { e in
+            Sized { FeltView(family: $0, at: e.date, value: e.value, cost: WidgetFiles.cost(of: widgetApp), running: appRuns) }
+        }
+        .configurationDisplayName("What happened").description("What felt wrong today, when, and what was behind it.")
+        .supportedFamilies([.systemSmall, .systemMedium])
+    }
+}
+
 // MARK: - The widgets
 
 struct WeekWidget: Widget {

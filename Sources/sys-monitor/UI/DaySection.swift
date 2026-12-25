@@ -20,6 +20,9 @@ final class HistoryModel: ObservableObject {
     @Published private(set) var change: String?
     @Published var range: Range = .day { didSet { if range != oldValue { load() } } }
 
+    /// The moment a widget's row asked about, in seconds since 1970, until the pointer is on the chart.
+    @Published var pointed: Int?
+
     /// Set by a render, which must not read this Mac's own history.
     static var fixtureChange: String?
     static var fixture: (minutes: [HistoryMinute], stops: [ZrecoverLog.Stop])?
@@ -188,7 +191,17 @@ struct DayDetail: View {
             if let last = history.stops.last { stopped(last) }
         }
         .padding(.top, 2.pt)
-        .onAppear { pointer = Self.previewPointer }
+        .onAppear { pointer = Self.previewPointer ?? asked }
+        .onChange(of: asked) { if let to = $0 { pointer = to } }
+        .onDisappear { history.pointed = nil }
+    }
+
+    /// Where along the chart the moment asked about is.
+    private var asked: Double? {
+        history.pointed.flatMap { t in
+            let at = (Double(t) - history.from.timeIntervalSince1970) / max(history.to.timeIntervalSince(history.from), 1)
+            return (0...1).contains(at) ? at : nil
+        }
     }
 
     /// The minute at a point along the day: when, how hard, and who.
