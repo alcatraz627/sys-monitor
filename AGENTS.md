@@ -71,6 +71,7 @@ A bare `swift build` fails on `@State` with the command line tools' newest SDK.
 | 1.11.1 and 1.12.0 side by side, open on Sensors, three rounds; turned by hand; memory open, then closed | 4.8%, 5.0% then 6.4%, 6.1% then 7.4%, 7.0%; 8.6%, 9.0%; 175 MB, 171 MB, then 65 MB, 66 MB |
 | 1.14.0: Settings on This Mac and on General, side by side in time, panel closed; the picture for the widget, every 15 minutes | 3.5%, 3.3%; 35 to 70 ms, under 0.01% of a core |
 | 1.14.1 and 1.15.0 in turns, panel closed, two rounds under a busy Mac | 0.63%, 0.54% then 0.68%, 0.22% |
+| 1.15.0 and 1.16.0 in turns, panel closed, two rounds; looking for what was stopped or crashed, every 5 minutes and only with that widget placed | 0.57%, 0.58% then 0.55%, 0.58%; 24 ms, 0.008% of a core (89 ms the first time) |
 | `--sensors`, one call | 0.22 s, 35 ms of processor |
 | Memory with the panel closed | 68 MB |
 | Settings open, 1.3.0 | 1.2%, 146 MB |

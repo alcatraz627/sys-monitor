@@ -229,7 +229,8 @@ final class SensorKeeper: @unchecked Sendable {
     private var isFirst = true
     private var cost: Double?, costs: [Double] = []
     private var isSlowed = false
-    /// How fast the fans turned at the last tick, in percent of full speed. Nil when that tick read nothing.
+    /// How fast the fans turned when last read, in percent of full speed. On battery that can be five
+    /// minutes ago. Nil while nothing is read.
     private(set) var fan: Int?
 
     /// How often to read, by how the Mac is powered and used. Pure, for the tests.
@@ -258,12 +259,11 @@ final class SensorKeeper: @unchecked Sendable {
     /// Called once a minute by the history, on its own queue.
     func tick(memory: MemoryRaw, apart: Double = 45) {
         guard SensorReader.isThere else { return }
-        fan = nil
         let start = Self.used(), battery = BatterySampler().read(), now = monoSeconds()
         isSlowed = Self.isCostly(costs, already: isSlowed)
         let (pace, why) = Self.pace(isAway: Self.isAway(), lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled, charge: battery?.percent, onPower: battery?.onAC ?? true, costly: isSlowed)
         if reason != .unsaved || why != nil { reason = why }
-        guard pace != .off else { (isFirst, before, cost) = (true, [], nil); return tell(nil) }
+        guard pace != .off else { (isFirst, before, cost, fan) = (true, [], nil, nil); return tell(nil) }
         // A little early counts: the tick has some play.
         guard now - last > (pace == .slow ? 285 : apart) else { return }
         if now - last > 400 { (isFirst, cost) = (true, nil) }
@@ -273,7 +273,7 @@ final class SensorKeeper: @unchecked Sendable {
         func count() { let spent = Self.used() - start; cost = spent; costs = costs.suffix(59) + [spent] }
         guard let reading = desk(half), reading.heat.values.contains(where: { !$0.isSilent }) else {
             count()
-            reason = .silent
+            (reason, fan) = (.silent, nil)
             return tell(nil)
         }
         if number == nil { number = ring?.load().last?.number ?? 0 }
@@ -297,7 +297,7 @@ final class SensorKeeper: @unchecked Sendable {
         count()
         tell(m)
     }
-    func stop() { (reason, before, isFirst, cost) = (.off, [], true, nil); tell(nil) }
+    func stop() { (reason, before, isFirst, cost, fan) = (.off, [], true, nil, nil); tell(nil) }
     /// The last hour, as a share of one core.
     var share: Double? { costs.isEmpty ? nil : costs.reduce(0, +) / Double(costs.count) / 60_000 }
 }
