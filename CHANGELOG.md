@@ -2,6 +2,14 @@
 
 Newest first. The version is in `VERSION`. `RELEASING.md` has the release steps.
 
+## 1.17.0 (2026-12-25)
+
+### Changed
+- **Every desktop widget says whose it is**: the app's icon in the top right corner, two waves in its colour behind
+  it, and its name in the last line. All seven of your Mac apps with widgets do it the same way, each with its own touch.
+- The Past day and Memory widgets have their first line across the whole width in the medium size.
+- A long first line takes two lines before it is cut.
+
 ## 1.16.0 (2026-12-25)
 
 ### New

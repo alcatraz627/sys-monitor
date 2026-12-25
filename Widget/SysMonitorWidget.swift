@@ -129,13 +129,27 @@ private struct Figure: View {
     }
 }
 
+extension WidgetBrand {
+    /// Two waves, as behind the name in Settings.
+    static let app = WidgetBrand(name: "sys-monitor", tint: Color(red: 0.16, green: 0.72, blue: 0.82)) { c, size in
+        for (lift, high, light) in [(0.30, 9.0, 0.9), (0.52, 13.0, 0.5)] {
+            var wave = Path()
+            for x in stride(from: 0, through: size.width, by: 3) {
+                let y = size.height * lift + high * sin(x / 21 + lift * 9)
+                if x == 0 { wave.move(to: CGPoint(x: x, y: y)) } else { wave.addLine(to: CGPoint(x: x, y: y)) }
+            }
+            c.stroke(wave, with: .color(.cyan.opacity(light)), lineWidth: 2)
+        }
+    }
+}
+
 struct SysMonitorWidgetView: View {
     let family: WidgetFamily
     let reading: WidgetReading
 
     private var summary: HistorySummary { HistorySummary(reading.minutes) }
 
-    private var head: some View { WidgetHead(word: reading.state.word, color: reading.state.color, at: reading.date) }
+    private var head: some View { WidgetHead(word: reading.state.word, color: reading.state.color, at: family == .systemSmall && reading.minutes.isEmpty ? nil : reading.date) }
 
     @ViewBuilder private var figures: some View {
         if let m = reading.memory, m.totalBytes > 0 {
@@ -163,16 +177,18 @@ struct SysMonitorWidgetView: View {
                     HStack(spacing: 8) { figures }
                 }
             case .systemMedium:
-                HStack(spacing: 14) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        head
-                        DayBars(reading: reading, slots: 24)
-                        HStack(spacing: 8) { figures }
-                    }
-                    if !summary.users.isEmpty {
-                        VStack(spacing: 0) {
-                            Users(users: Array(summary.users.prefix(5)))
-                            Spacer(minLength: 0)
+                VStack(alignment: .leading, spacing: 7) {
+                    head
+                    HStack(spacing: 14) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            DayBars(reading: reading, slots: 24)
+                            HStack(spacing: 8) { figures }
+                        }
+                        if !summary.users.isEmpty {
+                            VStack(spacing: 0) {
+                                Users(users: Array(summary.users.prefix(5)))
+                                Spacer(minLength: 0)
+                            }
                         }
                     }
                 }
@@ -186,7 +202,7 @@ struct SysMonitorWidgetView: View {
             }
         }
         .widgetURL(WidgetPlace.day.url)
-        .containerBackground(.fill.tertiary, for: .widget)
+        .widget(of: .app)
     }
 }
 

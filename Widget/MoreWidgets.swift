@@ -117,7 +117,7 @@ struct WeekView: View {
             if family == .systemLarge { WidgetFoot(cost: cost) }
         }
         .widgetURL(WidgetPlace.week.url)
-        .containerBackground(.fill.tertiary, for: .widget)
+        .widget(of: .app)
     }
 
     /// An hour when work queued has a hole in it, so it reads without colour.
@@ -154,9 +154,17 @@ struct MemoryView: View {
     }
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            WidgetHead(word: word.0, color: word.1, at: family == .systemSmall ? nil : at)
+            columns
+        }
+        .widgetURL(WidgetPlace.memory.url)
+        .widget(of: .app)
+    }
+
+    private var columns: some View {
         HStack(spacing: 14) {
             VStack(alignment: .leading, spacing: 6) {
-                WidgetHead(word: word.0, color: word.1, at: family == .systemSmall ? nil : at)
                 if let s = value.sample {
                     HStack(spacing: 10) {
                         ring
@@ -187,8 +195,6 @@ struct MemoryView: View {
                 } else { Nothing(symbol: "memorychip", text: running ? "Not read yet" : notRunning) }
             }
         }
-        .widgetURL(WidgetPlace.memory.url)
-        .containerBackground(.fill.tertiary, for: .widget)
     }
 
     private var ring: some View {
@@ -214,7 +220,7 @@ struct StorageView: View {
     private var word: (String, Color) {
         if value.now?.severity == .critical { return ("Nearly full", .red) }
         if value.now?.severity == .warn { return ("Low on room", .orange) }
-        if let d = value.trend.daysLeft(free: value.now.map { Double($0.freeBytes) / 1e9 }), d <= 60 { return ("Full in about \(d) days", d <= 14 ? .orange : .blue) }
+        if let d = value.trend.daysLeft(free: value.now.map { Double($0.freeBytes) / 1e9 }), d <= 60 { return ("Full in \(family == .systemSmall ? "~" : "about ")\(d) days", d <= 14 ? .orange : .blue) }
         guard let p = value.trend.perDay else { return ("Storage", .blue) }
         return (p <= -0.5 ? "Filling slowly" : p >= 0.5 ? "Freeing up" : "Steady", .blue)
     }
@@ -240,7 +246,7 @@ struct StorageView: View {
             if family == .systemSmall { Text(pace).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8) } else { WidgetFoot(cost: cost) }
         }
         .widgetURL(WidgetPlace.storage.url)
-        .containerBackground(.fill.tertiary, for: .widget)
+        .widget(of: .app)
     }
 
     /// Room left, a point a day. It starts at zero, so a small change looks small.
@@ -297,7 +303,7 @@ struct AppsView: View {
             }
         }
         .widgetURL(WidgetPlace.apps.url)
-        .containerBackground(.fill.tertiary, for: .widget)
+        .widget(of: .app)
     }
 
     private func row(_ a: AppCost, most: Double) -> some View {
@@ -358,7 +364,7 @@ struct LeftView: View {
         }
         // Opens the list. Quitting one is done there, by hand.
         .widgetURL(WidgetPlace.left.url)
-        .containerBackground(.fill.tertiary, for: .widget)
+        .widget(of: .app)
     }
 
     private func value(_ l: WidgetState.Left) -> String {
@@ -405,7 +411,7 @@ struct FeltView: View {
             if family == .systemMedium, value.felt.count < 3 { WidgetFoot(cost: cost) }
         }
         .widgetURL((value.felt.first.map(place) ?? .day).url)
-        .containerBackground(.fill.tertiary, for: .widget)
+        .widget(of: .app)
     }
 
     private func place(_ f: Felt) -> WidgetPlace {
@@ -655,7 +661,7 @@ struct MacView: View {
         }
         .overlay(alignment: .bottomTrailing) { if running, family == .systemMedium { LookAgainButton() } }
         .widgetURL(WidgetPlace.sensors.url)
-        .containerBackground(.fill.tertiary, for: .widget)
+        .widget(of: .app)
     }
 }
 

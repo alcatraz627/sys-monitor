@@ -17,6 +17,7 @@ W_ID=dev.sys-monitor.menubar.widget
 W_NAME=sys-monitor
 W_VERSION="$(cat "${ROOT}/VERSION")"
 W_WORK="${ROOT}/.build"
+W_ICON="${ROOT}/Resources/AppIcon.icns"
 # The history, what the app writes for its widgets, and what each app costs.
 W_READS=("/Library/Application Support/sys-monitor/")
 W_INTENTS=("LookAgain|Look again")
