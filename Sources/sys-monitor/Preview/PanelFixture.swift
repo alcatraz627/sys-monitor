@@ -162,7 +162,7 @@ enum PanelFixture {
                       .init(n: "server.js", c: total * 0.06, m: 420),
                       .init(n: "WindowServer", c: total * 0.05, m: 400)],
                 p: [.init(n: "web-shop", c: total * 0.45, m: 7300), .init(n: "tokio", c: total * 0.2, m: 2100),
-                    .init(n: "sys-monitor", c: total * 0.08, m: 900)], free: 210)
+                    .init(n: "sys-monitor", c: total * 0.08, m: 900)], new: bad ? 220 : 12, free: 210)
         }
         return (minutes, [.init(at: end - 9 * 3600, name: "vitest", why: "held the CPU"),
                           .init(at: end - 31_200, name: "Ollama", why: "used too much memory")])
